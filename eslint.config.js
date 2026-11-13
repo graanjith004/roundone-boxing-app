@@ -8,6 +8,8 @@ module.exports = defineConfig([
     // Everything after dist is unused starter-template code that can be deleted.
     ignores: [
       'dist/*',
+      'server/*',
+      'android/*',
       'src/components/animated-icon*',
       'src/components/app-tabs*',
       'src/components/external-link.tsx',

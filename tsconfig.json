@@ -25,6 +25,8 @@
     "src/components/web-badge.tsx",
     "src/components/ui",
     "src/constants",
-    "src/hooks"
+    "src/hooks",
+    "server",
+    "android"
   ]
 }
