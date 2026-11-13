@@ -21,3 +21,14 @@ export const PLANS = [
 /** Billing is not connected yet. While false, the paywall offers a test unlock instead of charging. */
 export const BILLING_LIVE = false;
 
+
+/**
+ * AI round review. While USE_MOCK_REVIEW is true (or no URL is set) the app shows the
+ * built-in sample result from ai/round-review-sample.json instead of calling the backend.
+ * After deploying server/ to Cloud Run, put its https URL here and set the flag to false.
+ * The Gemini API key lives only on the server, never in this app.
+ */
+export const USE_MOCK_REVIEW = true;
+export const REVIEW_API_URL = '';
+/** Longest clip the app will record or send, in seconds. */
+export const REVIEW_MAX_SECONDS = 30;

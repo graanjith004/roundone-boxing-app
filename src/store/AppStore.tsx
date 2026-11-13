@@ -5,6 +5,7 @@ import { DEFAULT_WATER_TARGET, STORAGE_KEY } from '@/config';
 import { BADGES, type BadgeGroup } from '@/data/badges';
 import type { Equipment, Level } from '@/data/types';
 import { dayKey } from '@/lib/dates';
+import type { RoundReview, SavedReview } from '@/lib/review';
 
 export interface HistoryEntry {
   id: string;
@@ -53,6 +54,8 @@ export interface AppState {
   sparks: number;
   /** Best form-check score (0 to 100) per technique id. */
   formScores: Record<string, number>;
+  /** AI round reviews per technique id, newest first. */
+  reviews: Record<string, SavedReview[]>;
 }
 
 const DEFAULT_STATE: AppState = {
@@ -80,6 +83,7 @@ const DEFAULT_STATE: AppState = {
   inviteCode: '',
   sparks: 0,
   formScores: {},
+  reviews: {},
 };
 
 export function badgeCounts(state: AppState): Record<BadgeGroup, number> {
@@ -127,6 +131,7 @@ interface Store {
   setWater: (glasses: number) => void;
   completeWorkout: (result: FinishedWorkout) => void;
   completeChallengeDay: (day: number) => void;
+  saveReview: (techniqueId: string, review: RoundReview, sample: boolean) => void;
 }
 
 const StoreContext = createContext<Store | null>(null);
@@ -191,6 +196,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             [s.activeChallengeId]: Math.max(s.challengeProgress[s.activeChallengeId] ?? 0, day),
           },
         })),
+      saveReview: (techniqueId, review, sample) =>
+        update((s) => {
+          const entry: SavedReview = { id: `${Date.now()}`, date: dayKey(), sample, review };
+          return {
+            ...s,
+            // Keep the last 30 per technique so storage stays small.
+            reviews: { ...s.reviews, [techniqueId]: [entry, ...(s.reviews[techniqueId] ?? [])].slice(0, 30) },
+            // The older single score keeps working: it holds the best real total so far (sample results never count).
+            formScores: sample
+              ? s.formScores
+              : { ...s.formScores, [techniqueId]: Math.max(s.formScores[techniqueId] ?? 0, review.score.total) },
+          };
+        }),
       completeWorkout: (result) =>
         update((s) => {
           const entry: HistoryEntry = {

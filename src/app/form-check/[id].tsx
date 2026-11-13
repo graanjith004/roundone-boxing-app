@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -187,7 +187,16 @@ export default function FormCheckScreen() {
         </>
       ) : null}
 
-      <Text style={[type.small, { marginTop: space.xl }]}>{S.form.honest}</Text>
+      <Pressable style={styles.ai} onPress={() => router.push(`/review/${exercise.id}`)} accessibilityRole="button">
+        <Ionicons name="sparkles" size={24} color={colors.gold} />
+        <View style={styles.flex}>
+          <Text style={type.h3}>{S.review.button}</Text>
+          <Text style={type.dim}>{S.review.buttonSub}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={20} color={colors.faint} />
+      </Pressable>
+
+      <Text style={[type.small, { marginTop: space.lg }]}>{S.form.honest}</Text>
     </Screen>
   );
 }
@@ -198,6 +207,10 @@ const styles = StyleSheet.create({
   videos: { flexDirection: 'row', gap: space.sm, marginBottom: space.md },
   pane: { flex: 1, height: 230, borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.card },
   yours: { alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border },
+  ai: {
+    flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: colors.goldSoft,
+    borderRadius: radius.md, padding: space.lg, marginTop: space.xl, borderWidth: 1, borderColor: 'rgba(245,185,33,0.4)',
+  },
   best: { color: colors.gold, fontWeight: '800', marginBottom: space.xs },
   buttons: { flexDirection: 'row', gap: space.sm },
   error: { color: colors.red, marginTop: space.md },
