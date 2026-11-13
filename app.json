@@ -1,26 +1,29 @@
 {
   "expo": {
-    "name": "boxing-app",
+    "name": "Boxing Tricks",
     "slug": "boxing-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "boxingapp",
-    "userInterfaceStyle": "automatic",
+    "scheme": "roundone",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#111113",
     "ios": {
       "icon": "./assets/expo.icon"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#111113",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.roundone.boxing",
+      "versionCode": 1
     },
     "web": {
-      "output": "server",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -28,14 +31,16 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#111113",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
-      ]
+      ],
+      "expo-audio",
+      "expo-notifications",
+      "expo-video"
     ],
     "experiments": {
-      "typedRoutes": true,
       "reactCompiler": true
     }
   }

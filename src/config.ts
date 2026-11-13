@@ -1,0 +1,23 @@
+// Rename the app here. app.json "name" controls the name under the home-screen icon.
+// Store listing title (30 characters max on Google Play): 'Boxing Tricks for Beginners'.
+export const APP_NAME = 'Boxing Tricks';
+
+export const STORAGE_KEY = 'roundone.state.v1';
+export const DEFAULT_WATER_TARGET = 8;
+export const PREP_SECONDS = 5;
+export const WARNING_SECONDS = 10;
+
+/**
+ * Subscription plans shown on the paywall. Prices are in rupees and include tax.
+ * The same product ids must be created in Google Play Console before billing works.
+ */
+export const PLANS = [
+  { id: 'roundone_1m', months: 1, price: 79, badge: '' },
+  { id: 'roundone_3m', months: 3, price: 199, badge: '' },
+  { id: 'roundone_6m', months: 6, price: 349, badge: 'Most popular' },
+  { id: 'roundone_12m', months: 12, price: 599, badge: 'Best value' },
+] as const;
+
+/** Billing is not connected yet. While false, the paywall offers a test unlock instead of charging. */
+export const BILLING_LIVE = false;
+

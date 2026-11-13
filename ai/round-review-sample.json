@@ -1,0 +1,19 @@
+{ "score": { "guard": 15, "stance": 16, "technique": 16, "footwork": 17, "workRate": 17, "total": 81 },
+  "level": "Sparring-ready",
+  "topMistakes": [
+    { "mistake": "Incomplete rear-foot pivot and hip rotation during the combination", "timeInVideo": "00:06",
+      "why": "Keeping the back heel mostly planted cuts off your hip drive, shortening your punch extension and reducing power.",
+      "fix": "Turn that back hip all the way!",
+      "drill": "Slow-motion shadowboxing throwing single 1-2s, pausing at full extension to check that the rear heel is lifted and pivoted." },
+    { "mistake": "Non-punching hand drops away from the chin mid-combination", "timeInVideo": "00:07",
+      "why": "Letting your opposite hand drift down or forward while throwing hooks leaves your jaw exposed to a counter.",
+      "fix": "Glue your free hand to your cheek!",
+      "drill": "Hold a tennis ball or folded towel under your chin with your non-punching glove while throwing 3-punch combinations in front of a mirror." },
+    { "mistake": "Feet narrow together while stepping forward to switch stances", "timeInVideo": "00:08",
+      "why": "Bringing your feet too close together mid-step compromises your balance and makes you easy to knock off-line if pressured.",
+      "fix": "Keep your feet wide as you switch!",
+      "drill": "Tape two parallel lines shoulder-width apart on the floor and practice stepping and switching stances without letting either foot cross the centerline." }
+  ],
+  "praise": "Sharp rhythm on the balls of your feet with smooth angle pivots after your combinations.",
+  "nextWeekFocus": "Maintaining a tight, disciplined guard with your non-punching hand glued to your chin during rapid exchanges."
+}
