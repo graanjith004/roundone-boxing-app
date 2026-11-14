@@ -17,7 +17,7 @@ export default function MentorScreen() {
   const summary = scoreSummary(state.reviews);
   const score = summary && !summary.sample ? summary : null;
   const message =
-    S.mentor.message(MENTOR.name) +
+    S.mentor.message(MENTOR.contact || MENTOR.name) +
     (score ? S.mentor.messageScore(score.latest.review.score.total, S.review.levels[score.level], S.review.parts[score.weakest]) : '');
 
   const open = (url: string) => {
@@ -43,7 +43,7 @@ export default function MentorScreen() {
         </View>
         <View style={styles.flex}>
           <Text style={type.h2}>{S.mentor.with(MENTOR.name)}</Text>
-          {MENTOR.place ? <Text style={type.dim}>{MENTOR.place}</Text> : null}
+          <Text style={type.dim}>{[MENTOR.contact, MENTOR.place].filter(Boolean).join(' · ')}</Text>
         </View>
       </View>
       <Text style={[type.body, { marginBottom: space.lg }]}>{S.mentor.intro}</Text>
