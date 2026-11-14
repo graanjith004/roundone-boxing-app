@@ -8,6 +8,7 @@ import { ArtTile, Button, Screen, WorkoutRow } from '@/components/kit';
 import { getChallenge } from '@/data/challenges';
 import { CATEGORIES, WORKOUTS, categoryIcon, getWorkout, isPremium, workoutMinutes } from '@/data/workouts';
 import { dayKey, lastDays } from '@/lib/dates';
+import { focusWorkouts, scoreSummary } from '@/lib/score';
 import { useStore } from '@/store/AppStore';
 import { S } from '@/strings';
 import { colors, radius, space, type } from '@/theme';
@@ -20,6 +21,8 @@ export default function PlanScreen() {
   const finished = done >= total;
   const day = Math.min(done + 1, total);
   const todayWorkout = finished ? undefined : getWorkout(challenge.days[done] ?? undefined);
+
+  const summary = scoreSummary(state.reviews);
 
   const weekKeys = new Set(lastDays(7).map((d) => dayKey(d)));
   const sessionsThisWeek = new Set(state.history.filter((h) => weekKeys.has(h.date)).map((h) => h.date)).size;
@@ -90,6 +93,22 @@ export default function PlanScreen() {
           </>
         )}
       </View>
+
+      {summary ? (
+        <View style={styles.focus}>
+          <View style={styles.focusHead}>
+            <Ionicons name="flag" size={22} color={colors.red} />
+            <View style={styles.flex}>
+              <Text style={type.h2}>{S.score.focusTitle}</Text>
+              <Text style={type.dim}>{S.score.focusSub(S.review.parts[summary.weakest])}</Text>
+            </View>
+          </View>
+          {focusWorkouts(summary.weakest).map((workout) => (
+            <WorkoutRow key={workout.id} workout={workout} locked={isPremium(workout) && !state.premium} onPress={() => router.push(`/workout/${workout.id}`)} />
+          ))}
+          {summary.sample ? <Text style={type.small}>{S.score.sample}</Text> : null}
+        </View>
+      ) : null}
 
       <View style={styles.quick}>
         <QuickLink icon="school" label={S.library.tabTechniques} onPress={() => router.push('/technique/stance')} />
@@ -198,6 +217,8 @@ function TopPicks() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  focus: { backgroundColor: colors.card, borderRadius: radius.lg, padding: space.lg, marginBottom: space.xl },
+  focusHead: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.md },
   quick: { flexDirection: 'row', gap: space.sm, marginBottom: space.xl },
   quickItem: { flex: 1, backgroundColor: colors.card, borderRadius: radius.md, padding: space.md, alignItems: 'center', gap: 6 },
   quickLabel: { color: colors.text, fontSize: 12, fontWeight: '700', textAlign: 'center' },

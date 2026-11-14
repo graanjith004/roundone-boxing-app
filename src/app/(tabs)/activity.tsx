@@ -4,7 +4,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { BadgeIcon, Button, Screen } from '@/components/kit';
 import { BADGES } from '@/data/badges';
+import { ScoreTrend } from '@/components/ScoreTrend';
 import { dayKey, lastDays } from '@/lib/dates';
+import { scoreSummary } from '@/lib/score';
 import { glassesToday, useStore } from '@/store/AppStore';
 import { S } from '@/strings';
 import { colors, radius, space, type } from '@/theme';
@@ -29,6 +31,8 @@ export default function ActivityScreen() {
   return (
     <Screen edges={['top']}>
       <Text style={[type.h1, { marginBottom: space.lg }]}>{S.activity.title}</Text>
+
+      <ScoreCard />
 
       <View style={styles.card}>
         <Text style={type.h3}>{S.activity.chart}</Text>
@@ -93,7 +97,65 @@ export default function ActivityScreen() {
   );
 }
 
+function ScoreCard() {
+  const { state } = useStore();
+  const summary = scoreSummary(state.reviews);
+
+  if (!summary) {
+    return (
+      <View style={styles.card}>
+        <Text style={type.h3}>{S.score.title}</Text>
+        <Text style={[type.dim, { marginVertical: space.md }]}>{S.score.empty}</Text>
+        <Button label={S.score.first} icon="sparkles" onPress={() => router.push('/review/jab')} />
+      </View>
+    );
+  }
+
+  const total = summary.latest.review.score.total;
+  const change = summary.change;
+  return (
+    <View style={styles.card}>
+      <Text style={type.h3}>{S.score.title}</Text>
+      <Text style={type.dim}>{S.score.latest(summary.latest.date)}</Text>
+
+      <View style={styles.scoreTop}>
+        <Text style={styles.scoreTotal}>{S.review.outOf(total)}</Text>
+        <View style={styles.levelPill}>
+          <Text style={styles.levelLabel}>{S.review.levels[summary.level]}</Text>
+        </View>
+      </View>
+      {change !== null ? (
+        <Text style={[type.small, { color: change > 0 ? colors.green : change < 0 ? colors.red : colors.dim }]}>
+          {change > 0 ? S.score.up(change) : change < 0 ? S.score.down(-change) : S.score.same}
+        </Text>
+      ) : null}
+
+      <Text style={styles.scoreHeading}>{S.score.trend}</Text>
+      <ScoreTrend values={summary.trend} labels={summary.trend.map((_, i) => S.score.week(summary.trend.length - 1 - i))} />
+
+      <View style={styles.weak}>
+        <Ionicons name="flag" size={20} color={colors.red} />
+        <View style={{ flex: 1 }}>
+          <Text style={type.h3}>{S.score.weakest}</Text>
+          <Text style={type.body}>{S.score.weakestBody(S.review.parts[summary.weakest], Math.round(summary.parts[summary.weakest]))}</Text>
+          <Text style={type.dim}>{S.score.advice[summary.weakest]}</Text>
+        </View>
+      </View>
+
+      {summary.sample ? <Text style={[type.small, { marginTop: space.md }]}>{S.score.sample}</Text> : null}
+      <View style={{ height: space.md }} />
+      <Button label={S.score.another} icon="sparkles" variant="secondary" onPress={() => router.push('/review/jab')} />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  scoreTop: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.sm },
+  scoreTotal: { color: colors.text, fontSize: 38, fontWeight: '900' },
+  levelPill: { backgroundColor: colors.gold, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: 4 },
+  levelLabel: { color: colors.bg, fontWeight: '900', fontSize: 14 },
+  scoreHeading: { color: colors.dim, fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: space.lg },
+  weak: { flexDirection: 'row', gap: space.md, backgroundColor: colors.cardAlt, borderRadius: radius.md, padding: space.md, marginTop: space.lg },
   card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: space.lg, marginBottom: space.xl },
   chart: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   column: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', height: CHART_HEIGHT + 62 },
