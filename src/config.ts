@@ -41,12 +41,14 @@ export const REVIEW_MAX_SECONDS = 30;
  */
 export const MENTOR = {
   name: 'Limitless Boxing',
-  /** The person who answers the phone; used in the greeting of the ready-made message. */
-  contact: 'Sanmitra',
   place: 'Chennai',
   instagram: 'limitlessboxingchennai',
-  whatsapp: '918610433953',
-  phone: '918610433953',
+  /** Coaches a boxer can reach. Set whatsapp to false for a number that is not on WhatsApp. */
+  coaches: [
+    { name: 'Sanmitra', number: '918610433953', whatsapp: true },
+    { name: 'Bhuvi', number: '916383918323', whatsapp: true },
+    { name: 'Kaviyan', number: '919150244036', whatsapp: true },
+  ],
   email: '',
   website: '',
 };
