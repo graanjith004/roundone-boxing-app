@@ -42,6 +42,10 @@ export const LIVE = {
   /** ...and never more often than this. */
   cueGapSeconds: 4,
 
+  /** Length of one live round, and the shortest round that still gets scored and saved. */
+  roundSeconds: 60,
+  minSaveSeconds: 20,
+
   /** Scoring a round out of 20 per part. */
   score: {
     /** Points lost for each mistake per minute of the round. */

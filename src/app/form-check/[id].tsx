@@ -196,6 +196,15 @@ export default function FormCheckScreen() {
         <Ionicons name="chevron-forward" size={20} color={colors.faint} />
       </Pressable>
 
+      <Pressable style={[styles.ai, { marginTop: space.md }]} onPress={() => router.push(`/live/${exercise.id}`)} accessibilityRole="button">
+        <Ionicons name="videocam" size={24} color={colors.gold} />
+        <View style={styles.flex}>
+          <Text style={type.h3}>{S.live.entry}</Text>
+          <Text style={type.dim}>{S.live.entrySub}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={20} color={colors.faint} />
+      </Pressable>
+
       <Text style={[type.small, { marginTop: space.lg }]}>{S.form.honest}</Text>
     </Screen>
   );
