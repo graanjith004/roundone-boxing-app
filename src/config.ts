@@ -32,3 +32,19 @@ export const USE_MOCK_REVIEW = true;
 export const REVIEW_API_URL = '';
 /** Longest clip the app will record or send, in seconds. */
 export const REVIEW_MAX_SECONDS = 30;
+
+/**
+ * Live mentor: a real coach the boxer can contact from the app.
+ * Fill in only details the gym has agreed to publish. Anything left empty is hidden.
+ * - instagram: the handle without "@", e.g. 'limitlessboxing'
+ * - whatsapp / phone: full number with country code and no spaces, e.g. '919876543210'
+ */
+export const MENTOR = {
+  name: 'Limitless Boxing',
+  place: '',
+  instagram: '',
+  whatsapp: '',
+  phone: '',
+  email: '',
+  website: '',
+};

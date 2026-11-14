@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -235,6 +235,15 @@ function Result({ review, onHear, onAgain }: { review: RoundReview; onHear: () =
         </View>
       </View>
 
+      <Pressable style={styles.mentor} onPress={() => router.push('/mentor')} accessibilityRole="button">
+        <Ionicons name="people" size={24} color={colors.gold} />
+        <View style={styles.flex}>
+          <Text style={type.h3}>{S.mentor.cardTitle}</Text>
+          <Text style={type.dim}>{S.mentor.cardSub}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={20} color={colors.faint} />
+      </Pressable>
+
       <Button label={S.review.again} icon="refresh" variant="secondary" onPress={onAgain} />
     </>
   );
@@ -267,5 +276,9 @@ const styles = StyleSheet.create({
   numberLabel: { color: colors.red, fontWeight: '900' },
   fix: { color: colors.text, fontSize: 17, fontWeight: '900' },
   label: { color: colors.gold, fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: space.md, marginBottom: 2 },
+  mentor: {
+    flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: colors.goldSoft,
+    borderRadius: radius.md, padding: space.lg, marginBottom: space.md, borderWidth: 1, borderColor: 'rgba(245,185,33,0.4)',
+  },
   note: { flexDirection: 'row', gap: space.md, backgroundColor: colors.card, borderRadius: radius.md, padding: space.lg, marginBottom: space.md },
 });

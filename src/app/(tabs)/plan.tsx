@@ -113,7 +113,7 @@ export default function PlanScreen() {
       <View style={styles.quick}>
         <QuickLink icon="school" label={S.library.tabTechniques} onPress={() => router.push('/technique/stance')} />
         <QuickLink icon="chatbubble-ellipses" label={S.mindset.title} onPress={() => router.push('/mindset')} />
-        <QuickLink icon="water" label={S.tabs.activity} onPress={() => router.push('/water')} />
+        <QuickLink icon="people" label={S.mentor.short} onPress={() => router.push('/mentor')} />
       </View>
 
       <TopPicks />
