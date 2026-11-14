@@ -45,9 +45,9 @@ export const MENTOR = {
   instagram: 'limitlessboxingchennai',
   /** Coaches a boxer can reach. Set whatsapp to false for a number that is not on WhatsApp. */
   coaches: [
-    { name: 'Sanmitra', number: '918610433953', whatsapp: true },
-    { name: 'Bhuvi', number: '916383918323', whatsapp: true },
-    { name: 'Kaviyan', number: '919150244036', whatsapp: true },
+    { name: 'Sanmitra', number: '918610433953', whatsapp: true, instagram: 'sanmitra.mekala' },
+    { name: 'Bhuvi', number: '916383918323', whatsapp: true, instagram: 'unga.fight.coach' },
+    { name: 'Kaviyan', number: '919150244036', whatsapp: true, instagram: 'kaviyan_champion' },
   ],
   email: '',
   website: '',

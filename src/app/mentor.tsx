@@ -67,6 +67,15 @@ export default function MentorScreen() {
             ) : null}
             <Button label={S.mentor.call} icon="call" variant="secondary" style={styles.flex} onPress={() => open(`tel:+${coach.number}`)} />
           </View>
+          {coach.instagram ? (
+            <Button
+              label={S.mentor.instagram(coach.instagram)}
+              icon="logo-instagram"
+              variant="secondary"
+              style={{ marginTop: space.sm }}
+              onPress={() => open(`https://www.instagram.com/${coach.instagram}/`)}
+            />
+          ) : null}
         </View>
       ))}
 
