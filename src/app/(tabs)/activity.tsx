@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BadgeIcon, Button, Screen } from '@/components/kit';
 import { BADGES } from '@/data/badges';
 import { ScoreTrend } from '@/components/ScoreTrend';
+import { AI_FEATURES } from '@/config';
 import { dayKey, lastDays } from '@/lib/dates';
 import { scoreSummary } from '@/lib/score';
 import { glassesToday, useStore } from '@/store/AppStore';
@@ -100,6 +101,7 @@ export default function ActivityScreen() {
 function ScoreCard() {
   const { state } = useStore();
   const summary = scoreSummary(state.reviews);
+  if (!AI_FEATURES) return null;
 
   if (!summary) {
     return (

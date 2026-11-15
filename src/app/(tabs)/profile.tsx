@@ -7,6 +7,7 @@ import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Screen, SettingsRow } from '@/components/kit';
 import { formatTime } from '@/lib/dates';
 import { useStore, type Reminder } from '@/store/AppStore';
+import { PAID_PLANS } from '@/config';
 import { S } from '@/strings';
 import { colors, radius, space, type } from '@/theme';
 
@@ -33,14 +34,16 @@ export default function ProfileScreen() {
         </View>
       </View>
 
-      <Pressable style={styles.plus} onPress={() => router.push('/premium')} accessibilityRole="button">
-        <Ionicons name="flash" size={24} color={colors.bg} />
-        <View style={{ flex: 1 }}>
-          <Text style={styles.plusTitle}>{S.premium.row}</Text>
-          <Text style={styles.plusSub}>{state.premium ? S.premium.rowOn : S.premium.rowOff}</Text>
-        </View>
-        <Ionicons name="chevron-forward" size={20} color={colors.bg} />
-      </Pressable>
+      {PAID_PLANS ? (
+        <Pressable style={styles.plus} onPress={() => router.push('/premium')} accessibilityRole="button">
+          <Ionicons name="flash" size={24} color={colors.bg} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.plusTitle}>{S.premium.row}</Text>
+            <Text style={styles.plusSub}>{state.premium ? S.premium.rowOn : S.premium.rowOff}</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.bg} />
+        </Pressable>
+      ) : null}
 
       <Text style={styles.section}>{S.profile.general}</Text>
       <Group>

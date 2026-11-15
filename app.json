@@ -36,9 +36,18 @@
           "imageWidth": 76
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Boxing Tricks uses the camera so you can film yourself and compare your form. Nothing is uploaded.",
+          "microphonePermission": "Boxing Tricks records sound with your form-check video.",
+          "photosPermission": "Boxing Tricks lets you choose a video of yourself to compare your form."
+        }
+      ],
       "expo-audio",
       "expo-notifications",
-      "expo-video"
+      "expo-video",
+      "expo-asset"
     ],
     "experiments": {
       "reactCompiler": true

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { DEFAULT_WATER_TARGET, STORAGE_KEY } from '@/config';
+import { DEFAULT_WATER_TARGET, PAID_PLANS, STORAGE_KEY } from '@/config';
 import { BADGES, type BadgeGroup } from '@/data/badges';
 import type { Equipment, Level } from '@/data/types';
 import { dayKey } from '@/lib/dates';
@@ -176,7 +176,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const store = useMemo<Store>(
     () => ({
-      state,
+      // While plans are off everyone gets Plus. This is applied on the way out, never saved,
+      // so turning plans on later does not leave anyone unlocked by mistake.
+      state: PAID_PLANS ? state : { ...state, premium: true },
       loaded,
       update,
       toggleFavourite: (workoutId) =>

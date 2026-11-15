@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Button, ExerciseMedia, Header, Screen } from '@/components/kit';
+import { AI_FEATURES } from '@/config';
 import { COACHING } from '@/data/coaching';
 import { EXERCISES } from '@/data/exercises';
 import { useStore } from '@/store/AppStore';
@@ -187,23 +188,27 @@ export default function FormCheckScreen() {
         </>
       ) : null}
 
-      <Pressable style={styles.ai} onPress={() => router.push(`/review/${exercise.id}`)} accessibilityRole="button">
-        <Ionicons name="sparkles" size={24} color={colors.gold} />
-        <View style={styles.flex}>
-          <Text style={type.h3}>{S.review.button}</Text>
-          <Text style={type.dim}>{S.review.buttonSub}</Text>
-        </View>
-        <Ionicons name="chevron-forward" size={20} color={colors.faint} />
-      </Pressable>
+      {AI_FEATURES ? (
+        <>
+          <Pressable style={styles.ai} onPress={() => router.push(`/review/${exercise.id}`)} accessibilityRole="button">
+            <Ionicons name="sparkles" size={24} color={colors.gold} />
+            <View style={styles.flex}>
+              <Text style={type.h3}>{S.review.button}</Text>
+              <Text style={type.dim}>{S.review.buttonSub}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.faint} />
+          </Pressable>
 
-      <Pressable style={[styles.ai, { marginTop: space.md }]} onPress={() => router.push(`/live/${exercise.id}`)} accessibilityRole="button">
-        <Ionicons name="videocam" size={24} color={colors.gold} />
-        <View style={styles.flex}>
-          <Text style={type.h3}>{S.live.entry}</Text>
-          <Text style={type.dim}>{S.live.entrySub}</Text>
-        </View>
-        <Ionicons name="chevron-forward" size={20} color={colors.faint} />
-      </Pressable>
+          <Pressable style={[styles.ai, { marginTop: space.md }]} onPress={() => router.push(`/live/${exercise.id}`)} accessibilityRole="button">
+            <Ionicons name="videocam" size={24} color={colors.gold} />
+            <View style={styles.flex}>
+              <Text style={type.h3}>{S.live.entry}</Text>
+              <Text style={type.dim}>{S.live.entrySub}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.faint} />
+          </Pressable>
+        </>
+      ) : null}
 
       <Text style={[type.small, { marginTop: space.lg }]}>{S.form.honest}</Text>
     </Screen>

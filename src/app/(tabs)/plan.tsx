@@ -8,6 +8,7 @@ import { ArtTile, Button, Screen, WorkoutRow } from '@/components/kit';
 import { getChallenge } from '@/data/challenges';
 import { CATEGORIES, WORKOUTS, categoryIcon, getWorkout, isPremium, workoutMinutes } from '@/data/workouts';
 import { dayKey, lastDays } from '@/lib/dates';
+import { AI_FEATURES } from '@/config';
 import { focusWorkouts, scoreSummary } from '@/lib/score';
 import { useStore } from '@/store/AppStore';
 import { S } from '@/strings';
@@ -22,7 +23,7 @@ export default function PlanScreen() {
   const day = Math.min(done + 1, total);
   const todayWorkout = finished ? undefined : getWorkout(challenge.days[done] ?? undefined);
 
-  const summary = scoreSummary(state.reviews);
+  const summary = AI_FEATURES ? scoreSummary(state.reviews) : null;
 
   const weekKeys = new Set(lastDays(7).map((d) => dayKey(d)));
   const sessionsThisWeek = new Set(state.history.filter((h) => weekKeys.has(h.date)).map((h) => h.date)).size;

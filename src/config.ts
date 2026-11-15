@@ -21,6 +21,14 @@ export const PLANS = [
 /** Billing is not connected yet. While false, the paywall offers a test unlock instead of charging. */
 export const BILLING_LIVE = false;
 
+/**
+ * Phase 1 launch switches. Nothing is deleted: turn these on when the backend and billing are ready.
+ * - PAID_PLANS false: everything is free and all Plus locks, tags and the paywall are hidden.
+ * - AI_FEATURES false: AI Round Review, Live Coach and the Boxing Score cards are hidden.
+ */
+export const PAID_PLANS = false;
+export const AI_FEATURES = false;
+
 
 /**
  * AI round review. While USE_MOCK_REVIEW is true (or no URL is set) the app shows the
