@@ -37,7 +37,7 @@ export default function ActivityScreen() {
 
       <View style={styles.card}>
         <Text style={type.h3}>{S.activity.chart}</Text>
-        <Text style={[type.dim, { marginBottom: space.lg }]}>{S.activity.chartTotal(total)}</Text>
+        <Text style={[type.dim, { marginBottom: space.lg }]}>{total > 0 ? S.activity.chartTotal(total) : S.activity.chartEmpty}</Text>
         <View style={styles.chart}>
           {days.map((d) => {
             const isToday = d.key === today;

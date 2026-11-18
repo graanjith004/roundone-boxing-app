@@ -152,6 +152,11 @@ function TopPicks() {
   const [width, setWidth] = useState(0);
   const pager = useRef<ComponentRef<typeof ScrollView>>(null);
 
+  // Same rule as Discover: equipment classes only show for people who own that equipment.
+  const usable = WORKOUTS.filter((w) => w.equipment === 'none' || w.equipment === state.equipment);
+  const categories = CATEGORIES.filter((c) => usable.some((w) => w.category === c.id));
+  const current = categories[Math.min(page, categories.length - 1)];
+
   const goTo = (index: number) => {
     setPage(index);
     pager.current?.scrollTo({ x: index * width, animated: true });
@@ -171,7 +176,7 @@ function TopPicks() {
 
       <View style={styles.categoryRow}>
         <View style={styles.dash} />
-        <Text style={styles.categoryName}>{CATEGORIES[page].name}</Text>
+        <Text style={styles.categoryName}>{current?.name}</Text>
         <View style={styles.dash} />
       </View>
 
@@ -185,12 +190,13 @@ function TopPicks() {
           onScroll={(e) => {
             if (width > 0) {
               const next = Math.round(e.nativeEvent.contentOffset.x / width);
-              if (next !== page && next >= 0 && next < CATEGORIES.length) setPage(next);
+              if (next !== page && next >= 0 && next < categories.length) setPage(next);
             }
           }}>
-          {CATEGORIES.map((category) => (
+          {categories.map((category) => (
             <View key={category.id} style={{ width: width || undefined }}>
-              {WORKOUTS.filter((w) => w.category === category.id)
+              {usable
+                .filter((w) => w.category === category.id)
                 .slice(0, 3)
                 .map((workout) => (
                   <WorkoutRow key={workout.id} workout={workout} locked={isPremium(workout) && !state.premium} onPress={() => router.push(`/workout/${workout.id}`)} />
@@ -201,7 +207,7 @@ function TopPicks() {
       </View>
 
       <View style={styles.dots}>
-        {CATEGORIES.map((category, index) => (
+        {categories.map((category, index) => (
           <Pressable
             key={category.id}
             onPress={() => goTo(index)}

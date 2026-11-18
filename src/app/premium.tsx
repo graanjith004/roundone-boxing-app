@@ -1,9 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { Redirect } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Button, Header, Screen } from '@/components/kit';
-import { BILLING_LIVE, PLANS } from '@/config';
+import { BILLING_LIVE, PAID_PLANS, PLANS } from '@/config';
 import { useStore } from '@/store/AppStore';
 import { S } from '@/strings';
 import { colors, radius, space, type } from '@/theme';
@@ -13,6 +14,9 @@ const MONTHLY = PLANS[0].price;
 export default function PremiumScreen() {
   const { state, update } = useStore();
   const [selected, setSelected] = useState<string>(PLANS[2].id);
+
+  // Phase 1 is fully free: nobody should land on the paywall, even by direct link.
+  if (!PAID_PLANS) return <Redirect href="/" />;
 
   return (
     <Screen>
