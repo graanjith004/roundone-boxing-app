@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Button, Header, Screen } from '@/components/kit';
@@ -54,7 +54,14 @@ export default function LiveScreen() {
   const [result, setResult] = useState<{ review: RoundReview; stats: RoundStats } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => stopSpeaking, []);
+  const cueTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      stopSpeaking();
+      if (cueTimer.current) clearTimeout(cueTimer.current);
+    },
+    [],
+  );
 
   if (!exercise) {
     return (
@@ -151,6 +158,9 @@ export default function LiveScreen() {
         }}
         onCue={(id2) => {
           setCue(id2);
+          // Clear the on-screen cue after a few seconds so an old correction does not stay on screen.
+          if (cueTimer.current) clearTimeout(cueTimer.current);
+          cueTimer.current = setTimeout(() => setCue(null), 3000);
           if (state.soundOn) speak(S.live.cue[id2]);
         }}
         onUpdate={(next, bodyInView) => {

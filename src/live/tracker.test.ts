@@ -107,3 +107,11 @@ test('a round is scored out of 100 from the counts', () => {
   const sloppy = scoreRound({ seconds: 60, punches: 30, travel: 3, mistakes: { guard: 3, flare: 1, stance: 0, rotation: 1, chin: 0 } });
   assert.deepEqual(sloppy, { guard: 11, stance: 20, technique: 14, footwork: 10, workRate: 10, total: 65 });
 });
+
+test('a hand hanging straight down is a dropped guard, not a punch', () => {
+  const tracker = createTracker('orthodox');
+  const hanging: Move = { leftWrist: { x: 0.56, y: 0.58 }, leftElbow: { x: 0.555, y: 0.44 } };
+  const found = hold(tracker, guardPose(hanging), 0, 1);
+  assert.ok(found.includes('guard'));
+  assert.equal(tracker.stats().punches, 0);
+});

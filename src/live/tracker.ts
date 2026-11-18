@@ -116,7 +116,8 @@ export function createTracker(stance: Stance, limits: LiveThresholds = LIVE): Tr
 
       const reach = distance(wrist, shoulder) / unit;
       const wasExtended = extended[side];
-      if (!wasExtended && reach >= limits.punchReach && angle(shoulder, elbow, wrist) >= limits.punchElbowAngle) {
+      const hanging = (wrist.y - shoulder.y) / unit >= limits.punchMaxBelow;
+      if (!wasExtended && !hanging && reach >= limits.punchReach && angle(shoulder, elbow, wrist) >= limits.punchElbowAngle) {
         extended[side] = true;
         punches += 1;
         // A cross should turn the hips. If they barely moved in the lead-up, flag it.

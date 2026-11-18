@@ -13,6 +13,8 @@ export const LIVE = {
   /** A punch: the wrist is at least this far from its own shoulder, with the arm this straight. */
   punchReach: 0.8,
   punchElbowAngle: 140,
+  /** A straight arm hanging down is not a punch: the wrist must be less than this far below the shoulder. */
+  punchMaxBelow: 0.5,
   /** The arm counts as back in guard once the wrist is closer than this to the shoulder. */
   punchReturnReach: 0.6,
 

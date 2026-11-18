@@ -262,7 +262,7 @@ export const S = {
     muscles: 'Muscles used',
     listen: 'Listen',
     stop: 'Stop',
-    demo: 'Animated demo. Video coming soon.',
+    demo: 'Animated demo',
   },
   premium: {
     title: `${APP_NAME} Plus`,
