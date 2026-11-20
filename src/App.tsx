@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Navigation, TabType } from './components/Navigation';
 import { HomeScreen } from './screens/HomeScreen';
+import { WorkoutScreen } from './screens/WorkoutScreen';
 import { LiveCoachScreen } from './screens/LiveCoachScreen';
 import { RoundSummaryScreen } from './screens/RoundSummaryScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
@@ -113,7 +114,14 @@ export const App: React.FC = () => {
             lastRound={currentReview}
             language={language}
             onStartRound={handleStartRound}
+            onStartDay1={() => setCurrentTab('workout')}
             onViewSummary={() => setCurrentTab('summary')}
+          />
+        )}
+        {currentTab === 'workout' && (
+          <WorkoutScreen
+            language={language}
+            onBackHome={() => setCurrentTab('home')}
           />
         )}
         {currentTab === 'live' && (

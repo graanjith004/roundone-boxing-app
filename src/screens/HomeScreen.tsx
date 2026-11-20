@@ -1,15 +1,19 @@
 import React from 'react';
-import { Flame, Play, ShieldAlert, Award, Sparkles, Camera, Sun, Smartphone, X, CalendarDays, Clock, Activity } from 'lucide-react';
+import { Flame, Play, ShieldAlert, Award, Sparkles, Camera, Sun, Smartphone, X, CalendarDays, Clock, Activity, Timer, Crown } from 'lucide-react';
 import { RoundReview } from '../types';
 import { Language, UI_COPY } from '../lib/i18n';
 import { ActivitySummary, loadActivitySummary } from '../lib/activity';
 import { WaterTrackerCard } from '../components/WaterTrackerCard';
+import { PlanStatus } from '../lib/plan';
 
 interface HomeScreenProps {
   lastRound: RoundReview;
   language?: Language;
+  planStatus: PlanStatus;
   onStartRound: (demoMode: boolean) => void;
+  onStartDay1?: () => void;
   onViewSummary: () => void;
+  onOpenPlans: () => void;
 }
 
 const HELP_SEEN_KEY = 'roundone_camera_help_seen';
@@ -25,8 +29,11 @@ function hasSeenHelp(): boolean {
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   lastRound,
   language = 'en',
+  planStatus,
   onStartRound,
+  onStartDay1,
   onViewSummary,
+  onOpenPlans,
 }) => {
   const t = UI_COPY[language];
   const [demoMode, setDemoMode] = React.useState(false);
@@ -98,6 +105,70 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </span>
         </div>
       </div>
+
+      {/* AI Coach Trial / Plan Banner */}
+      <button
+        type="button"
+        onClick={onOpenPlans}
+        data-testid="home-trial-banner"
+        style={{
+          width: '100%',
+          minHeight: '44px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '8px',
+          backgroundColor: planStatus.isPro
+            ? '#0d2818'
+            : planStatus.daysLeft > 0
+              ? '#1e1910'
+              : '#2b1414',
+          border: `1px solid ${
+            planStatus.isPro
+              ? '#1e4a2b'
+              : planStatus.daysLeft > 0
+                ? '#5a4318'
+                : '#632222'
+          }`,
+          borderRadius: '12px',
+          padding: '10px 12px',
+          marginBottom: '14px',
+          cursor: 'pointer',
+          textAlign: 'left',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+          <Crown
+            size={16}
+            color={planStatus.isPro ? '#34c759' : planStatus.daysLeft > 0 ? '#ffb800' : '#ff453a'}
+            style={{ flexShrink: 0 }}
+          />
+          <span
+            style={{
+              fontSize: '13px',
+              fontWeight: 800,
+              color: planStatus.isPro ? '#34c759' : planStatus.daysLeft > 0 ? '#ffd166' : '#ff9995',
+            }}
+          >
+            {planStatus.isPro
+              ? 'AI Coach Pro · Active'
+              : planStatus.daysLeft > 0
+                ? `AI Coach trial: ${planStatus.daysLeft} days left`
+                : 'AI Coach trial: 0 days left'}
+          </span>
+        </div>
+        <span
+          style={{
+            fontSize: '12px',
+            fontWeight: 800,
+            color: '#fff',
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+          }}
+        >
+          {planStatus.isPro ? 'Plans →' : planStatus.daysLeft > 0 ? 'Plans →' : 'Upgrade →'}
+        </span>
+      </button>
 
       {/* Hero CTA Card */}
       <div
@@ -182,6 +253,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <Play size={20} fill="#fff" />
           {t.startRound}
         </button>
+
+        {onStartDay1 && (
+          <button
+            onClick={onStartDay1}
+            className="touch-target"
+            data-testid="home-start-day1-cta"
+            style={{
+              width: '100%',
+              minHeight: '48px',
+              backgroundColor: '#1b1b26',
+              color: '#fff',
+              border: '1px solid #353548',
+              borderRadius: '12px',
+              fontSize: '15px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+              marginBottom: '12px',
+            }}
+          >
+            <Timer size={18} color="#ff9500" />
+            Start Day 1 Guided Workout (13 min)
+          </button>
+        )}
 
         {/* Demo Mode Toggle */}
         <label

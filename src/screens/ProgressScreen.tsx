@@ -1,14 +1,52 @@
 import React, { useEffect, useState } from 'react';
-import { TrendingUp, AlertOctagon, Calendar, Zap, CheckCircle } from 'lucide-react';
+import { TrendingUp, AlertOctagon, Calendar, Zap, CheckCircle, Clock, Droplets } from 'lucide-react';
 import { WeeklyTrend } from '../types';
 import { dataService } from '../data';
+import {
+  DailyActivityPoint,
+  getLast7DaysActivity,
+  msUntilNextMidnight,
+} from '../lib/activity';
 
 export const ProgressScreen: React.FC = () => {
   const [trends, setTrends] = useState<WeeklyTrend[]>([]);
+  const [last7Days, setLast7Days] = useState<DailyActivityPoint[]>(() => getLast7DaysActivity());
 
   useEffect(() => {
     dataService.getWeeklyTrends().then(setTrends);
   }, []);
+
+  useEffect(() => {
+    const refresh = () => setLast7Days(getLast7DaysActivity());
+    refresh();
+
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    const scheduleMidnight = () => {
+      timeoutId = setTimeout(() => {
+        refresh();
+        scheduleMidnight();
+      }, msUntilNextMidnight(new Date()) + 50);
+    };
+    scheduleMidnight();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      if (timeoutId !== null) clearTimeout(timeoutId);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  const total7DayMinutes = Math.round(last7Days.reduce((acc, d) => acc + d.minutes, 0) * 10) / 10;
+  const maxMinutes = Math.max(10, ...last7Days.map((d) => d.minutes));
+  const waterGoal = last7Days[last7Days.length - 1]?.waterGoal ?? 8;
+  const maxWater = Math.max(waterGoal, ...last7Days.map((d) => d.waterGlasses));
+  const total7DayWater = last7Days.reduce((acc, d) => acc + d.waterGlasses, 0);
+  const goalLinePercent = Math.min(100, Math.round((waterGoal / maxWater) * 100));
 
   return (
     <div style={{ padding: '20px 16px 90px 16px', maxWidth: '480px', margin: '0 auto' }}>
@@ -16,11 +54,224 @@ export const ProgressScreen: React.FC = () => {
       <div style={{ marginBottom: '20px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
           <TrendingUp size={20} color="#ff3b30" />
-          <h1 style={{ fontSize: '24px', fontWeight: 800, margin: 0 }}>8-WEEK PROGRESSION</h1>
+          <h1 style={{ fontSize: '24px', fontWeight: 800, margin: 0 }}>PROGRESS</h1>
         </div>
         <p style={{ margin: 0, fontSize: '13px', color: '#8e8e93' }}>
-          Tracking form score, punch volume, and fault discipline over time
+          Last 7 days on this device &amp; 8-week boxing progression
         </p>
+      </div>
+
+      {/* Last 7 Days: Training Minutes Bar Chart */}
+      <div
+        data-testid="last-7-days-minutes-chart"
+        style={{
+          backgroundColor: '#131317',
+          border: '1px solid #23232c',
+          borderRadius: '14px',
+          padding: '16px',
+          marginBottom: '16px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Clock size={15} color="#ff9500" />
+            <span style={{ fontSize: '13px', fontWeight: 800, color: '#e4e4e7' }}>LAST 7 DAYS &middot; MINUTES</span>
+          </div>
+          <span style={{ fontSize: '12px', color: '#ff9500', fontWeight: 700 }}>{total7DayMinutes} min total</span>
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-end',
+            justifyContent: 'space-between',
+            height: '126px',
+            paddingTop: '18px',
+            borderBottom: '1px solid #23232c',
+            marginBottom: '8px',
+            gap: '6px',
+          }}
+        >
+          {last7Days.map((day) => {
+            const barPx = day.minutes > 0 ? Math.max(10, Math.round((day.minutes / maxMinutes) * 90)) : 4;
+            return (
+              <div
+                key={day.date}
+                data-testid={`minutes-bar-${day.date}`}
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'flex-end',
+                  height: '100%',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '10px',
+                    color: day.minutes > 0 ? '#e4e4e7' : '#52525b',
+                    fontWeight: 700,
+                    marginBottom: '4px',
+                  }}
+                >
+                  {day.minutes}
+                </span>
+                <div
+                  style={{
+                    width: '72%',
+                    maxWidth: '30px',
+                    height: `${barPx}px`,
+                    background:
+                      day.minutes > 0
+                        ? day.isToday
+                          ? 'linear-gradient(180deg, #ff9500 0%, #ff3b30 100%)'
+                          : 'linear-gradient(180deg, #fb923c 0%, #c2410c 100%)'
+                        : '#23232c',
+                    borderRadius: '4px 4px 0 0',
+                    transition: 'height 0.25s ease',
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+          {last7Days.map((day) => (
+            <div
+              key={day.date}
+              style={{
+                flex: 1,
+                textAlign: 'center',
+                fontSize: '10px',
+                color: day.isToday ? '#fff' : '#71717a',
+                fontWeight: day.isToday ? 800 : 600,
+              }}
+            >
+              {day.dayLabel}
+            </div>
+          ))}
+        </div>
+
+        {total7DayMinutes === 0 && (
+          <p style={{ margin: '10px 0 0 0', fontSize: '11px', color: '#8e8e93' }}>
+            Finish a round to track daily training minutes here.
+          </p>
+        )}
+      </div>
+
+      {/* Last 7 Days: Water Per Day Chart */}
+      <div
+        data-testid="last-7-days-water-chart"
+        style={{
+          backgroundColor: '#131317',
+          border: '1px solid #23232c',
+          borderRadius: '14px',
+          padding: '16px',
+          marginBottom: '20px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Droplets size={15} color="#38bdf8" />
+            <span style={{ fontSize: '13px', fontWeight: 800, color: '#e4e4e7' }}>LAST 7 DAYS &middot; WATER</span>
+          </div>
+          <span style={{ fontSize: '12px', color: '#38bdf8', fontWeight: 700 }}>
+            {total7DayWater} glasses &middot; Goal {waterGoal}/d
+          </span>
+        </div>
+
+        <div
+          style={{
+            position: 'relative',
+            display: 'flex',
+            alignItems: 'flex-end',
+            justifyContent: 'space-between',
+            height: '126px',
+            paddingTop: '18px',
+            borderBottom: '1px solid #23232c',
+            marginBottom: '8px',
+            gap: '6px',
+          }}
+        >
+          {/* Daily Goal Reference Line */}
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: `${Math.round((goalLinePercent / 100) * 90)}px`,
+              borderTop: '1px dashed rgba(56, 189, 248, 0.35)',
+              pointerEvents: 'none',
+            }}
+          />
+
+          {last7Days.map((day) => {
+            const barPx = day.waterGlasses > 0 ? Math.max(10, Math.round((day.waterGlasses / maxWater) * 90)) : 4;
+            const metGoal = day.waterGlasses >= day.waterGoal;
+            return (
+              <div
+                key={day.date}
+                data-testid={`water-bar-${day.date}`}
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'flex-end',
+                  height: '100%',
+                  position: 'relative',
+                  zIndex: 1,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '10px',
+                    color: metGoal ? '#34c759' : day.waterGlasses > 0 ? '#7dd3fc' : '#52525b',
+                    fontWeight: 700,
+                    marginBottom: '4px',
+                  }}
+                >
+                  {day.waterGlasses}
+                </span>
+                <div
+                  style={{
+                    width: '72%',
+                    maxWidth: '30px',
+                    height: `${barPx}px`,
+                    background:
+                      day.waterGlasses > 0
+                        ? metGoal
+                          ? 'linear-gradient(180deg, #34c759 0%, #166534 100%)'
+                          : 'linear-gradient(180deg, #38bdf8 0%, #0369a1 100%)'
+                        : '#23232c',
+                    borderRadius: '4px 4px 0 0',
+                    transition: 'height 0.25s ease',
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+          {last7Days.map((day) => (
+            <div
+              key={day.date}
+              style={{
+                flex: 1,
+                textAlign: 'center',
+                fontSize: '10px',
+                color: day.isToday ? '#fff' : '#71717a',
+                fontWeight: day.isToday ? 800 : 600,
+              }}
+            >
+              {day.dayLabel}
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Weakest Part Warning Card */}

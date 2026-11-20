@@ -1,21 +1,54 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX, SkipForward } from 'lucide-react';
+import {
+  VoiceCoach,
+  audioQueue,
+  loadVoiceCoach,
+  voiceFileForDrillFrame,
+} from '../lib/audioQueue';
+import { Language, speechLocale } from '../lib/i18n';
 
 export interface DrillFrame {
   /** File inside the drill folder, e.g. frame-1.png */
   image: string;
-  /** Spoken line audio, e.g. voice-1.wav (made by scripts/generate-voice.ts). Optional. */
+  /** Spoken line audio inside public/voice/<gender>/, e.g. voice-1.wav. Optional. */
   audio: string;
   caption: string;
   /** Text for the browser-voice fallback. */
   speech: string;
+  /** Optional Tamil text for browser-voice fallback when language === 'ta'. */
+  speechTa?: string;
 }
 
 export const JAB_CROSS_FRAMES: DrillFrame[] = [
-  { image: 'frame-1.png', audio: 'voice-1.wav', caption: '1. Guard', speech: 'Start in your guard. Hands up by your chin, chin tucked, feet wider than your shoulders.' },
-  { image: 'frame-2.png', audio: 'voice-2.wav', caption: '2. Jab', speech: 'Jab. Snap the lead hand straight out and bring it back fast. Keep your rear hand glued to your cheek.' },
-  { image: 'frame-3.png', audio: 'voice-3.wav', caption: '3. Cross', speech: 'Cross. Turn your back foot and hip, and throw the rear hand straight down the middle.' },
-  { image: 'frame-4.png', audio: 'voice-4.wav', caption: '4. Reset', speech: 'Back to your guard. Reset, breathe, and go again.' },
+  {
+    image: 'frame-1.png',
+    audio: 'voice-1.wav',
+    caption: '1. Guard',
+    speech: 'Start in your guard. Hands up by your chin, chin tucked, feet wider than your shoulders.',
+    speechTa: 'உங்கள் கார்ட் நிலையில் தொடங்குங்கள். கைகள் கன்னத்தின் அருகே, தாடை கீழே, கால்கள் தோள்பட்டையை விட அகலமாக இருக்கட்டும்.',
+  },
+  {
+    image: 'frame-2.png',
+    audio: 'voice-2.wav',
+    caption: '2. Jab',
+    speech: 'Jab. Snap the lead hand straight out and bring it back fast. Keep your rear hand glued to your cheek.',
+    speechTa: 'ஜாப். முன் கையை நேராக வேகமாக அடித்து திரும்பக் கொண்டு வாருங்கள். பின் கை கன்னத்தில் ஒட்டியிருக்கட்டும்.',
+  },
+  {
+    image: 'frame-3.png',
+    audio: 'voice-3.wav',
+    caption: '3. Cross',
+    speech: 'Cross. Turn your back foot and hip, and throw the rear hand straight down the middle.',
+    speechTa: 'கிராஸ். பின் காலையும் இடுப்பையும் சுழற்றி பின் கையை நடுவில் நேராக அடியுங்கள்.',
+  },
+  {
+    image: 'frame-4.png',
+    audio: 'voice-4.wav',
+    caption: '4. Reset',
+    speech: 'Back to your guard. Reset, breathe, and go again.',
+    speechTa: 'மீண்டும் கார்ட் நிலைக்கு வாருங்கள். மூச்சு விட்டு அடுத்த காம்போவுக்கு தயாராகுங்கள்.',
+  },
 ];
 
 interface DrillDemoProps {
@@ -28,6 +61,10 @@ interface DrillDemoProps {
   playOnce?: boolean;
   /** Start with voice unmuted (allowed after a user tap gesture). */
   initialVoiceOn?: boolean;
+  /** Selected voice coach folder (defaults to saved device preference). */
+  voiceCoach?: VoiceCoach;
+  /** Selected language for voice audio and fallback speech. */
+  language?: Language;
   /** Fired after the last frame finishes when playOnce is true. */
   onComplete?: () => void;
   /** Renders a Skip demo button when provided. */
@@ -44,6 +81,8 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
   intervalMs = 3000,
   playOnce = false,
   initialVoiceOn = false,
+  voiceCoach,
+  language = 'en',
   onComplete,
   onSkip,
 }) => {
@@ -51,9 +90,9 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
   const [playing, setPlaying] = useState(true);
   const [voiceOn, setVoiceOn] = useState(initialVoiceOn);
   const [missing, setMissing] = useState<Record<string, boolean>>({});
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const completedRef = useRef(false);
 
+  const activeVoice: VoiceCoach = voiceCoach ?? loadVoiceCoach();
   const folder = `${base()}drills/${drillId}/`;
 
   // Timer: advance one frame every intervalMs
@@ -76,28 +115,26 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
     return () => clearTimeout(id);
   }, [index, playing, intervalMs, frames.length, playOnce, onComplete]);
 
-  const speakFallback = useCallback((text: string) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.rate = 1.05;
-    window.speechSynthesis.speak(u);
-  }, []);
-
-  // Voice: try the Gemini-generated file, fall back to the browser voice
+  // Voice: play from public/voice/<female|male>/ via audioQueue, falling back to matching browser voice
   useEffect(() => {
     if (!playing || !voiceOn) return;
     const frame = frames[index];
-    audioRef.current?.pause();
-    const audio = new Audio(folder + frame.audio);
-    audioRef.current = audio;
-    audio.addEventListener('error', () => speakFallback(frame.speech), { once: true });
-    audio.play().catch(() => speakFallback(frame.speech));
+    const audioFile =
+      language === 'ta'
+        ? voiceFileForDrillFrame(index, 'ta')
+        : frame.audio || voiceFileForDrillFrame(index, 'en');
+    const speechText = language === 'ta' && frame.speechTa ? frame.speechTa : frame.speech;
+    audioQueue.playNow({
+      file: audioFile,
+      text: speechText,
+      locale: speechLocale(language),
+      rate: 1.05,
+      voice: activeVoice,
+    });
     return () => {
-      audio.pause();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+      audioQueue.stop();
     };
-  }, [index, playing, voiceOn, frames, folder, speakFallback]);
+  }, [index, playing, voiceOn, frames, activeVoice, language]);
 
   const frame = frames[index];
   const imageMissing = missing[frame.image];
@@ -114,8 +151,7 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
         {onSkip && (
           <button
             onClick={() => {
-              audioRef.current?.pause();
-              if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+              audioQueue.stop();
               onSkip();
             }}
             data-testid="skip-demo-btn"
