@@ -10,13 +10,18 @@
 
 ---
 
+- **Live Deployment URL**: `https://roundone-31525195783.asia-south1.run.app`
+- **Health Endpoint**: `https://roundone-31525195783.asia-south1.run.app/api/health`
+
+---
+
 ## 🚦 Phase Tracking
 
 | Phase | Description | Status | Notes |
 |:---|:---|:---|:---|
 | **Phase 1** | App Shell on Mock Data | DONE | Full 5-screen PWA built (Home, Live Coach, Summary, Progress, Coach View) with dark athletic theme. Tests passed. |
-| **Phase 2** | Express Server & First Cloud Run Deploy | In Progress | Express server, Dockerfile ready. Preparing Cloud Run deployment. |
-| **Phase 3** | BigQuery Data Schema & Synthetic Ingestion | Pending | 3 gyms, 40 boxers, ~3,000 rounds, 15 drills + `/api/boxers` |
+| **Phase 2** | Express Server & First Cloud Run Deploy | DONE | Live at https://roundone-31525195783.asia-south1.run.app. /api/health returns ok. |
+| **Phase 3** | BigQuery Data Schema & Synthetic Ingestion | In Progress | 6 tables created, 3,018 sessions & 10,247 events ingested. Connecting GET /api/boxers. |
 | **Phase 4** | Live Pose Tracking & Detectors | Pending | MediaPipe Pose Landmarker, 5 fault detectors, synthetic landmarks |
 | **Phase 5** | Gemini Round Review & Round Persistence | Pending | `@google/genai` Flash model, zod validation, BigQuery insert |
 | **Phase 6** | Ask Your Data (Text-to-SQL Analytics) | Pending | BigQuery SQL generation, 100MB query cap, Coach View charts |
