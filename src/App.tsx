@@ -8,7 +8,9 @@ import { CoachViewScreen } from './screens/CoachViewScreen';
 import { RoundReview } from './types';
 import { mockLastRound } from './data/mockData';
 
-type DataMode = 'local' | 'cloud' | 'unknown';
+import { detectMode } from './data/mode';
+
+type DataMode = 'local' | 'cloud' | 'static' | 'unknown';
 
 export const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<TabType>('home');
@@ -16,19 +18,9 @@ export const App: React.FC = () => {
   const [demoModeActive, setDemoModeActive] = useState<boolean>(false);
   const [dataMode, setDataMode] = useState<DataMode>('unknown');
 
-  // Fetch mode from /api/health on mount
+  // Detect the backend on mount (local server, cloud server, or no server = static)
   React.useEffect(() => {
-    fetch('/api/health')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.mode === 'local' || data.mode === 'cloud') {
-          setDataMode(data.mode);
-        }
-      })
-      .catch(() => {
-        // If health check fails, we can't determine mode
-        setDataMode('unknown');
-      });
+    detectMode().then(setDataMode);
   }, []);
 
   const handleStartRound = (demo: boolean) => {
@@ -54,13 +46,13 @@ export const App: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             gap: '5px',
-            backgroundColor: dataMode === 'local' ? '#1a1a2e' : '#0d2818',
-            border: `1px solid ${dataMode === 'local' ? '#3a3a5e' : '#1e4a2b'}`,
+            backgroundColor: dataMode === 'cloud' ? '#0d2818' : dataMode === 'static' ? '#2a1f0d' : '#1a1a2e',
+            border: `1px solid ${dataMode === 'cloud' ? '#1e4a2b' : dataMode === 'static' ? '#5a4318' : '#3a3a5e'}`,
             borderRadius: '14px',
             padding: '4px 10px',
             fontSize: '11px',
             fontWeight: 700,
-            color: dataMode === 'local' ? '#8b8bff' : '#34c759',
+            color: dataMode === 'cloud' ? '#34c759' : dataMode === 'static' ? '#ffb340' : '#8b8bff',
             letterSpacing: '0.03em',
             pointerEvents: 'none',
           }}
@@ -70,11 +62,11 @@ export const App: React.FC = () => {
               width: '6px',
               height: '6px',
               borderRadius: '50%',
-              backgroundColor: dataMode === 'local' ? '#8b8bff' : '#34c759',
+              backgroundColor: dataMode === 'cloud' ? '#34c759' : dataMode === 'static' ? '#ffb340' : '#8b8bff',
               display: 'inline-block',
             }}
           />
-          {dataMode === 'local' ? 'Local data' : 'Cloud data'}
+          {dataMode === 'cloud' ? 'Cloud data' : dataMode === 'static' ? 'Static demo' : 'Local data'}
         </div>
       )}
 

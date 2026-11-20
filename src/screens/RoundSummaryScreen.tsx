@@ -3,6 +3,7 @@ import { Award, Zap, Repeat, ShieldCheck, HeartHandshake, ArrowRight } from 'luc
 import { RoundReview } from '../types';
 import { FormBars } from '../components/FormBars';
 import { REFERENCE_LABEL } from '../live/reference';
+import { GEMINI_STATIC_NOTICE } from '../data/mode';
 
 interface RoundSummaryScreenProps {
   review: RoundReview;
@@ -85,6 +86,23 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
           </div>
         </div>
       </div>
+
+      {review.source === 'browser' && (
+        <div
+          data-testid="static-notice"
+          style={{
+            backgroundColor: '#2a1f0d',
+            border: '1px solid #5a4318',
+            color: '#ffb340',
+            borderRadius: '10px',
+            padding: '10px 12px',
+            fontSize: '12px',
+            marginBottom: '16px',
+          }}
+        >
+          {GEMINI_STATIC_NOTICE}
+        </div>
+      )}
 
       {/* Real camera results (training estimate) */}
       {review.camera && (

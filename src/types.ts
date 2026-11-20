@@ -51,6 +51,8 @@ export interface RoundReview {
   encouragement: string;
   /** Live-form results from a real camera round (training estimate). Absent for demo rounds. */
   camera?: CameraStats;
+  /** 'browser' when scored without the API server (static mode). */
+  source?: 'api' | 'browser';
 }
 
 export interface Boxer {

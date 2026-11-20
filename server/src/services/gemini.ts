@@ -24,7 +24,7 @@ export const GeminiReviewSchema = z.object({
 export type GeminiReviewOutput = z.infer<typeof GeminiReviewSchema>;
 
 // Deterministic Drills Library for Fallback
-const DETERMINISTIC_DRILLS: Record<MistakeType, { title: string; why: string; fix: string; drill: { name: string; reps: string; rest_sec: number; description: string } }> = {
+export const DETERMINISTIC_DRILLS: Record<MistakeType, { title: string; why: string; fix: string; drill: { name: string; reps: string; rest_sec: number; description: string } }> = {
   guard_drop: {
     title: 'Hands dropping after combination punches',
     why: 'Leaves head vulnerable to return counters and overhand hooks.',

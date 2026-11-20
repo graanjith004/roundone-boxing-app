@@ -12,7 +12,10 @@
     "local": "cross-env RUN_MODE=local npm run build && cross-env RUN_MODE=local node server/dist/index.js",
     "cloud": "cross-env RUN_MODE=cloud npm run build && cross-env RUN_MODE=cloud node server/dist/index.js",
     "test": "vitest run",
-    "generate-local-data": "tsx scripts/generate-local-data.ts"
+    "generate-local-data": "tsx scripts/generate-local-data.ts",
+    "generate-static-data": "node scripts/generate-static-data.mjs",
+    "build:static": "cross-env VITE_STATIC_MODE=true vite build",
+    "preview:static": "vite preview --port 4173"
   },
   "dependencies": {
     "@google-cloud/bigquery": "^7.9.2",

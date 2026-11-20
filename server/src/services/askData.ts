@@ -112,7 +112,7 @@ const CANNED_QUERIES: Record<string, string> = {
 };
 
 // Saved demo answers for local mode (from docs/DEMO.md)
-const CANNED_ANSWERS: Record<string, { answer: string; sql: string; rows: Record<string, unknown>[] }> = {
+export const CANNED_ANSWERS: Record<string, { answer: string; sql: string; rows: Record<string, unknown>[] }> = {
   'most common mistake this week and in which gym': {
     answer: 'The most frequent fault detected this week is guard_drop with 166 incidents recorded at Madras Boxing Club.',
     sql: CANNED_QUERIES['most common mistake this week and in which gym'].trim(),

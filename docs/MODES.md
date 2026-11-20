@@ -45,6 +45,8 @@ The server picks the data store **once at startup**. Routes never check the mode
 | Ask Your Data (custom Qs) | ⚠️ "needs cloud mode" | ✅ Gemini text-to-SQL |
 | Coach View roster | ✅ | ✅ |
 
+A third mode, **static** (no server at all), is described in docs/STATIC-HOSTING.md.
+
 ---
 
 ## Switching Back to Cloud
