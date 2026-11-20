@@ -178,7 +178,7 @@ export const ProgressScreen: React.FC = () => {
             <span style={{ fontSize: '13px', fontWeight: 800, color: '#e4e4e7' }}>LAST 7 DAYS &middot; WATER</span>
           </div>
           <span style={{ fontSize: '12px', color: '#38bdf8', fontWeight: 700 }}>
-            {total7DayWater} glasses &middot; Goal {waterGoal}/d
+            {total7DayWater} {total7DayWater === 1 ? 'glass' : 'glasses'} &middot; Goal {waterGoal}/d
           </span>
         </div>
 
