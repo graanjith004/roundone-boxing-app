@@ -58,7 +58,7 @@ Dataset `roundone-ai-1119.roundone` (Location: `US`):
 - Verified: 60/60 tests (31 new, incl. fixtures for clean guard, dropped guard, jab, cross, hip turn, calibration pass and fail, 4 s cue limit). Browser: demo round shows live score/bars/cue; camera path with a stubbed video feed loads the model, runs calibration, and correctly reports "could not see your upper body".
 - NOT verified: calibration success and a full scored round with a real person; the Summary camera card in a browser. Thresholds are guesses and need tuning on real footage (jab/cross detection is the least certain, especially punches thrown toward the lens).
 - Known gap: the older fault detectors (which feed the server review events and turn the skeleton red) and the new form score use different thresholds, so they can disagree.
-- Known issue: `npm test` appends rounds to the tracked `data/local/*.json` (localStore test and /api/review smoke test). I restore them with `git checkout data/local` before commits.
+- Fixed: tests used to append rounds to the tracked `data/local/*.json`. `test-setup.ts` now gives every test file a temp copy via `LOCAL_DATA_DIR`.
 
 ### Static mode for free hosting (2026-11-20)
 - App now runs with no API server. `src/data/mode.ts` detects `local` / `cloud` / `static` (health check must return JSON; a static host's index.html fallback counts as "no server"). `npm run build:static` sets `VITE_STATIC_MODE=true` and never calls `/api`.

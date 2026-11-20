@@ -10,7 +10,7 @@ import fs from 'fs';
 process.env.RUN_MODE = 'local';
 
 describe('localStore Unit Tests', () => {
-  const DATA_DIR = path.resolve(process.cwd(), 'data/local');
+  const DATA_DIR = path.resolve(process.env.LOCAL_DATA_DIR ?? path.resolve(process.cwd(), 'data/local'));
 
   beforeAll(() => {
     // Ensure local data files exist

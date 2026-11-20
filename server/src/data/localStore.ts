@@ -11,7 +11,10 @@ import { DataStore, BoxerRow, SaveRoundData } from './types.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DATA_DIR = path.resolve(__dirname, '../../../data/local');
+// LOCAL_DATA_DIR lets tests work on a throwaway copy instead of the tracked files.
+const DATA_DIR = process.env.LOCAL_DATA_DIR
+  ? path.resolve(process.env.LOCAL_DATA_DIR)
+  : path.resolve(__dirname, '../../../data/local');
 
 function readJsonFile<T>(filename: string): T {
   const filePath = path.join(DATA_DIR, filename);
