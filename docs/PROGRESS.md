@@ -22,8 +22,8 @@
 | **Phase 1** | App Shell on Mock Data | DONE | Full 5-screen PWA built (Home, Live Coach, Summary, Progress, Coach View) with dark athletic theme. Tests passed. |
 | **Phase 2** | Express Server & First Cloud Run Deploy | DONE | Live at https://roundone-31525195783.asia-south1.run.app. /api/health returns ok. |
 | **Phase 3** | BigQuery Data Schema & Synthetic Ingestion | DONE | 6 tables created in `roundone` (US). Ingested 3 gyms, 40 boxers, 15 drills, 3,018 sessions, 3,018 score_parts, 10,247 round_events. GET /api/boxers connected. |
-| **Phase 4** | Live Pose Tracking & Detectors | In Progress | MediaPipe Pose Landmarker, 5 fault detectors, synthetic landmarks |
-| **Phase 5** | Gemini Round Review & Round Persistence | Pending | `@google/genai` Flash model, zod validation, BigQuery insert |
+| **Phase 4** | Live Pose Tracking & Detectors | DONE | MediaPipe landmark pipeline, 5 fault detectors, PunchTracker, 60s demo-round.json, 11 tests passing. |
+| **Phase 5** | Gemini Round Review & Round Persistence | In Progress | Scoring formula, @google/genai Flash model integration, BigQuery round insert |
 | **Phase 6** | Ask Your Data (Text-to-SQL Analytics) | Pending | BigQuery SQL generation, 100MB query cap, Coach View charts |
 | **Phase 7** | Redeploy & Demo Mode Verification | Pending | Demo mode simulation, smoke tests, 90s pitch script |
 | **Phase 8** | Gemini Live Audio Voice Cueing (Stretch) | Pending | Live voice WebSocket / Web Audio stream |
