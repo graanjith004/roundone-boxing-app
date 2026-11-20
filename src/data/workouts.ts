@@ -22,7 +22,7 @@ export type SegmentDemo =
     };
 
 export interface VoiceCue {
-  /** Path under public/, e.g. drills/workout-day1/warmup.wav */
+  /** Filename inside public/voice/<female|male>/, e.g. workout-warmup.wav */
   audio: string;
   /** Spoken text used by Gemini TTS and browser-voice fallback */
   text: string;
@@ -49,11 +49,11 @@ export interface WorkoutPlan {
 
 export const WORKOUT_CUES: Record<'tenSeconds' | 'greatWork', VoiceCue> = {
   tenSeconds: {
-    audio: 'drills/workout-day1/ten-seconds.wav',
+    audio: 'ten-seconds.wav',
     text: '10 seconds left! Finish strong.',
   },
   greatWork: {
-    audio: 'drills/workout-day1/great-work.wav',
+    audio: 'great-work.wav',
     text: 'Great work! Day 1 complete.',
   },
 };
@@ -132,7 +132,7 @@ export const DAY_1_WORKOUT: WorkoutPlan = {
         moves: WARMUP_MOVES,
       },
       voiceStart: {
-        audio: 'drills/workout-day1/warmup.wav',
+        audio: 'warmup.wav',
         text: 'Warm-up, 3 minutes. Start with arm circles, then shoulder rolls, jumping jacks, and light shadow footwork.',
       },
     },
@@ -150,7 +150,7 @@ export const DAY_1_WORKOUT: WorkoutPlan = {
         frames: JAB_CROSS_FRAMES,
       },
       voiceStart: {
-        audio: 'drills/workout-day1/round-1.wav',
+        audio: 'round-1.wav',
         text: 'Round 1, 2 minutes. Jab only. Snap your lead hand straight out and bring it right back to your chin.',
       },
     },
@@ -168,7 +168,7 @@ export const DAY_1_WORKOUT: WorkoutPlan = {
         moves: REST_MOVES,
       },
       voiceStart: {
-        audio: 'drills/workout-day1/rest.wav',
+        audio: 'rest.wav',
         text: 'Rest, 30 seconds. Drop your shoulders, shake out your arms, and breathe deep.',
       },
     },
@@ -186,7 +186,7 @@ export const DAY_1_WORKOUT: WorkoutPlan = {
         frames: JAB_CROSS_FRAMES,
       },
       voiceStart: {
-        audio: 'drills/workout-day1/round-2.wav',
+        audio: 'round-2.wav',
         text: 'Round 2, 2 minutes. Cross only. Pivot your back foot, turn your hip, and drive your rear hand straight.',
       },
     },
@@ -204,7 +204,7 @@ export const DAY_1_WORKOUT: WorkoutPlan = {
         moves: REST_MOVES,
       },
       voiceStart: {
-        audio: 'drills/workout-day1/rest.wav',
+        audio: 'rest.wav',
         text: 'Rest, 30 seconds. Drop your shoulders, shake out your arms, and breathe deep.',
       },
     },
@@ -222,7 +222,7 @@ export const DAY_1_WORKOUT: WorkoutPlan = {
         frames: JAB_CROSS_FRAMES,
       },
       voiceStart: {
-        audio: 'drills/workout-day1/round-3.wav',
+        audio: 'round-3.wav',
         text: 'Round 3, 2 minutes. Jab-cross combos. One-two, crisp and straight, then snap right back to your guard.',
       },
     },
@@ -241,7 +241,7 @@ export const DAY_1_WORKOUT: WorkoutPlan = {
         moves: COOLDOWN_MOVES,
       },
       voiceStart: {
-        audio: 'drills/workout-day1/cooldown.wav',
+        audio: 'cooldown.wav',
         text: 'Cool-down, 3 minutes. Slow your breathing and hold each stretch gently.',
       },
     },
