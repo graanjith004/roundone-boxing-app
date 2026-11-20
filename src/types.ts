@@ -1,3 +1,6 @@
+import type { CameraStats } from './live/formScore';
+export type { CameraStats };
+
 export type MistakeType = 
   | 'guard_drop'
   | 'elbow_flare'
@@ -46,6 +49,8 @@ export interface RoundReview {
   duration_sec: number;
   top_fixes: Fix[];
   encouragement: string;
+  /** Live-form results from a real camera round (training estimate). Absent for demo rounds. */
+  camera?: CameraStats;
 }
 
 export interface Boxer {

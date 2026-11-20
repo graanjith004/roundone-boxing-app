@@ -1,6 +1,8 @@
 import React from 'react';
 import { Award, Zap, Repeat, ShieldCheck, HeartHandshake, ArrowRight } from 'lucide-react';
 import { RoundReview } from '../types';
+import { FormBars } from '../components/FormBars';
+import { REFERENCE_LABEL } from '../live/reference';
 
 interface RoundSummaryScreenProps {
   review: RoundReview;
@@ -83,6 +85,39 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Real camera results (training estimate) */}
+      {review.camera && (
+        <div
+          data-testid="camera-results"
+          style={{
+            backgroundColor: '#131317',
+            border: '1px solid #4a3018',
+            borderRadius: '14px',
+            padding: '16px',
+            marginBottom: '20px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '12px' }}>
+            <h3 style={{ fontSize: '13px', fontWeight: 800, color: '#ff9500', margin: 0, letterSpacing: '0.04em' }}>
+              CAMERA RESULTS &bull; TRAINING ESTIMATE
+            </h3>
+            <span style={{ fontSize: '28px', fontWeight: 900, color: '#fff' }}>
+              {review.camera.avg_form_score}
+              <span style={{ fontSize: '13px', color: '#71717a' }}> / 100</span>
+            </span>
+          </div>
+          <FormBars guard={review.camera.avg_guard} jab={review.camera.avg_jab} cross={review.camera.avg_cross} />
+          <div style={{ display: 'flex', gap: '16px', marginTop: '12px', fontSize: '12px', color: '#d1d1d6' }}>
+            <span>Jabs: <b>{review.camera.jab_count}</b></span>
+            <span>Crosses: <b>{review.camera.cross_count}</b></span>
+            <span>{review.camera.calibrated ? 'Calibrated to your guard' : 'Not calibrated'}</span>
+          </div>
+          <p style={{ fontSize: '11px', color: '#8e8e93', margin: '10px 0 0 0' }}>
+            {REFERENCE_LABEL} One camera angle, so punches thrown straight at the lens can be missed or scored low.
+          </p>
+        </div>
+      )}
 
       {/* Five Score Component Bars */}
       <div

@@ -15,6 +15,9 @@ import { LandmarkList, POSE_INDEX } from '../live/types';
 import { PoseTracker } from '../live/poseTracker';
 import { FaultGate } from '../live/faultGate';
 import { toCanvasPoint } from '../live/overlay';
+import { Calibrator, FixCoach, FormEngine, FormSnapshot } from '../live/formScore';
+import { REFERENCE_LABEL } from '../live/reference';
+import { FormBars } from '../components/FormBars';
 
 interface LiveCoachScreenProps {
   initialDemoMode?: boolean;
@@ -31,18 +34,20 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const [demoMode, setDemoMode] = useState(initialDemoMode);
   const [timeLeft, setTimeLeft] = useState(60);
   const [isRunning, setIsRunning] = useState(false);
-  const [activeMistakes, setActiveMistakes] = useState<string[]>([]);
   const [punchCount, setPunchCount] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [audioCue, setAudioCue] = useState<string>('Ready');
   const [isStarting, setIsStarting] = useState(false);
   const [noPerson, setNoPerson] = useState(false);
+  const [phase, setPhase] = useState<'idle' | 'calibrating' | 'running'>('idle');
+  const [calibProgress, setCalibProgress] = useState(0);
+  const [calibMsg, setCalibMsg] = useState<string | null>(null);
+  const [snapshot, setSnapshot] = useState<FormSnapshot | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const eventsRef = useRef<RoundEvent[]>([]);
-  const lastSpokenTimeRef = useRef<number>(0);
   const punchTrackerRef = useRef<PunchTracker>(new PunchTracker());
   const poseTrackerRef = useRef<PoseTracker>(new PoseTracker());
   const rafRef = useRef<number | null>(null);
@@ -50,13 +55,16 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const finishingRef = useRef(false);
   const lastPersonMsRef = useRef(0);
   const gateRef = useRef<FaultGate>(new FaultGate(1, 0));
+  const engineRef = useRef<FormEngine | null>(null);
+  const coachRef = useRef<FixCoach>(new FixCoach());
+  const lastHudMsRef = useRef(0);
+  const phaseRef = useRef<'idle' | 'calibrating' | 'running'>('idle');
+  const roundStartMsRef = useRef(0);
 
   // Spoken voice cue using browser SpeechSynthesis
   const speakCue = (text: string) => {
+    // Fix cues come from FixCoach, which allows at most one every 4 seconds.
     setAudioCue(text);
-    const now = Date.now();
-    if (now - lastSpokenTimeRef.current < 4000) return; // At most one every 4s
-    lastSpokenTimeRef.current = now;
 
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
@@ -175,6 +183,10 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
+
   const stopLoops = () => {
     if (timerRef.current) clearInterval(timerRef.current);
     timerRef.current = null;
@@ -191,7 +203,9 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     elapsedRef.current = 0;
     setPunchCount(0);
     setTimeLeft(60);
-    setActiveMistakes([]);
+    setSnapshot(null);
+    setCalibMsg(null);
+    setCalibProgress(0);
     setNoPerson(false);
     setCameraError(null);
 
@@ -217,48 +231,77 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     // Camera rounds need a few consecutive frames per fault and a cooldown per fault type;
     // demo frames arrive once per second so every frame counts.
     gateRef.current = demoMode ? new FaultGate(1, 0) : new FaultGate(3, 2000);
-    setIsRunning(true);
-    speakCue('Box!');
+    coachRef.current = new FixCoach();
+    lastPersonMsRef.current = performance.now();
 
-    const startMs = performance.now();
-    lastPersonMsRef.current = startMs;
+    const beginRound = (baseline: ConstructorParameters<typeof FormEngine>[0]) => {
+      engineRef.current = new FormEngine(baseline);
+      elapsedRef.current = 0;
+      roundStartMsRef.current = performance.now();
+      setPhase('running');
+      setIsRunning(true);
+      speakCue('Box!');
 
-    // 1 Hz round timer (also feeds the synthetic demo frames in Demo Mode)
-    timerRef.current = setInterval(() => {
-      elapsedRef.current += 1;
-      const elapsed = elapsedRef.current;
-      setTimeLeft(Math.max(0, 60 - elapsed));
-      if (demoMode) {
-        const frame = demoFrames[Math.min(demoFrames.length - 1, elapsed - 1)];
-        if (frame && frame.landmarks) processFrame(frame.landmarks as LandmarkList, elapsed);
-      }
-      if (elapsed >= 60) finishWorkout();
-    }, 1000);
-
-    // Real camera: run pose detection on every animation frame
-    if (!demoMode) {
-      const loop = () => {
-        const video = videoRef.current;
-        if (video) {
-          const nowMs = performance.now();
-          const landmarks = poseTrackerRef.current.detect(video, nowMs);
-          if (landmarks) {
-            lastPersonMsRef.current = nowMs;
-            setNoPerson(false);
-            processFrame(landmarks, (nowMs - startMs) / 1000, {
-              width: video.videoWidth,
-              height: video.videoHeight,
-            });
-          } else if (nowMs - lastPersonMsRef.current > 1500) {
-            setNoPerson(true);
-            const c = canvasRef.current;
-            c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
-          }
+      // 1 Hz round timer (also feeds the synthetic demo frames in Demo Mode)
+      timerRef.current = setInterval(() => {
+        elapsedRef.current += 1;
+        const elapsed = elapsedRef.current;
+        setTimeLeft(Math.max(0, 60 - elapsed));
+        if (demoMode) {
+          const frame = demoFrames[Math.min(demoFrames.length - 1, elapsed - 1)];
+          if (frame && frame.landmarks) processFrame(frame.landmarks as LandmarkList, elapsed);
         }
-        rafRef.current = requestAnimationFrame(loop);
-      };
-      rafRef.current = requestAnimationFrame(loop);
+        if (elapsed >= 60) finishWorkout();
+      }, 1000);
+    };
+
+    if (demoMode) {
+      beginRound(null);
+      return;
     }
+
+    // Real camera: 3 s calibration of the boxer's own guard, then the 60 s round.
+    const calibrator = new Calibrator();
+    setPhase('calibrating');
+    setIsRunning(true);
+    setCalibMsg(null);
+    setCalibProgress(0);
+    speakCue('Hold your guard. Calibrating.');
+
+    const loop = () => {
+      const video = videoRef.current;
+      if (video) {
+        const nowMs = performance.now();
+        const landmarks = poseTrackerRef.current.detect(video, nowMs);
+        const dims = { width: video.videoWidth, height: video.videoHeight };
+        if (landmarks) {
+          lastPersonMsRef.current = nowMs;
+          setNoPerson(false);
+        } else if (nowMs - lastPersonMsRef.current > 1500) {
+          setNoPerson(true);
+          const c = canvasRef.current;
+          c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+        }
+
+        if (phaseRef.current === 'calibrating') {
+          if (landmarks) drawSkeleton(landmarks, false, dims);
+          const st = calibrator.add(landmarks, nowMs);
+          if (st.status === 'running') {
+            setCalibProgress(Math.round(st.progress * 100));
+          } else if (st.status === 'failed') {
+            setCalibMsg(st.reason);
+            setCalibProgress(0);
+            calibrator.reset();
+          } else {
+            beginRound(st.baseline);
+          }
+        } else if (landmarks) {
+          processFrame(landmarks, (nowMs - roundStartMsRef.current) / 1000, dims);
+        }
+      }
+      rafRef.current = requestAnimationFrame(loop);
+    };
+    rafRef.current = requestAnimationFrame(loop);
   };
 
   // Run landmarks through pure form detectors
@@ -269,9 +312,9 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   ) => {
     let hasFault = false;
 
-    // Update punch count
+    // Update punch count (demo: legacy arm-extension tracker; camera: jab + cross from the form engine)
     const punches = punchTrackerRef.current.update(landmarks);
-    setPunchCount((prev) => (prev === punches ? prev : punches));
+    if (demoMode) setPunchCount((prev) => (prev === punches ? prev : punches));
 
     // 1. Guard Drop
     const g = detectGuardDrop(landmarks, ts);
@@ -310,20 +353,47 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
 
     // Draw live skeleton
     drawSkeleton(landmarks, hasFault, videoDims);
+
+    // Live 0-100 training-estimate form score + spoken fixes (at most one every 4 s)
+    const nowMs = ts * 1000;
+    const snap = engineRef.current?.update(landmarks, nowMs) ?? null;
+    if (snap) {
+      if (!demoMode) {
+        const n = snap.jabs + snap.crosses;
+        setPunchCount((prev) => (prev === n ? prev : n));
+      }
+      if (nowMs - lastHudMsRef.current >= 120 || snap.punch) {
+        lastHudMsRef.current = nowMs;
+        setSnapshot(snap);
+      }
+      const cue = coachRef.current.next(snap, nowMs);
+      if (cue) speakCue(cue.text);
+    }
   };
 
   const addFault = (type: MistakeType, cue: string, severity: 'low' | 'medium' | 'high', ts: number) => {
     eventsRef.current.push({ type, severity, ts });
-    setActiveMistakes((prev) => [type, ...prev.slice(0, 1)]);
-    speakCue(cue);
   };
 
   // Finish round and submit review
   const finishWorkout = async () => {
     if (finishingRef.current) return;
     finishingRef.current = true;
+    if (phaseRef.current === 'calibrating') {
+      // Cancelled before the round started: nothing to score.
+      stopLoops();
+      stopCamera();
+      setIsRunning(false);
+      setPhase('idle');
+      phaseRef.current = 'idle';
+      const cv = canvasRef.current;
+      cv?.getContext('2d')?.clearRect(0, 0, cv.width, cv.height);
+      return;
+    }
     stopLoops();
     setIsRunning(false);
+    setPhase('idle');
+    phaseRef.current = 'idle';
     stopCamera();
     const c = canvasRef.current;
     c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
@@ -341,7 +411,9 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     });
 
     setIsSubmitting(false);
-    onFinishRound(review);
+    // Real camera rounds carry their own live-form results to the Round Summary.
+    const camera = !demoMode && engineRef.current ? engineRef.current.summary() : undefined;
+    onFinishRound(camera && camera.frames_scored > 0 ? { ...review, camera } : review);
   };
 
   return (
@@ -472,7 +544,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
         )}
 
         {/* 60s Round Timer Overlay */}
-        {isRunning && (
+        {isRunning && phase === 'running' && (
           <div
             style={{
               position: 'absolute',
@@ -493,42 +565,75 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           </div>
         )}
 
-        {/* Real-time Mistake Chips Overlay */}
-        {activeMistakes.length > 0 && isRunning && (
+        {/* Calibration overlay */}
+        {isRunning && phase === 'calibrating' && (
           <div
             style={{
               position: 'absolute',
-              bottom: '16px',
+              left: '16px',
+              right: '16px',
+              top: '38%',
+              textAlign: 'center',
+              backgroundColor: 'rgba(0,0,0,0.78)',
+              border: '1px solid #ff9500',
+              borderRadius: '14px',
+              padding: '16px',
+              zIndex: 12,
+            }}
+          >
+            <div style={{ fontSize: '16px', fontWeight: 800, color: '#fff' }}>CALIBRATING</div>
+            <div style={{ fontSize: '13px', color: '#d1d1d6', margin: '6px 0 10px' }}>
+              {calibMsg ?? 'Stand side-on, hold your guard still for 3 seconds.'}
+            </div>
+            <div style={{ height: '8px', backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: '4px', overflow: 'hidden' }}>
+              <div style={{ height: '100%', width: `${calibProgress}%`, backgroundColor: '#ff9500', transition: 'width 120ms linear' }} />
+            </div>
+          </div>
+        )}
+
+        {/* Live form score HUD */}
+        {isRunning && phase === 'running' && (
+          <div
+            style={{
+              position: 'absolute',
+              bottom: '12px',
               left: '12px',
               right: '12px',
+              backgroundColor: 'rgba(0,0,0,0.78)',
+              border: '1px solid #333344',
+              borderRadius: '12px',
+              padding: '10px 12px',
               display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
+              gap: '12px',
+              alignItems: 'center',
               zIndex: 10,
             }}
           >
-            {activeMistakes.map((type, idx) => (
-              <div
-                key={idx}
-                style={{
-                  backgroundColor: 'rgba(255, 59, 48, 0.95)',
-                  color: '#fff',
-                  padding: '8px 12px',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  fontWeight: 700,
-                  fontSize: '13px',
-                }}
-              >
-                <ShieldAlert size={16} />
-                <span>FORM ALERT: {type.replace('_', ' ').toUpperCase()}</span>
+            <div style={{ textAlign: 'center', minWidth: '64px' }}>
+              <div data-testid="form-score" style={{ fontSize: '38px', fontWeight: 900, lineHeight: 1, color: '#fff' }}>
+                {snapshot ? snapshot.score : '--'}
               </div>
-            ))}
+              <div style={{ fontSize: '9px', fontWeight: 800, color: '#ff9500', letterSpacing: '0.04em' }}>
+                FORM &bull; ESTIMATE
+              </div>
+            </div>
+            <div style={{ flex: 1 }}>
+              <FormBars
+                compact
+                guard={snapshot ? snapshot.guard : null}
+                jab={snapshot ? snapshot.jab : null}
+                cross={snapshot ? snapshot.cross : null}
+              />
+            </div>
           </div>
         )}
       </div>
+
+      {isRunning && phase === 'running' && (
+        <div style={{ marginTop: '8px', fontSize: '11px', color: '#8e8e93', textAlign: 'center' }}>
+          {REFERENCE_LABEL}
+        </div>
+      )}
 
       {/* Camera Error Alert */}
       {cameraError && (
@@ -624,7 +729,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               gap: '8px',
             }}
           >
-            {isSubmitting ? 'ANALYZING ROUND...' : 'STOP & SCORE ROUND'}
+            {isSubmitting ? 'ANALYZING ROUND...' : phase === 'calibrating' ? 'CANCEL' : 'STOP & SCORE ROUND'}
             <ArrowRight size={18} />
           </button>
         )}
