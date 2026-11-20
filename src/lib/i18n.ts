@@ -38,7 +38,6 @@ export const UI_COPY: Record<
     step2Sub: string;
     step3: string;
     step3Sub: string;
-    demoToggle: string;
     stepBack: string;
     comeCloser: string;
     boxCue: string;
@@ -56,7 +55,6 @@ export const UI_COPY: Record<
     step2Sub: '3 s guard',
     step3: 'Box',
     step3Sub: 'Live fixes',
-    demoToggle: 'Demo Mode (no camera replay)',
     stepBack: 'Step back',
     comeCloser: 'Come closer',
     boxCue: 'Box!',
@@ -73,7 +71,6 @@ export const UI_COPY: Record<
     step2Sub: '3 வினாடி கார்ட்',
     step3: 'குத்துச்சண்டை',
     step3Sub: 'நேரடி திருத்தம்',
-    demoToggle: 'டெமோ பயன்முறை (கேமரா இல்லை)',
     stepBack: 'பின்னால் செல்லவும்',
     comeCloser: 'அருகில் வாருங்கள்',
     boxCue: 'தொடங்கு!',

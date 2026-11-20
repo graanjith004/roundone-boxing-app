@@ -96,7 +96,7 @@ export function frameMetrics(lm: LandmarkList): FrameMetrics | null {
   const rw = lm[P.RIGHT_WRIST];
   const lh = lm[P.LEFT_HIP];
   const rh = lm[P.RIGHT_HIP];
-  if (![nose, ls, rs, le, re, lw, rw, lh, rh].every(vis)) return null;
+  if (![nose, ls, rs, le, re, lw, rw].every(vis)) return null;
 
   const sw = distance(ls, rs);
   if (sw < 0.04) return null;
@@ -109,7 +109,13 @@ export function frameMetrics(lm: LandmarkList): FrameMetrics | null {
   const ra = lm[P.RIGHT_ANKLE];
   const stanceRatio = vis(la) && vis(ra) ? distance(la, ra) / sw : null;
 
-  const hipZ = Math.abs((lh.z || 0) - (rh.z || 0)) / sw;
+  // Fall back to a vertical torso proxy below each shoulder when hips are below
+  // the bottom edge of a phone/laptop camera so upper-body scoring still works.
+  const hipsVisible = vis(lh) && vis(rh);
+  const effLh = vis(lh) ? lh : { x: ls.x, y: ls.y + sw * 1.35, z: ls.z ?? 0 };
+  const effRh = vis(rh) ? rh : { x: rs.x, y: rs.y + sw * 1.35, z: rs.z ?? 0 };
+
+  const hipZ = hipsVisible ? Math.abs((lh.z || 0) - (rh.z || 0)) / sw : 0;
   const shoulderZ = Math.abs((ls.z || 0) - (rs.z || 0)) / sw;
 
   return {
@@ -119,8 +125,8 @@ export function frameMetrics(lm: LandmarkList): FrameMetrics | null {
     handDropL: (lw.y - chinY) / sw,
     handDropR: (rw.y - chinY) / sw,
     chinSpan: (shoulderMidY - nose.y) / sw,
-    elbowFlareL: calculateAngle(le, ls, lh),
-    elbowFlareR: calculateAngle(re, rs, rh),
+    elbowFlareL: calculateAngle(le, ls, effLh),
+    elbowFlareR: calculateAngle(re, rs, effRh),
     elbowAngleL: calculateAngle(ls, le, lw),
     elbowAngleR: calculateAngle(rs, re, rw),
     stanceRatio,

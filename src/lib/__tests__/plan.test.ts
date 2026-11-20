@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  BILLING_PREVIEW_MESSAGE,
   COACH_SHARE_EXCLUDED,
   COACH_SHARE_INCLUDED,
-  DEMO_PAYMENT_MESSAGE,
   FREE_FOREVER_FEATURES,
   MS_PER_DAY,
   PLAN_PRICING,
@@ -20,6 +20,7 @@ import {
   revokeCoachConsent,
   setProPlan,
   setSimulateDay31,
+  setSubscriptionStatus,
   unlockProPlan,
 } from '../plan';
 
@@ -150,7 +151,6 @@ describe('day-31 lock, Pro unlock & free-forever features', () => {
       'rounds',
       'cool_down',
       'activity',
-      'water',
       'achievements',
     ]);
     expect(PLAN_PRICING.free.priceLabel).toBe('₹0');
@@ -158,7 +158,22 @@ describe('day-31 lock, Pro unlock & free-forever features', () => {
     expect(PLAN_PRICING.pro.yearlyInr).toBe(1499);
     expect(PLAN_PRICING.coachReview.reviewInr).toBe(499);
     expect(PLAN_PRICING.coachReview.liveCallInr).toBe(999);
-    expect(DEMO_PAYMENT_MESSAGE).toBe('Demo: no payment in this prototype');
+    expect(BILLING_PREVIEW_MESSAGE).toBe('Billing preview: no payment is charged yet');
+  });
+
+  it('transitions cleanly between active and expired subscription status without reinstall', () => {
+    const storage = makeMemoryStorage();
+    const active = setSubscriptionStatus('active', storage, DAY_0);
+    expect(active.subscriptionStatus).toBe('active');
+    expect(active.aiTrackingUnlocked).toBe(true);
+    expect(active.isDay31Locked).toBe(false);
+
+    const expired = setSubscriptionStatus('expired', storage, DAY_0);
+    expect(expired.subscriptionStatus).toBe('expired');
+    expect(expired.isPro).toBe(false);
+    expect(expired.daysLeft).toBe(0);
+    expect(expired.aiTrackingUnlocked).toBe(false);
+    expect(expired.isDay31Locked).toBe(true);
   });
 });
 

@@ -7,6 +7,7 @@ import {
   voiceFileForDrillFrame,
 } from '../lib/audioQueue';
 import { Language, speechLocale } from '../lib/i18n';
+import { DEFAULT_GEAR_MODE, GearMode, resolveDrillIdForGear } from '../lib/userProfile';
 
 export interface DrillFrame {
   /** File inside the drill folder, e.g. frame-1.png */
@@ -65,6 +66,8 @@ interface DrillDemoProps {
   voiceCoach?: VoiceCoach;
   /** Selected language for voice audio and fallback speech. */
   language?: Language;
+  /** Session-wide hand gear preference ('bare' default or 'gloves'). */
+  gearMode?: GearMode;
   /** Fired after the last frame finishes when playOnce is true. */
   onComplete?: () => void;
   /** Renders a Skip demo button when provided. */
@@ -83,6 +86,7 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
   initialVoiceOn = false,
   voiceCoach,
   language = 'en',
+  gearMode = DEFAULT_GEAR_MODE,
   onComplete,
   onSkip,
 }) => {
@@ -93,7 +97,12 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
   const completedRef = useRef(false);
 
   const activeVoice: VoiceCoach = voiceCoach ?? loadVoiceCoach();
-  const folder = `${base()}drills/${drillId}/`;
+  const effectiveDrillId = resolveDrillIdForGear(drillId, gearMode);
+  const folder = `${base()}drills/${effectiveDrillId}/`;
+
+  useEffect(() => {
+    setMissing({});
+  }, [effectiveDrillId]);
 
   // Timer: advance one frame every intervalMs
   useEffect(() => {
@@ -145,9 +154,26 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
       style={{ backgroundColor: '#131317', border: '1px solid #23232c', borderRadius: '14px', padding: '16px', marginBottom: '20px' }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', gap: '8px' }}>
-        <h3 style={{ fontSize: '13px', fontWeight: 800, color: '#a1a1aa', margin: 0, letterSpacing: '0.04em' }}>
-          {title.toUpperCase()}
-        </h3>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <h3 style={{ fontSize: '13px', fontWeight: 800, color: '#a1a1aa', margin: 0, letterSpacing: '0.04em' }}>
+            {title.toUpperCase()}
+          </h3>
+          <span
+            data-testid="drill-gear-badge"
+            style={{
+              fontSize: '10px',
+              fontWeight: 800,
+              color: gearMode === 'gloves' ? '#ff9500' : '#34c759',
+              backgroundColor: gearMode === 'gloves' ? '#241a0e' : '#102216',
+              border: `1px solid ${gearMode === 'gloves' ? '#523818' : '#1f4a2c'}`,
+              borderRadius: '999px',
+              padding: '2px 7px',
+              letterSpacing: '0.03em',
+            }}
+          >
+            {gearMode === 'gloves' ? 'With Gloves' : 'Bare Hands'}
+          </span>
+        </div>
         {onSkip && (
           <button
             onClick={() => {
@@ -189,10 +215,12 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
         }}
       >
         {imageMissing ? (
-          <div data-testid="drill-placeholder" style={{ textAlign: 'center', color: '#71717a', fontSize: '12px', padding: '12px' }}>
-            Image not added yet.
-            <br />
-            Put <code style={{ color: '#d1d1d6' }}>{frame.image}</code> in <code style={{ color: '#d1d1d6' }}>public/drills/{drillId}/</code>
+          <div data-testid="drill-placeholder" style={{ textAlign: 'center', color: '#a1a1aa', fontSize: '12px', padding: '16px', lineHeight: 1.45 }}>
+            <div style={{ fontSize: '11px', fontWeight: 800, color: '#ff9500', letterSpacing: '0.05em', marginBottom: '6px' }}>
+              VISUAL GUIDE UNAVAILABLE
+            </div>
+            <strong style={{ color: '#fff', display: 'block', marginBottom: '4px' }}>{frame.caption}</strong>
+            <span>{frame.speech}</span>
           </div>
         ) : (
           <img

@@ -36,25 +36,12 @@ export interface ActivitySummary {
   thisWeekMinutes: number;
 }
 
-export interface WaterState {
-  /** Local calendar date in YYYY-MM-DD format that `glasses` applies to */
-  date: string;
-  /** Glasses logged on `date` */
-  glasses: number;
-  /** Editable daily glass goal (default 8) */
-  goal: number;
-  /** History of glasses per local date YYYY-MM-DD */
-  byDate: Record<string, number>;
-}
-
 export interface DailyActivityPoint {
   date: string;
   dayLabel: string;
   isToday: boolean;
   minutes: number;
   workouts: number;
-  waterGlasses: number;
-  waterGoal: number;
 }
 
 export interface ActivityOptions {
@@ -63,13 +50,7 @@ export interface ActivityOptions {
 }
 
 export const WORKOUTS_STORAGE_KEY = 'roundone_workouts_v1';
-export const WATER_STORAGE_KEY = 'roundone_water_v1';
-export const DEFAULT_WATER_GOAL = 8;
-export const MIN_WATER_GOAL = 1;
-export const MAX_WATER_GOAL = 30;
-export const MAX_WATER_GLASSES = 50;
 
-const WATER_HISTORY_RETENTION_DAYS = 90;
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
@@ -347,154 +328,12 @@ export function loadActivitySummary(options: ActivityOptions = {}): ActivitySumm
   return getActivitySummary(workouts, options.now);
 }
 
-function clampGoal(goal: number): number {
-  if (!Number.isFinite(goal)) return DEFAULT_WATER_GOAL;
-  return Math.max(MIN_WATER_GOAL, Math.min(MAX_WATER_GOAL, Math.round(goal)));
-}
-
-function clampGlasses(glasses: number): number {
-  if (!Number.isFinite(glasses)) return 0;
-  return Math.max(0, Math.min(MAX_WATER_GLASSES, Math.round(glasses)));
-}
-
-function pruneWaterHistory(
-  byDate: Record<string, number>,
-  todayKey: string,
-): Record<string, number> {
-  const cutoff = addDaysToDateKey(todayKey, -WATER_HISTORY_RETENTION_DAYS);
-  const next: Record<string, number> = {};
-  for (const [key, val] of Object.entries(byDate)) {
-    if (isValidDateKey(key) && key >= cutoff) {
-      next[key] = clampGlasses(val);
-    }
-  }
-  return next;
-}
-
-export function resetWaterIfMidnightPassed(
-  state: WaterState,
-  now: Date = new Date(),
-): WaterState {
-  const todayKey = toLocalDateKey(now);
-  const pruned = pruneWaterHistory(state.byDate, todayKey);
-  if (state.date === todayKey) {
-    const glasses = clampGlasses(pruned[todayKey] ?? state.glasses);
-    return {
-      date: todayKey,
-      glasses,
-      goal: clampGoal(state.goal),
-      byDate: { ...pruned, [todayKey]: glasses },
-    };
-  }
-  // Midnight has passed: preserve prior day totals in `byDate`, reset today's glasses to 0
-  const preservedPrev =
-    isValidDateKey(state.date) && state.glasses > 0 && pruned[state.date] === undefined
-      ? { ...pruned, [state.date]: clampGlasses(state.glasses) }
-      : pruned;
-  const todayGlasses = clampGlasses(preservedPrev[todayKey] ?? 0);
-  return {
-    date: todayKey,
-    glasses: todayGlasses,
-    goal: clampGoal(state.goal),
-    byDate: { ...preservedPrev, [todayKey]: todayGlasses },
-  };
-}
-
-function persistWaterState(state: WaterState, storage?: StorageLike): void {
-  writeRaw(WATER_STORAGE_KEY, JSON.stringify(state), storage);
-}
-
-export function loadWaterState(options: ActivityOptions = {}): WaterState {
-  const now = options.now ?? new Date();
-  const todayKey = toLocalDateKey(now);
-  const defaultState: WaterState = {
-    date: todayKey,
-    glasses: 0,
-    goal: DEFAULT_WATER_GOAL,
-    byDate: { [todayKey]: 0 },
-  };
-
-  const raw = readRaw(WATER_STORAGE_KEY, options.storage);
-  if (!raw) return defaultState;
-
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return defaultState;
-    const obj = parsed as Record<string, unknown>;
-
-    const goal = typeof obj.goal === 'number' ? clampGoal(obj.goal) : DEFAULT_WATER_GOAL;
-    const storedDate = isValidDateKey(obj.date) ? obj.date : todayKey;
-    const storedGlasses = typeof obj.glasses === 'number' ? clampGlasses(obj.glasses) : 0;
-
-    const byDate: Record<string, number> = {};
-    if (obj.byDate && typeof obj.byDate === 'object') {
-      for (const [k, v] of Object.entries(obj.byDate as Record<string, unknown>)) {
-        if (isValidDateKey(k) && typeof v === 'number') {
-          byDate[k] = clampGlasses(v);
-        }
-      }
-    }
-    if (byDate[storedDate] === undefined) {
-      byDate[storedDate] = storedGlasses;
-    }
-
-    const rolled = resetWaterIfMidnightPassed(
-      {
-        date: storedDate,
-        glasses: storedGlasses,
-        goal,
-        byDate,
-      },
-      now,
-    );
-
-    if (storedDate !== todayKey) {
-      persistWaterState(rolled, options.storage);
-    }
-    return rolled;
-  } catch {
-    return defaultState;
-  }
-}
-
-export function adjustWaterGlasses(
-  delta: number,
-  options: ActivityOptions = {},
-): WaterState {
-  const current = loadWaterState(options);
-  const nextGlasses = clampGlasses(current.glasses + delta);
-  const next: WaterState = {
-    ...current,
-    glasses: nextGlasses,
-    byDate: {
-      ...current.byDate,
-      [current.date]: nextGlasses,
-    },
-  };
-  persistWaterState(next, options.storage);
-  return next;
-}
-
-export function setWaterGoal(
-  goal: number,
-  options: ActivityOptions = {},
-): WaterState {
-  const current = loadWaterState(options);
-  const next: WaterState = {
-    ...current,
-    goal: clampGoal(goal),
-  };
-  persistWaterState(next, options.storage);
-  return next;
-}
-
 export function getLast7DaysActivity(
   options: ActivityOptions = {},
 ): DailyActivityPoint[] {
   const now = options.now ?? new Date();
   const todayKey = toLocalDateKey(now);
   const workouts = loadWorkouts(options.storage);
-  const water = loadWaterState(options);
 
   const minutesByDate = new Map<string, number>();
   const workoutsByDate = new Map<string, number>();
@@ -516,8 +355,6 @@ export function getLast7DaysActivity(
       isToday,
       minutes: minutesByDate.get(dateKey) ?? 0,
       workouts: workoutsByDate.get(dateKey) ?? 0,
-      waterGlasses: water.byDate[dateKey] ?? 0,
-      waterGoal: water.goal,
     });
   }
 

@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Crown } from 'lucide-react';
 import { Navigation, TabType } from './components/Navigation';
 import { HomeScreen } from './screens/HomeScreen';
-import { WorkoutScreen } from './screens/WorkoutScreen';
 import { LiveCoachScreen } from './screens/LiveCoachScreen';
 import { RoundSummaryScreen } from './screens/RoundSummaryScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
@@ -15,26 +14,135 @@ import { detectMode } from './data/mode';
 import { Language, loadLanguage, saveLanguage } from './lib/i18n';
 import { VoiceCoach, audioQueue, loadVoiceCoach, saveVoiceCoach } from './lib/audioQueue';
 import { recordFinishedRound } from './lib/activity';
+import { resetDayFullProgress } from './lib/programProgress';
 import {
+  GearMode,
+  loadGearMode,
+  loadUserName,
+  saveGearMode,
+  saveUserName,
+} from './lib/userProfile';
+import {
+  PLAN_CHANGED_EVENT,
+  PLAN_STORAGE_KEY,
   PlanStatus,
   isDebugUrl,
   loadOrInitPlan,
   setProPlan,
   setSimulateDay31,
+  setSubscriptionStatus,
   unlockProPlan,
 } from './lib/plan';
+import {
+  getFeatureFlags,
+  parseRequestedTabFromLocation,
+  resolveAuthorizedTab,
+} from './lib/featureAccess';
 
 type DataMode = 'local' | 'cloud' | 'static' | 'unknown';
 
+function resolveInitialNavigation(plan: PlanStatus): { tab: TabType; blockedReason: string | null } {
+  if (typeof window === 'undefined') {
+    return { tab: 'home', blockedReason: null };
+  }
+  const requested = parseRequestedTabFromLocation(window.location.search, window.location.hash);
+  if (!requested) {
+    return { tab: 'home', blockedReason: null };
+  }
+  const result = resolveAuthorizedTab(plan, requested);
+  return {
+    tab: result.tab,
+    blockedReason: result.blocked ? (result.reason ?? null) : null,
+  };
+}
+
 export const App: React.FC = () => {
-  const [currentTab, setCurrentTab] = useState<TabType>('home');
+  // Synchronously reset stale Day 1 progress & legacy persisted health flag
+  // BEFORE child screens initialize, so every browser refresh starts cleanly at
+  // Step 1/7 (14% · Warm-up) with the Pre-Session Health Check shown fresh.
+  useState(() => {
+    resetDayFullProgress(1, 'day-1');
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem('roundone_health_disclaimer_v1');
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return true;
+  });
+
+  const [planStatus, setPlanStatus] = useState<PlanStatus>(() => loadOrInitPlan());
+  const [initialNav] = useState(() => resolveInitialNavigation(planStatus));
+  const [currentTab, setCurrentTab] = useState<TabType>(initialNav.tab);
+  const [accessBlockedNotice, setAccessBlockedNotice] = useState<string | null>(initialNav.blockedReason);
   const [currentReview, setCurrentReview] = useState<RoundReview>(mockLastRound);
-  const [demoModeActive, setDemoModeActive] = useState<boolean>(false);
   const [dataMode, setDataMode] = useState<DataMode>('unknown');
   const [language, setLanguage] = useState<Language>(() => loadLanguage());
   const [voiceCoach, setVoiceCoach] = useState<VoiceCoach>(() => loadVoiceCoach());
-  const [planStatus, setPlanStatus] = useState<PlanStatus>(() => loadOrInitPlan());
+  const [userName, setUserName] = useState<string>(() => loadUserName());
+  const [gearMode, setGearMode] = useState<GearMode>(() => loadGearMode());
+  // Kept in React state (NOT localStorage) so every browser refresh asks the health check fresh
+  const [healthAccepted, setHealthAccepted] = useState<boolean>(false);
   const debugMode = isDebugUrl();
+
+  const features = getFeatureFlags(planStatus);
+
+  const handleSelectTab = useCallback(
+    (requestedTab: TabType) => {
+      const resolution = resolveAuthorizedTab(planStatus, requestedTab);
+      if (resolution.blocked) {
+        setAccessBlockedNotice(resolution.reason ?? null);
+        setCurrentTab(resolution.tab);
+        return;
+      }
+      setAccessBlockedNotice(null);
+      setCurrentTab(resolution.tab);
+    },
+    [planStatus],
+  );
+
+  // Reflect subscription status changes immediately without reinstalling or reloading.
+  useEffect(() => {
+    const syncPlan = () => {
+      setPlanStatus(loadOrInitPlan());
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === PLAN_STORAGE_KEY) {
+        syncPlan();
+      }
+    };
+    window.addEventListener(PLAN_CHANGED_EVENT, syncPlan);
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('focus', syncPlan);
+    return () => {
+      window.removeEventListener(PLAN_CHANGED_EVENT, syncPlan);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('focus', syncPlan);
+    };
+  }, []);
+
+  // Guard direct URL hash navigation (#box / #live) against subscription status.
+  useEffect(() => {
+    const handleHashChange = () => {
+      const requested = parseRequestedTabFromLocation(window.location.search, window.location.hash);
+      if (requested) {
+        handleSelectTab(requested);
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, [handleSelectTab]);
+
+  // If subscription turns OFF while the user is currently on Box direct live camera, block immediately.
+  // Talk to Coach remains viewable so non-subscribers see standard pricing & subscriber-only locks.
+  useEffect(() => {
+    if (currentTab === 'live' && !features.boxDirectTrainingEnabled) {
+      const resolution = resolveAuthorizedTab(planStatus, 'live');
+      setAccessBlockedNotice(resolution.reason ?? null);
+      setCurrentTab(resolution.tab);
+    }
+  }, [currentTab, features.boxDirectTrainingEnabled, planStatus]);
 
   const handleToggleLanguage = () => {
     const next: Language = language === 'en' ? 'ta' : 'en';
@@ -48,8 +156,38 @@ export const App: React.FC = () => {
     audioQueue.setVoice(next);
   };
 
+  const handleChangeUserName = (next: string) => {
+    setUserName(saveUserName(next));
+  };
+
+  const handleChangeGearMode = (next: GearMode) => {
+    setGearMode(saveGearMode(next));
+  };
+
+  const handleRoundScoredInWorkout = (review: RoundReview) => {
+    recordFinishedRound(review);
+    setCurrentReview(review);
+  };
+
   const handleUnlockPro = () => {
-    setPlanStatus(unlockProPlan());
+    const updated = unlockProPlan();
+    setPlanStatus(updated);
+    setAccessBlockedNotice(null);
+  };
+
+  const handleDeactivatePro = () => {
+    const updated = setSubscriptionStatus('expired');
+    setPlanStatus(updated);
+  };
+
+  const handleToggleSubscription = () => {
+    if (features.aiCameraEnabled) {
+      setPlanStatus(setSubscriptionStatus('expired'));
+    } else {
+      const updated = setSubscriptionStatus('active');
+      setPlanStatus(updated);
+      setAccessBlockedNotice(null);
+    }
   };
 
   const handleToggleDay31 = () => {
@@ -60,15 +198,10 @@ export const App: React.FC = () => {
     setPlanStatus(setProPlan(false));
   };
 
-  // Detect the backend on mount (local server, cloud server, or no server = static)
-  React.useEffect(() => {
+  // Detect the backend on mount (local server, cloud server, or static Firebase Hosting)
+  useEffect(() => {
     detectMode().then(setDataMode);
   }, []);
-
-  const handleStartRound = (demo: boolean) => {
-    setDemoModeActive(demo);
-    setCurrentTab('live');
-  };
 
   const handleFinishRound = (review: RoundReview) => {
     recordFinishedRound(review);
@@ -78,7 +211,7 @@ export const App: React.FC = () => {
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: '#0a0a0c', color: '#ffffff', overflowX: 'hidden' }}>
-      {/* Clean top status bar: EN/தமிழ் toggle + mode badge (never overlaps screen headers on 390px phones) */}
+      {/* Top status bar: EN/தமிழ் toggle + Plans button + Data source badge */}
       <div
         style={{
           maxWidth: '480px',
@@ -91,6 +224,7 @@ export const App: React.FC = () => {
         }}
       >
         <button
+          type="button"
           onClick={handleToggleLanguage}
           data-testid="lang-toggle"
           aria-label="Switch language between English and Tamil"
@@ -109,10 +243,45 @@ export const App: React.FC = () => {
           {language === 'en' ? 'EN · தமிழ்' : 'தமிழ் · EN'}
         </button>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          {/* Subscription Toggle: switches between Premium ON (Box, AI Camera & Coach Discounts) and OFF (locked) */}
           <button
             type="button"
-            onClick={() => setCurrentTab('plans')}
+            role="switch"
+            aria-checked={features.aiCameraEnabled}
+            onClick={handleToggleSubscription}
+            data-testid="subscription-toggle"
+            title="Toggle Subscription ON/OFF to switch between Premium and Free plans"
+            style={{
+              minHeight: '32px',
+              padding: '4px 10px',
+              borderRadius: '14px',
+              border: `1px solid ${features.aiCameraEnabled ? '#1e4a2b' : '#632222'}`,
+              backgroundColor: features.aiCameraEnabled ? '#0d2818' : '#2b1414',
+              color: features.aiCameraEnabled ? '#34c759' : '#ff9995',
+              fontSize: '11px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+            }}
+          >
+            <span
+              style={{
+                width: '7px',
+                height: '7px',
+                borderRadius: '50%',
+                backgroundColor: features.aiCameraEnabled ? '#34c759' : '#ff453a',
+                display: 'inline-block',
+              }}
+            />
+            {features.aiCameraEnabled ? 'Subscription: ON' : 'Subscription: OFF'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectTab('plans')}
             data-testid="top-plans-btn"
             style={{
               minHeight: '32px',
@@ -159,13 +328,13 @@ export const App: React.FC = () => {
                   display: 'inline-block',
                 }}
               />
-              {dataMode === 'cloud' ? 'Cloud data' : dataMode === 'static' ? 'Static demo' : 'Local data'}
+              {dataMode === 'cloud' ? 'Cloud data' : dataMode === 'static' ? 'Sample data' : 'Local data'}
             </div>
           )}
         </div>
       </div>
 
-      {/* Hidden Debug Bar (?debug=1) to simulate Day 31 for demos */}
+      {/* Hidden QA Debug Bar (?debug=1) to test Day 31 subscription expiration */}
       {debugMode && (
         <div
           data-testid="debug-plan-bar"
@@ -244,29 +413,29 @@ export const App: React.FC = () => {
             voiceCoach={voiceCoach}
             onChangeVoiceCoach={handleChangeVoiceCoach}
             planStatus={planStatus}
-            onStartRound={handleStartRound}
-            onStartDay1={() => setCurrentTab('workout')}
-            onViewSummary={() => setCurrentTab('summary')}
-            onOpenPlans={() => setCurrentTab('plans')}
-          />
-        )}
-        {currentTab === 'workout' && (
-          <WorkoutScreen
-            language={language}
-            planStatus={planStatus}
-            onBackHome={() => setCurrentTab('home')}
-            onOpenPlans={() => setCurrentTab('plans')}
+            userName={userName}
+            onChangeUserName={handleChangeUserName}
+            gearMode={gearMode}
+            onChangeGearMode={handleChangeGearMode}
+            healthAccepted={healthAccepted}
+            onAcceptHealth={() => setHealthAccepted(true)}
+            onRoundScored={handleRoundScoredInWorkout}
+            onViewSummary={() => handleSelectTab('summary')}
+            onOpenPlans={() => handleSelectTab('plans')}
           />
         )}
         {currentTab === 'live' && (
           <LiveCoachScreen
-            initialDemoMode={demoModeActive}
             language={language}
             voiceCoach={voiceCoach}
             onChangeVoiceCoach={handleChangeVoiceCoach}
             planStatus={planStatus}
+            userName={userName}
+            healthAccepted={healthAccepted}
+            onAcceptHealth={() => setHealthAccepted(true)}
             onFinishRound={handleFinishRound}
-            onOpenPlans={() => setCurrentTab('plans')}
+            onOpenPlans={() => handleSelectTab('plans')}
+            onBackHome={() => handleSelectTab('home')}
           />
         )}
         {currentTab === 'summary' && (
@@ -274,23 +443,41 @@ export const App: React.FC = () => {
             review={currentReview}
             language={language}
             voiceCoach={voiceCoach}
-            onStartNextRound={() => setCurrentTab('live')}
-            onViewProgress={() => setCurrentTab('progress')}
+            userName={userName}
+            gearMode={gearMode}
+            canAccessBox={features.boxDirectTrainingEnabled}
+            onStartNextRound={() => handleSelectTab('live')}
+            onViewProgress={() => handleSelectTab('progress')}
+            onOpenPlans={() => handleSelectTab('plans')}
           />
         )}
         {currentTab === 'progress' && <ProgressScreen />}
         {currentTab === 'coach' && <CoachViewScreen />}
-        {currentTab === 'talk' && <TalkToCoachScreen lastRound={currentReview} />}
+        {currentTab === 'talk' && (
+          <TalkToCoachScreen
+            lastRound={currentReview}
+            planStatus={planStatus}
+            onOpenPlans={() => handleSelectTab('plans')}
+            onBackHome={() => handleSelectTab('home')}
+          />
+        )}
         {currentTab === 'plans' && (
           <PlansScreen
             planStatus={planStatus}
+            accessBlockedMessage={accessBlockedNotice}
             onUnlockPro={handleUnlockPro}
-            onOpenCoachReview={() => setCurrentTab('talk')}
+            onDeactivatePro={handleDeactivatePro}
+            onOpenCoachReview={() => handleSelectTab('talk')}
           />
         )}
       </main>
 
-      <Navigation currentTab={currentTab} onSelectTab={setCurrentTab} />
+      <Navigation
+        currentTab={currentTab}
+        canAccessBox={features.boxDirectTrainingEnabled}
+        canAccessTalk
+        onSelectTab={handleSelectTab}
+      />
     </div>
   );
 };

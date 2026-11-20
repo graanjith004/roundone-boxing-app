@@ -1,4 +1,6 @@
 import { Landmark, LandmarkList, POSE_INDEX as P } from './types';
+import { PlanStatus } from '../lib/plan';
+import { assertAiCameraAccess, SubscriptionAccessError } from '../lib/featureAccess';
 
 /** Minimum MediaPipe visibility score required to trust a landmark. */
 export const MIN_VISIBILITY = 0.5;
@@ -394,17 +396,32 @@ export class LandmarkRecorder {
 /* ---------- Camera stream helpers ---------- */
 
 export function classifyCameraError(err: unknown): string {
+  if (err instanceof SubscriptionAccessError || (err as { name?: string })?.name === 'SubscriptionAccessError') {
+    return (err as Error).message;
+  }
   const name = (err as { name?: string })?.name ?? '';
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
-    return 'Camera permission was denied. Allow camera access in your browser settings, or switch to Demo Mode.';
+    return 'Camera permission was denied. Allow camera access in your browser or device settings, then tap Try Again.';
   }
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
-    return 'No usable camera was found on this device. Switch to Demo Mode to try the app without a camera.';
+    return 'No usable camera was found on this device. Connect or enable a camera and try again.';
   }
   if (name === 'NotReadableError' || name === 'TrackStartError') {
-    return 'Your camera is already in use by another app. Close the other app and try again, or use Demo Mode.';
+    return 'Your camera is already in use by another app. Close the other app and tap Try Again.';
   }
-  return 'Could not start the camera. Check permissions or switch to Demo Mode.';
+  return 'Could not start the camera. Check your camera permissions and try again.';
+}
+
+/**
+ * Subscription-enforced camera stream opener.
+ * Refuses to invoke getUserMedia when the user's subscription / AI camera feature flag is inactive.
+ */
+export async function openSubscriptionGuardedCameraStream(
+  planStatus: PlanStatus | null | undefined,
+  facingMode: 'user' | 'environment',
+): Promise<MediaStream> {
+  assertAiCameraAccess(planStatus);
+  return openBestCameraStream(facingMode);
 }
 
 export async function openBestCameraStream(

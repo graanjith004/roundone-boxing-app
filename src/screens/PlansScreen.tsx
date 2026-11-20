@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
-import { Check, Crown, ShieldCheck, Sparkles, UserCheck, ArrowRight, Info } from 'lucide-react';
+import { Check, Crown, ShieldCheck, Sparkles, UserCheck, ArrowRight, Info, Lock } from 'lucide-react';
 import {
-  DEMO_PAYMENT_MESSAGE,
+  BILLING_PREVIEW_MESSAGE,
   FREE_FOREVER_FEATURES,
   PLAN_PRICING,
   PlanStatus,
 } from '../lib/plan';
+import { getFeatureFlags } from '../lib/featureAccess';
 
 interface PlansScreenProps {
   planStatus: PlanStatus;
+  accessBlockedMessage?: string | null;
   onUnlockPro: () => void;
+  onDeactivatePro?: () => void;
   onOpenCoachReview: () => void;
 }
 
@@ -17,14 +20,17 @@ type BillingCycle = 'monthly' | 'yearly';
 
 export const PlansScreen: React.FC<PlansScreenProps> = ({
   planStatus,
+  accessBlockedMessage,
   onUnlockPro,
+  onDeactivatePro,
   onOpenCoachReview,
 }) => {
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
-  const [demoNoticeShown, setDemoNoticeShown] = useState(false);
+  const [noticeShown, setNoticeShown] = useState(false);
+  const features = getFeatureFlags(planStatus);
 
   const handleSubscribe = () => {
-    setDemoNoticeShown(true);
+    setNoticeShown(true);
     onUnlockPro();
   };
 
@@ -43,14 +49,34 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
         </p>
       </div>
 
+      {/* Access Blocked Notice (when redirected from locked Box or Talk while subscription is OFF) */}
+      {accessBlockedMessage && (!features.boxDirectTrainingEnabled || !features.talkToCoachEnabled) && (
+        <div
+          data-testid="plans-access-blocked-notice"
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '8px',
+            backgroundColor: '#2b1414',
+            border: '1px solid #632222',
+            borderRadius: '12px',
+            padding: '10px 14px',
+            marginBottom: '14px',
+            fontSize: '12px',
+            color: '#ffb3b0',
+            lineHeight: 1.45,
+          }}
+        >
+          <Lock size={15} color="#ff453a" style={{ flexShrink: 0, marginTop: '2px' }} />
+          <span>{accessBlockedMessage}</span>
+        </div>
+      )}
+
       {/* Current Plan Status Pill */}
       <div
         data-testid="plans-current-status"
         style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '8px',
           backgroundColor: planStatus.isPro
             ? '#0d2818'
             : planStatus.daysLeft > 0
@@ -64,37 +90,74 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
                 : '#632222'
           }`,
           borderRadius: '12px',
-          padding: '10px 14px',
+          padding: '12px 14px',
           marginBottom: '16px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Sparkles
-            size={16}
-            color={
-              planStatus.isPro
-                ? '#34c759'
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Sparkles
+              size={16}
+              color={
+                planStatus.isPro
+                  ? '#34c759'
+                  : planStatus.daysLeft > 0
+                    ? '#ffb340'
+                    : '#ff453a'
+              }
+            />
+            <span
+              style={{
+                fontSize: '13px',
+                fontWeight: 800,
+                color: planStatus.isPro
+                  ? '#34c759'
+                  : planStatus.daysLeft > 0
+                    ? '#ffb340'
+                    : '#ff9995',
+              }}
+            >
+              {planStatus.isPro
+                ? 'AI Coach Pro · Active'
                 : planStatus.daysLeft > 0
-                  ? '#ffb340'
-                  : '#ff453a'
-            }
-          />
+                  ? `AI Coach trial: ${planStatus.daysLeft} days left`
+                  : 'Subscription Expired · Free Guided Training Active'}
+            </span>
+          </div>
+        </div>
+        <div
+          data-testid="plans-feature-flags"
+          style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', fontSize: '11px', fontWeight: 700 }}
+        >
           <span
             style={{
-              fontSize: '13px',
-              fontWeight: 800,
-              color: planStatus.isPro
-                ? '#34c759'
-                : planStatus.daysLeft > 0
-                  ? '#ffb340'
-                  : '#ff9995',
+              padding: '2px 8px',
+              borderRadius: '999px',
+              backgroundColor: features.aiCameraEnabled ? '#12331f' : '#331515',
+              color: features.aiCameraEnabled ? '#34c759' : '#ff8a84',
             }}
           >
-            {planStatus.isPro
-              ? 'AI Coach Pro · Active on this device'
-              : planStatus.daysLeft > 0
-                ? `AI Coach trial: ${planStatus.daysLeft} days left`
-                : 'AI Coach trial ended · Free workout active'}
+            AI Camera: {features.aiCameraEnabled ? 'Enabled' : 'Disabled'}
+          </span>
+          <span
+            style={{
+              padding: '2px 8px',
+              borderRadius: '999px',
+              backgroundColor: features.boxDirectTrainingEnabled ? '#12331f' : '#331515',
+              color: features.boxDirectTrainingEnabled ? '#34c759' : '#ff8a84',
+            }}
+          >
+            Box: {features.boxDirectTrainingEnabled ? 'Available' : 'Locked'}
+          </span>
+          <span
+            style={{
+              padding: '2px 8px',
+              borderRadius: '999px',
+              backgroundColor: features.coachSubscriberBenefitsEnabled ? '#12331f' : '#2a1f0d',
+              color: features.coachSubscriberBenefitsEnabled ? '#34c759' : '#ffb800',
+            }}
+          >
+            Coach Talk: {features.coachSubscriberBenefitsEnabled ? '20% Off + Live Calls' : 'Standard Rate'}
           </span>
         </div>
       </div>
@@ -271,17 +334,17 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
             : `Subscribe — ${billingCycle === 'monthly' ? '₹199/mo' : '₹1,499/yr'}`}
         </button>
 
-        {(demoNoticeShown || planStatus.isPro) && (
+        {(noticeShown || planStatus.isPro) && (
           <div
-            data-testid="demo-payment-notice"
+            data-testid="billing-preview-notice"
             style={{
               marginTop: '10px',
               display: 'flex',
               alignItems: 'flex-start',
               gap: '8px',
-              backgroundColor: '#2a1f0d',
-              border: '1px solid #5a4318',
-              color: '#ffb340',
+              backgroundColor: '#1a2216',
+              border: '1px solid #2b4a26',
+              color: '#a7f3d0',
               borderRadius: '10px',
               padding: '10px 12px',
               fontSize: '12px',
@@ -290,9 +353,34 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
           >
             <Info size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
             <span>
-              {DEMO_PAYMENT_MESSAGE}. AI Coach Pro is now unlocked on this device.
+              {BILLING_PREVIEW_MESSAGE}. AI Coach Pro is active on this device.
             </span>
           </div>
+        )}
+
+        {planStatus.isPro && onDeactivatePro && (
+          <button
+            type="button"
+            onClick={() => {
+              setNoticeShown(false);
+              onDeactivatePro();
+            }}
+            data-testid="cancel-pro-btn"
+            style={{
+              marginTop: '10px',
+              width: '100%',
+              minHeight: '42px',
+              backgroundColor: '#181822',
+              border: '1px solid #3a3a4c',
+              borderRadius: '10px',
+              color: '#a1a1aa',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Cancel Subscription
+          </button>
         )}
       </section>
 
@@ -324,10 +412,10 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
               padding: '12px',
             }}
           >
-            <div style={{ fontSize: '20px', fontWeight: 900, color: '#fff' }}>₹499</div>
-            <div style={{ fontSize: '12px', fontWeight: 700, color: '#5e9eff', marginTop: '2px' }}>per review</div>
+            <div style={{ fontSize: '20px', fontWeight: 900, color: '#34c759' }}>₹400</div>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: '#5e9eff', marginTop: '2px' }}>Subscriber / session</div>
             <div style={{ fontSize: '11px', color: '#8e8e93', marginTop: '4px' }}>
-              Coach notes on scores &amp; top 3 fixes
+              20% off Sparring, Review &amp; Live Calls
             </div>
           </div>
 
@@ -339,10 +427,10 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
               padding: '12px',
             }}
           >
-            <div style={{ fontSize: '20px', fontWeight: 900, color: '#fff' }}>₹999</div>
-            <div style={{ fontSize: '12px', fontWeight: 700, color: '#ffb800', marginTop: '2px' }}>per live call</div>
+            <div style={{ fontSize: '20px', fontWeight: 900, color: '#fff' }}>₹500</div>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: '#ffb800', marginTop: '2px' }}>Standard / session</div>
             <div style={{ fontSize: '11px', color: '#8e8e93', marginTop: '4px' }}>
-              1-on-1 live Google Meet coaching
+              1-Hour Sparring &amp; 1-Hour Review
             </div>
           </div>
         </div>

@@ -1,6 +1,9 @@
 export const TRIAL_DAYS = 30;
 export const MS_PER_DAY = 24 * 60 * 60 * 1000;
 export const PLAN_STORAGE_KEY = 'roundone_plan_v1';
+export const PLAN_CHANGED_EVENT = 'roundone:plan-changed';
+
+export type SubscriptionStatus = 'active' | 'trial' | 'expired';
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -16,6 +19,7 @@ export interface StoredPlan {
 
 export interface PlanStatus extends StoredPlan {
   daysLeft: number;
+  subscriptionStatus: SubscriptionStatus;
   aiTrackingUnlocked: boolean;
   isDay31Locked: boolean;
 }
@@ -27,7 +31,6 @@ export type FreeFeature =
   | 'rounds'
   | 'cool_down'
   | 'activity'
-  | 'water'
   | 'achievements';
 
 export const FREE_FOREVER_FEATURES: readonly { id: FreeFeature; label: string }[] = [
@@ -37,7 +40,6 @@ export const FREE_FOREVER_FEATURES: readonly { id: FreeFeature; label: string }[
   { id: 'rounds', label: 'Rounds timer' },
   { id: 'cool_down', label: 'Cool-down' },
   { id: 'activity', label: 'Activity log' },
-  { id: 'water', label: 'Water tracker' },
   { id: 'achievements', label: 'Achievements' },
 ];
 
@@ -64,7 +66,7 @@ export const PLAN_PRICING = {
   },
 } as const;
 
-export const DEMO_PAYMENT_MESSAGE = 'Demo: no payment in this prototype';
+export const BILLING_PREVIEW_MESSAGE = 'Billing preview: no payment is charged yet';
 
 export const COACH_SHARE_INCLUDED: readonly string[] = [
   'Round scores',
@@ -128,9 +130,15 @@ export function calculateDaysLeft(
 export function getPlanStatus(plan: StoredPlan, nowMs: number = Date.now()): PlanStatus {
   const daysLeft = calculateDaysLeft(plan.trialStartIso, nowMs, plan.simulateDay31);
   const aiTrackingUnlocked = plan.isPro || daysLeft > 0;
+  const subscriptionStatus: SubscriptionStatus = plan.isPro
+    ? 'active'
+    : daysLeft > 0
+      ? 'trial'
+      : 'expired';
   return {
     ...plan,
     daysLeft,
+    subscriptionStatus,
     aiTrackingUnlocked,
     isDay31Locked: !aiTrackingUnlocked,
   };
@@ -166,6 +174,9 @@ export function savePlan(plan: StoredPlan, storage?: StorageLike | null): void {
   if (!target) return;
   try {
     target.setItem(PLAN_STORAGE_KEY, JSON.stringify(plan));
+    if (storage === undefined && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent(PLAN_CHANGED_EVENT));
+    }
   } catch {
     // Ignore storage quota/access errors
   }
@@ -222,7 +233,7 @@ export function setProPlan(
   return getPlanStatus(next, nowMs);
 }
 
-/** Hidden debug toggle (?debug=1) to simulate day 31 for the demo. */
+/** Hidden debug toggle (?debug=1) to simulate day 31 for testing subscription expiry. */
 export function setSimulateDay31(
   enabled: boolean,
   storage?: StorageLike | null,
@@ -234,6 +245,29 @@ export function setSimulateDay31(
     isPro: current.isPro,
     simulateDay31: enabled,
   };
+  savePlan(next, storage);
+  return getPlanStatus(next, nowMs);
+}
+
+/** Explicitly transitions subscription status to active Pro or expired without reinstalling. */
+export function setSubscriptionStatus(
+  status: 'active' | 'expired',
+  storage?: StorageLike | null,
+  nowMs: number = Date.now(),
+): PlanStatus {
+  const current = loadOrInitPlan(storage, nowMs);
+  const next: StoredPlan =
+    status === 'active'
+      ? {
+          trialStartIso: current.trialStartIso,
+          isPro: true,
+          simulateDay31: false,
+        }
+      : {
+          trialStartIso: current.trialStartIso,
+          isPro: false,
+          simulateDay31: true,
+        };
   savePlan(next, storage);
   return getPlanStatus(next, nowMs);
 }

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Calibrator, FixCoach, FormEngine, frameMetrics, rangeScore } from '../formScore';
 import type { LandmarkList } from '../types';
 import { POSE_INDEX as P } from '../types';
-import demoFrames from '../demo-round.json';
+import sampleFrames from './fixtures/sample-round.json';
 
 type Pt = [number, number, number?];
 
@@ -57,6 +57,16 @@ describe('frameMetrics', () => {
     const lm = pose();
     lm[P.LEFT_SHOULDER] = { ...lm[P.LEFT_SHOULDER], visibility: 0.1 };
     expect(frameMetrics(lm)).toBeNull();
+  });
+  it('still scores upper-body guard & punches when hips are below the camera frame', () => {
+    const lm = pose();
+    lm[P.LEFT_HIP] = { ...lm[P.LEFT_HIP], visibility: 0.1 };
+    lm[P.RIGHT_HIP] = { ...lm[P.RIGHT_HIP], visibility: 0.1 };
+    const m = frameMetrics(lm);
+    expect(m).not.toBeNull();
+    const s = new FormEngine().update(lm, 0);
+    expect(s).not.toBeNull();
+    expect(s!.score).toBeGreaterThanOrEqual(80);
   });
 });
 
@@ -180,9 +190,9 @@ describe('FormEngine punches', () => {
     expect(sum.reference).toBe('coach-estimate');
     expect(sum.calibrated).toBe(false);
   });
-  it('runs on the synthetic demo round without crashing and stays within 0-100', () => {
+  it('runs on the sample round fixture without crashing and stays within 0-100', () => {
     const e = new FormEngine();
-    for (const [i, f] of demoFrames.entries()) {
+    for (const [i, f] of sampleFrames.entries()) {
       const s = e.update(f.landmarks as LandmarkList, i * 1000);
       if (s) {
         expect(s.score).toBeGreaterThanOrEqual(0);

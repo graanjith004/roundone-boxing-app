@@ -36,4 +36,4 @@ export const GEMINI_STATIC_NOTICE =
   'Gemini features are off in static mode: no API server is running. Scores are computed in your browser and coaching tips come from the built-in drill library.';
 
 export const ASK_STATIC_NOTICE =
-  'Custom questions need the Gemini API server, which is not running in static mode. Try one of the five saved demo questions.';
+  'Custom questions need the Gemini API server, which is not running in static mode. Try one of the five saved sample questions.';

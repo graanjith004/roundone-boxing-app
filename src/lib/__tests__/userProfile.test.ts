@@ -1,0 +1,54 @@
+import { describe, it, expect } from 'vitest';
+import {
+  DEFAULT_GEAR_MODE,
+  DEFAULT_USER_NAME,
+  formatPersonalScoreLine,
+  loadGearMode,
+  loadUserName,
+  resolveDrillIdForGear,
+  sanitizeUserName,
+  saveGearMode,
+  saveUserName,
+} from '../userProfile';
+
+function mem() {
+  const m = new Map<string, string>();
+  return {
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      m.set(k, v);
+    },
+  };
+}
+
+describe('userProfile helpers', () => {
+  it('defaults to Rajith and bare hands, sanitizing user names safely', () => {
+    const st = mem();
+    expect(loadUserName(st)).toBe(DEFAULT_USER_NAME);
+    expect(loadGearMode(st)).toBe(DEFAULT_GEAR_MODE);
+    expect(sanitizeUserName('  <b>Priya</b>  ')).toBe('bPriya/b');
+    expect(sanitizeUserName('   ')).toBe(DEFAULT_USER_NAME);
+  });
+
+  it('persists custom name and gear mode cleanly', () => {
+    const st = mem();
+    expect(saveUserName('Arjun', st)).toBe('Arjun');
+    expect(loadUserName(st)).toBe('Arjun');
+
+    expect(saveGearMode('gloves', st)).toBe('gloves');
+    expect(loadGearMode(st)).toBe('gloves');
+    expect(saveGearMode('bare', st)).toBe('bare');
+    expect(loadGearMode(st)).toBe('bare');
+  });
+
+  it('maps jab-cross to bare hands by default and jab-cross-gloves when gloves enabled', () => {
+    expect(resolveDrillIdForGear('jab-cross', 'bare')).toBe('jab-cross');
+    expect(resolveDrillIdForGear('jab-cross', 'gloves')).toBe('jab-cross-gloves');
+    expect(resolveDrillIdForGear('other-drill', 'gloves')).toBe('other-drill');
+  });
+
+  it('formats personalized score callout clearly', () => {
+    expect(formatPersonalScoreLine('Rajith', 80.4)).toBe("Rajith, you're scoring 80%!");
+    expect(formatPersonalScoreLine('', 105)).toBe("Rajith, you're scoring 100%!");
+  });
+});

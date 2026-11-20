@@ -1,25 +1,16 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  DEFAULT_WATER_GOAL,
-  MAX_WATER_GOAL,
-  MIN_WATER_GOAL,
   StorageLike,
   WORKOUTS_STORAGE_KEY,
-  WATER_STORAGE_KEY,
-  adjustWaterGlasses,
   clearFallbackMemoryStorage,
   computeCurrentStreak,
   getActivitySummary,
   getLast7DaysActivity,
   loadActivitySummary,
-  loadWaterState,
   loadWorkouts,
   msUntilNextMidnight,
   recordFinishedRound,
-  resetWaterIfMidnightPassed,
   saveWorkout,
-  setWaterGoal,
-  toLocalDateKey,
 } from '../activity';
 import type { RoundReview } from '../../types';
 
@@ -86,7 +77,7 @@ beforeEach(() => {
 describe('activity.ts: workout persistence and safe fallbacks', () => {
   it('saves workout with date, segmentsDone, minutes, and avgFormScore when camera was used', () => {
     const storage = createMemoryStorage();
-    const now = new Date(2026, 10, 20, 18, 30, 0); // 2026-11-20 local
+    const now = new Date(2026, 10, 20, 18, 30, 0);
 
     const savedCamera = recordFinishedRound(makeReview(true, 180), { storage, now, segmentsDone: 3 });
     expect(savedCamera.date).toBe('2026-11-20');
@@ -117,15 +108,12 @@ describe('activity.ts: workout persistence and safe fallbacks', () => {
 
     const corrupt = createMemoryStorage();
     corrupt.setItem(WORKOUTS_STORAGE_KEY, '{not-valid-json');
-    corrupt.setItem(WATER_STORAGE_KEY, 'not-json');
     expect(loadWorkouts(corrupt)).toEqual([]);
-    expect(loadWaterState({ storage: corrupt, now }).glasses).toBe(0);
-    expect(loadWaterState({ storage: corrupt, now }).goal).toBe(DEFAULT_WATER_GOAL);
   });
 });
 
 describe('activity.ts: streak and summary calculations', () => {
-  const today = new Date(2026, 10, 20, 19, 0, 0); // Fri 2026-11-20
+  const today = new Date(2026, 10, 20, 19, 0, 0);
 
   it('returns 0 streak when there are no workouts', () => {
     expect(computeCurrentStreak([], today)).toBe(0);
@@ -157,7 +145,6 @@ describe('activity.ts: streak and summary calculations', () => {
       { date: '2026-11-20' },
       { date: '2026-11-20' },
       { date: '2026-11-19' },
-      // 2026-11-18 missed
       { date: '2026-11-17' },
       { date: '2026-11-16' },
     ];
@@ -190,12 +177,11 @@ describe('activity.ts: streak and summary calculations', () => {
 
   it('computes daysTrained, currentStreak, totalWorkouts, totalMinutes, and thisWeekMinutes (Mon-Sun)', () => {
     const storage = createMemoryStorage();
-    // Fri 2026-11-20 -> week starts Mon 2026-11-16
-    saveWorkout({ date: '2026-11-15', segmentsDone: 1, minutes: 10 }, { storage, now: today }); // Sun (last week)
-    saveWorkout({ date: '2026-11-18', segmentsDone: 2, minutes: 6 }, { storage, now: today }); // Wed (this week)
-    saveWorkout({ date: '2026-11-19', segmentsDone: 1, minutes: 3 }, { storage, now: today }); // Thu (this week)
-    saveWorkout({ date: '2026-11-20', segmentsDone: 1, minutes: 4 }, { storage, now: today }); // Fri (this week)
-    saveWorkout({ date: '2026-11-20', segmentsDone: 1, minutes: 2 }, { storage, now: today }); // Fri 2nd workout
+    saveWorkout({ date: '2026-11-15', segmentsDone: 1, minutes: 10 }, { storage, now: today });
+    saveWorkout({ date: '2026-11-18', segmentsDone: 2, minutes: 6 }, { storage, now: today });
+    saveWorkout({ date: '2026-11-19', segmentsDone: 1, minutes: 3 }, { storage, now: today });
+    saveWorkout({ date: '2026-11-20', segmentsDone: 1, minutes: 4 }, { storage, now: today });
+    saveWorkout({ date: '2026-11-20', segmentsDone: 1, minutes: 2 }, { storage, now: today });
 
     const summary = loadActivitySummary({ storage, now: today });
     expect(summary).toEqual({
@@ -206,102 +192,28 @@ describe('activity.ts: streak and summary calculations', () => {
       thisWeekMinutes: 15,
     });
 
-    // Also verify getActivitySummary directly matches
     expect(getActivitySummary(loadWorkouts(storage), today)).toEqual(summary);
   });
-});
 
-describe('activity.ts: water tracker and midnight reset', () => {
-  it('supports +, - clamped at 0, and editable daily goal clamped to bounds', () => {
-    const storage = createMemoryStorage();
-    const now = new Date(2026, 10, 20, 14, 0, 0);
-
-    expect(loadWaterState({ storage, now }).goal).toBe(DEFAULT_WATER_GOAL);
-    expect(loadWaterState({ storage, now }).glasses).toBe(0);
-
-    // Decrementing at 0 stays at 0
-    expect(adjustWaterGlasses(-1, { storage, now }).glasses).toBe(0);
-
-    // Incrementing works
-    adjustWaterGlasses(1, { storage, now });
-    adjustWaterGlasses(1, { storage, now });
-    expect(adjustWaterGlasses(1, { storage, now }).glasses).toBe(3);
-    expect(adjustWaterGlasses(-1, { storage, now }).glasses).toBe(2);
-
-    // Editable daily goal
-    expect(setWaterGoal(10, { storage, now }).goal).toBe(10);
-    expect(setWaterGoal(0, { storage, now }).goal).toBe(MIN_WATER_GOAL);
-    expect(setWaterGoal(99, { storage, now }).goal).toBe(MAX_WATER_GOAL);
-  });
-
-  it('resets today glasses to 0 at midnight while preserving daily goal and prior day history', () => {
-    const storage = createMemoryStorage();
-    const beforeMidnight = new Date(2026, 10, 20, 23, 59, 59);
-    const atMidnight = new Date(2026, 10, 21, 0, 0, 0);
-
-    setWaterGoal(10, { storage, now: beforeMidnight });
-    adjustWaterGlasses(6, { storage, now: beforeMidnight });
-
-    const preState = loadWaterState({ storage, now: beforeMidnight });
-    expect(preState.date).toBe('2026-11-20');
-    expect(preState.glasses).toBe(6);
-    expect(preState.goal).toBe(10);
-
-    // Right at midnight (00:00:00 next local day)
-    const postState = loadWaterState({ storage, now: atMidnight });
-    expect(postState.date).toBe('2026-11-21');
-    expect(postState.glasses).toBe(0);
-    expect(postState.goal).toBe(10);
-    expect(postState.byDate['2026-11-20']).toBe(6);
-    expect(postState.byDate['2026-11-21']).toBe(0);
-  });
-
-  it('resetWaterIfMidnightPassed is a no-op before midnight and resets after midnight', () => {
-    const beforeMidnight = new Date(2026, 10, 20, 23, 59, 59);
-    const afterMidnight = new Date(2026, 10, 21, 0, 0, 1);
-
-    const state = {
-      date: toLocalDateKey(beforeMidnight),
-      glasses: 5,
-      goal: 9,
-      byDate: { '2026-11-20': 5 },
-    };
-
-    const sameDay = resetWaterIfMidnightPassed(state, beforeMidnight);
-    expect(sameDay.glasses).toBe(5);
-    expect(sameDay.date).toBe('2026-11-20');
-
-    const nextDay = resetWaterIfMidnightPassed(state, afterMidnight);
-    expect(nextDay.glasses).toBe(0);
-    expect(nextDay.date).toBe('2026-11-21');
-    expect(nextDay.goal).toBe(9);
-    expect(nextDay.byDate['2026-11-20']).toBe(5);
-  });
-
-  it('computes exact msUntilNextMidnight for scheduling the live midnight reset', () => {
+  it('computes exact msUntilNextMidnight and returns 7 daily activity points', () => {
     const thirtySecondsBefore = new Date(2026, 10, 20, 23, 59, 30, 0);
     expect(msUntilNextMidnight(thirtySecondsBefore)).toBe(30_000);
 
     const oneMsBefore = new Date(2026, 10, 20, 23, 59, 59, 999);
     expect(msUntilNextMidnight(oneMsBefore)).toBe(1);
-  });
 
-  it('returns 7 daily points for Progress screen with both minutes and water per day', () => {
     const storage = createMemoryStorage();
     const day1 = new Date(2026, 10, 19, 12, 0, 0);
     const day2 = new Date(2026, 10, 20, 12, 0, 0);
 
     saveWorkout({ date: '2026-11-19', segmentsDone: 1, minutes: 3 }, { storage, now: day1 });
-    adjustWaterGlasses(7, { storage, now: day1 });
-
     saveWorkout({ date: '2026-11-20', segmentsDone: 2, minutes: 6 }, { storage, now: day2 });
     saveWorkout({ date: '2026-11-20', segmentsDone: 1, minutes: 3 }, { storage, now: day2 });
-    adjustWaterGlasses(4, { storage, now: day2 });
 
     const points = getLast7DaysActivity({ storage, now: day2 });
     expect(points).toHaveLength(7);
     expect(points[0].date).toBe('2026-11-14');
-    expect(points[5]).toMatchObject({ date: '2026-11-19', minutes: 3, workouts: 1, waterGlasses: 7, isToday: false });
-    expect(points[6]).toMatchObject({ date: '2026-11-20', minutes: 9, workouts: 2, waterGlasses: 4, isToday: true, dayLabel: 'Today' });
+    expect(points[5]).toMatchObject({ date: '2026-11-19', minutes: 3, workouts: 1, isToday: false });
+    expect(points[6]).toMatchObject({ date: '2026-11-20', minutes: 9, workouts: 2, isToday: true, dayLabel: 'Today' });
   });
 });

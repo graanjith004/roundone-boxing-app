@@ -1,15 +1,83 @@
 {
-  "_readme": "Edit this file to set up the Talk to a Coach screen. Replace every value that contains REPLACE_ME. While a link still contains REPLACE_ME the app disables its button and shows the coach as a sample.",
-  "isSample": true,
-  "coach": {
-    "name": "Coach Ravi",
-    "title": "Amateur boxing coach (sample)",
-    "gym": "Sample Boxing Club, Chennai",
-    "bio": "This is a sample coach so you can see how the screen works. Replace this profile with a real coach before sharing the app.",
-    "languages": ["English", "Tamil"],
-    "sessionMinutes": 30,
-    "sessionPrice": "Sample price: free"
-  },
-  "bookingUrl": "https://calendar.google.com/calendar/appointments/schedules/REPLACE_ME",
-  "meetUrl": "https://meet.google.com/REPLACE_ME"
+  "isSample": false,
+  "coaches": [
+    {
+      "id": "sanmitra",
+      "name": "Sanmitra",
+      "photo": "coaches/sanmitra.jpg",
+      "instagramHandle": "@limitless__boxing",
+      "instagramUrl": "https://www.instagram.com/limitless__boxing/",
+      "services": [
+        {
+          "id": "sparring-1h",
+          "name": "1-Hour Sparring Session",
+          "description": "1-hour live sparring session focused on timing, distance control, and guard defense.",
+          "standardPriceInr": 500,
+          "subscriberPriceInr": 400,
+          "discountPercent": 20,
+          "subscriberOnly": false,
+          "unitLabel": "session"
+        },
+        {
+          "id": "review-1h",
+          "name": "1-Hour Review Session",
+          "description": "1-hour technique and form review covering your stance, punches, and top fixes.",
+          "standardPriceInr": 500,
+          "subscriberPriceInr": 400,
+          "discountPercent": 20,
+          "subscriberOnly": false,
+          "unitLabel": "session"
+        },
+        {
+          "id": "live-calls",
+          "name": "Live Calls",
+          "description": "Direct 1-on-1 live coaching call for real-time boxing Q&A and session planning.",
+          "standardPriceInr": 500,
+          "subscriberPriceInr": 400,
+          "discountPercent": 20,
+          "subscriberOnly": true,
+          "unitLabel": "session"
+        }
+      ]
+    },
+    {
+      "id": "bhuvanesh",
+      "name": "Bhuvanesh",
+      "photo": "coaches/bhuvanesh.jpg",
+      "instagramHandle": "@bhuvanesh_n",
+      "instagramUrl": "https://www.instagram.com/bhuvanesh_n/",
+      "services": [
+        {
+          "id": "sparring-1h",
+          "name": "1-Hour Sparring Session",
+          "description": "1-hour live sparring session focused on timing, distance control, and guard defense.",
+          "standardPriceInr": 500,
+          "subscriberPriceInr": 400,
+          "discountPercent": 20,
+          "subscriberOnly": false,
+          "unitLabel": "session"
+        },
+        {
+          "id": "review-1h",
+          "name": "1-Hour Review Session",
+          "description": "1-hour technique and form review covering your stance, punches, and top fixes.",
+          "standardPriceInr": 500,
+          "subscriberPriceInr": 400,
+          "discountPercent": 20,
+          "subscriberOnly": false,
+          "unitLabel": "session"
+        },
+        {
+          "id": "live-calls",
+          "name": "Live Calls",
+          "description": "Direct 1-on-1 live coaching call for real-time boxing Q&A and session planning.",
+          "standardPriceInr": 500,
+          "subscriberPriceInr": 400,
+          "discountPercent": 20,
+          "subscriberOnly": true,
+          "unitLabel": "session"
+        }
+      ]
+    }
+  ]
 }

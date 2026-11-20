@@ -49,7 +49,7 @@ export interface RoundReview {
   duration_sec: number;
   top_fixes: Fix[];
   encouragement: string;
-  /** Live-form results from a real camera round (training estimate). Absent for demo rounds. */
+  /** Live-form results from a real camera round (training estimate). */
   camera?: CameraStats;
   /** 'browser' when scored without the API server (static mode). */
   source?: 'api' | 'browser';

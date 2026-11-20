@@ -106,10 +106,10 @@ describe('Phase 4: Form Mistake Detectors', () => {
     expect(tracker.getCount()).toBe(2);
   });
 
-  it('replays demo-round.json through detectors and catches injected faults', () => {
-    const demoPath = path.resolve(process.cwd(), 'src/live/demo-round.json');
-    if (!fs.existsSync(demoPath)) return;
-    const raw = fs.readFileSync(demoPath, 'utf8');
+  it('replays sample-round.json fixture through detectors and catches injected faults', () => {
+    const fixturePath = path.resolve(process.cwd(), 'src/live/__tests__/fixtures/sample-round.json');
+    if (!fs.existsSync(fixturePath)) return;
+    const raw = fs.readFileSync(fixturePath, 'utf8');
     const frames = JSON.parse(raw);
     expect(frames.length).toBe(60);
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Zap, Repeat, HeartHandshake, ArrowRight, ChevronDown, ChevronUp } from 'lucide-react';
+import { Zap, Repeat, HeartHandshake, ArrowRight, ChevronDown, ChevronUp, Lock } from 'lucide-react';
 import { RoundReview } from '../types';
 import { FormBars } from '../components/FormBars';
 import { DrillDemo } from '../components/DrillDemo';
@@ -7,23 +7,41 @@ import { REFERENCE_LABEL } from '../live/reference';
 import { GEMINI_STATIC_NOTICE } from '../data/mode';
 import { Language } from '../lib/i18n';
 import { VoiceCoach } from '../lib/audioQueue';
+import { PREMIUM_FEATURE_MESSAGE } from '../lib/featureAccess';
+import {
+  DEFAULT_GEAR_MODE,
+  DEFAULT_USER_NAME,
+  GearMode,
+  formatPersonalScoreLine,
+  sanitizeUserName,
+} from '../lib/userProfile';
 
 interface RoundSummaryScreenProps {
   review: RoundReview;
   language?: Language;
   voiceCoach?: VoiceCoach;
+  userName?: string;
+  gearMode?: GearMode;
+  canAccessBox?: boolean;
   onStartNextRound: () => void;
   onViewProgress: () => void;
+  onOpenPlans?: () => void;
 }
 
 export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
   review,
   language = 'en',
   voiceCoach,
+  userName = DEFAULT_USER_NAME,
+  gearMode = DEFAULT_GEAR_MODE,
+  canAccessBox = true,
   onStartNextRound,
   onViewProgress,
+  onOpenPlans,
 }) => {
   const [showMoreFixes, setShowMoreFixes] = useState(false);
+  const displayName = sanitizeUserName(userName);
+  const displayScore = review.camera ? review.camera.avg_form_score : review.total_score;
 
   const guardPct = review.camera ? review.camera.avg_guard : Math.round((review.parts.guard / 20) * 100);
   const jabPct = review.camera ? review.camera.avg_jab : Math.round((review.parts.technique / 20) * 100);
@@ -69,9 +87,20 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
           marginBottom: '16px',
         }}
       >
+        <div
+          data-testid="summary-personal-analysis"
+          style={{
+            fontSize: '14px',
+            fontWeight: 800,
+            color: '#a7f3d0',
+            marginBottom: '8px',
+          }}
+        >
+          {formatPersonalScoreLine(displayName, displayScore)}
+        </div>
         <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'baseline', gap: '8px' }}>
           <span data-testid="summary-score" style={{ fontSize: '76px', fontWeight: 900, color: '#fff', lineHeight: 1 }}>
-            {review.camera ? review.camera.avg_form_score : review.total_score}
+            {displayScore}
           </span>
           <span style={{ fontSize: '24px', color: '#71717a', fontWeight: 700 }}>/ 100</span>
         </div>
@@ -161,7 +190,7 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
         </div>
         {!review.camera && (
           <div style={{ fontSize: '10px', color: '#71717a', marginTop: '8px' }}>
-            Estimated split for demo round. Live camera rounds count each punch type individually.
+            Estimated punch split. Live camera rounds count each punch type individually.
           </div>
         )}
       </div>
@@ -266,7 +295,7 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
       )}
 
       {/* 5. DrillDemo */}
-      <DrillDemo voiceCoach={voiceCoach} language={language} />
+      <DrillDemo voiceCoach={voiceCoach} language={language} gearMode={gearMode} />
 
       {/* Coach Encouragement */}
       <div
@@ -294,23 +323,53 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
 
       {/* Actions */}
       <div style={{ display: 'flex', gap: '10px' }}>
-        <button
-          onClick={onStartNextRound}
-          className="touch-target"
-          style={{
-            flex: 1,
-            minHeight: '48px',
-            backgroundColor: '#ff3b30',
-            color: '#fff',
-            border: 'none',
-            borderRadius: '12px',
-            fontSize: '15px',
-            fontWeight: 800,
-            cursor: 'pointer',
-          }}
-        >
-          START NEXT ROUND
-        </button>
+        {canAccessBox ? (
+          <button
+            onClick={onStartNextRound}
+            data-testid="summary-next-round-btn"
+            className="touch-target"
+            style={{
+              flex: 1,
+              minHeight: '48px',
+              backgroundColor: '#ff3b30',
+              color: '#fff',
+              border: 'none',
+              borderRadius: '12px',
+              fontSize: '15px',
+              fontWeight: 800,
+              cursor: 'pointer',
+            }}
+          >
+            START NEXT ROUND
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onOpenPlans}
+            data-testid="summary-box-locked-btn"
+            title={PREMIUM_FEATURE_MESSAGE}
+            className="touch-target"
+            style={{
+              flex: 1,
+              minHeight: '48px',
+              backgroundColor: '#1f1314',
+              color: '#ff9995',
+              border: '1px solid #632222',
+              borderRadius: '12px',
+              fontSize: '13px',
+              fontWeight: 800,
+              cursor: onOpenPlans ? 'pointer' : 'not-allowed',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              padding: '0 10px',
+            }}
+          >
+            <Lock size={14} />
+            Box · Premium
+          </button>
+        )}
         <button
           onClick={onViewProgress}
           className="touch-target"
