@@ -12,9 +12,11 @@ export interface PoseDetector {
   close?(): void;
 }
 
+export type LoadProgressCallback = (stage: string, percent: number) => void;
+
 export interface PoseTrackerOptions {
   /** Override how the detector is created (tests). */
-  createDetector?: () => Promise<PoseDetector>;
+  createDetector?: (onProgress?: LoadProgressCallback) => Promise<PoseDetector>;
 }
 
 function assetUrl(path: string): string {
@@ -22,22 +24,32 @@ function assetUrl(path: string): string {
   return `${base.replace(/\/?$/, '/')}${path}`;
 }
 
-export async function createMediaPipeDetector(): Promise<PoseDetector> {
+export async function createMediaPipeDetector(onProgress?: LoadProgressCallback): Promise<PoseDetector> {
+  onProgress?.('Loading pose library...', 20);
   const { FilesetResolver, PoseLandmarker } = await import('@mediapipe/tasks-vision');
+
+  onProgress?.('Loading on-device WASM runtime...', 45);
   const vision = await FilesetResolver.forVisionTasks(assetUrl('mediapipe/wasm'));
+
+  onProgress?.('Loading pose model...', 75);
   const modelAssetPath = assetUrl('mediapipe/pose_landmarker_lite.task');
   const common = { runningMode: 'VIDEO' as const, numPoses: 1 };
   try {
-    return await PoseLandmarker.createFromOptions(vision, {
+    const detector = await PoseLandmarker.createFromOptions(vision, {
       ...common,
       baseOptions: { modelAssetPath, delegate: 'GPU' },
     });
+    onProgress?.('Pose model ready', 100);
+    return detector;
   } catch {
-    // GPU delegate not available (some phones/browsers): fall back to CPU.
-    return await PoseLandmarker.createFromOptions(vision, {
+    // GPU delegate not available (some phones/browsers): fall back quietly to CPU.
+    onProgress?.('Preparing on-device tracker...', 88);
+    const detector = await PoseLandmarker.createFromOptions(vision, {
       ...common,
       baseOptions: { modelAssetPath, delegate: 'CPU' },
     });
+    onProgress?.('Pose model ready', 100);
+    return detector;
   }
 }
 
@@ -45,7 +57,7 @@ export class PoseTracker {
   private detector: PoseDetector | null = null;
   private lastVideoTime = -1;
   private lastTimestampMs = -1;
-  private readonly createDetector: () => Promise<PoseDetector>;
+  private readonly createDetector: (onProgress?: LoadProgressCallback) => Promise<PoseDetector>;
 
   constructor(options: PoseTrackerOptions = {}) {
     this.createDetector = options.createDetector ?? createMediaPipeDetector;
@@ -55,9 +67,12 @@ export class PoseTracker {
     return this.detector !== null;
   }
 
-  async init(): Promise<void> {
-    if (this.detector) return;
-    this.detector = await this.createDetector();
+  async init(onProgress?: LoadProgressCallback): Promise<void> {
+    if (this.detector) {
+      onProgress?.('Pose model ready', 100);
+      return;
+    }
+    this.detector = await this.createDetector(onProgress);
   }
 
   /**

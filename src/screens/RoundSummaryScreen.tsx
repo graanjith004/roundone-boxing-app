@@ -1,5 +1,5 @@
-import React from 'react';
-import { Award, Zap, Repeat, ShieldCheck, HeartHandshake, ArrowRight } from 'lucide-react';
+import React, { useState } from 'react';
+import { Zap, Repeat, HeartHandshake, ArrowRight, ChevronDown, ChevronUp } from 'lucide-react';
 import { RoundReview } from '../types';
 import { FormBars } from '../components/FormBars';
 import { DrillDemo } from '../components/DrillDemo';
@@ -17,25 +17,24 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
   onStartNextRound,
   onViewProgress,
 }) => {
-  const parts = review.parts;
+  const [showMoreFixes, setShowMoreFixes] = useState(false);
 
-  const scoreBars = [
-    { label: 'Guard Discipline', value: parts.guard, max: 20, color: '#ff3b30' },
-    { label: 'Stance Stability', value: parts.stance, max: 20, color: '#ff9500' },
-    { label: 'Punch Technique', value: parts.technique, max: 20, color: '#ffcc00' },
-    { label: 'Footwork & Balance', value: parts.footwork, max: 20, color: '#34c759' },
-    { label: 'Work Rate & Output', value: parts.work_rate, max: 20, color: '#007aff' },
-  ];
+  const guardPct = review.camera ? review.camera.avg_guard : Math.round((review.parts.guard / 20) * 100);
+  const jabPct = review.camera ? review.camera.avg_jab : Math.round((review.parts.technique / 20) * 100);
+  const crossPct = review.camera ? review.camera.avg_cross : Math.round((review.parts.stance / 20) * 100);
+
+  const topFix = review.top_fixes[0];
+  const extraFixes = review.top_fixes.slice(1);
 
   return (
-    <div style={{ padding: '20px 16px 90px 16px', maxWidth: '480px', margin: '0 auto' }}>
+    <div style={{ padding: '12px 16px 96px 16px', maxWidth: '480px', margin: '0 auto' }}>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', gap: '8px' }}>
         <div>
           <span style={{ fontSize: '11px', fontWeight: 700, color: '#ff3b30', letterSpacing: '0.05em' }}>
-            ROUND COMPLETED &bull; 60 SECONDS
+            ROUND COMPLETED &bull; {review.duration_sec}s
           </span>
-          <h1 style={{ fontSize: '24px', fontWeight: 800, margin: '2px 0 0 0' }}>ROUNDONE SCORE</h1>
+          <h1 style={{ fontSize: '24px', fontWeight: 900, margin: '2px 0 0 0' }}>ROUND SUMMARY</h1>
         </div>
         <span
           style={{
@@ -43,48 +42,37 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
             border: '1px solid #4a3018',
             color: '#ff9500',
             fontWeight: 800,
-            fontSize: '13px',
-            padding: '4px 10px',
+            fontSize: '12px',
+            padding: '5px 10px',
             borderRadius: '8px',
+            whiteSpace: 'nowrap',
           }}
         >
           {review.level}
         </span>
       </div>
 
-      {/* Main Score Card */}
+      {/* 1. Score First & Big */}
       <div
         style={{
           background: 'linear-gradient(135deg, #1a1a24 0%, #111116 100%)',
           border: '1px solid #2e2e3c',
           borderRadius: '16px',
-          padding: '24px 20px',
+          padding: '22px 18px',
           textAlign: 'center',
-          marginBottom: '20px',
+          marginBottom: '16px',
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'baseline', gap: '8px' }}>
-          <span style={{ fontSize: '72px', fontWeight: 900, color: '#fff', lineHeight: 1 }}>
-            {review.total_score}
+          <span data-testid="summary-score" style={{ fontSize: '76px', fontWeight: 900, color: '#fff', lineHeight: 1 }}>
+            {review.camera ? review.camera.avg_form_score : review.total_score}
           </span>
           <span style={{ fontSize: '24px', color: '#71717a', fontWeight: 700 }}>/ 100</span>
         </div>
-
-        <div style={{ display: 'flex', justifyContent: 'center', gap: '20px', marginTop: '12px' }}>
-          <div>
-            <div style={{ fontSize: '11px', color: '#9ba1a6', textTransform: 'uppercase' }}>Punches</div>
-            <div style={{ fontSize: '18px', fontWeight: 800 }}>{review.punch_count}</div>
-          </div>
-          <div style={{ width: '1px', backgroundColor: '#282834' }} />
-          <div>
-            <div style={{ fontSize: '11px', color: '#9ba1a6', textTransform: 'uppercase' }}>Duration</div>
-            <div style={{ fontSize: '18px', fontWeight: 800 }}>{review.duration_sec}s</div>
-          </div>
-          <div style={{ width: '1px', backgroundColor: '#282834' }} />
-          <div>
-            <div style={{ fontSize: '11px', color: '#9ba1a6', textTransform: 'uppercase' }}>Form Rating</div>
-            <div style={{ fontSize: '18px', fontWeight: 800, color: '#ffb800' }}>{review.level}</div>
-          </div>
+        <div style={{ fontSize: '12px', color: '#9ba1a6', marginTop: '6px' }}>
+          {review.camera
+            ? `Camera form score (${review.camera.stance} · ${review.camera.calibrated ? 'calibrated' : 'uncalibrated'}) · Round score ${review.total_score}/100`
+            : `Computed deterministically · ${review.punch_count} punches in ${review.duration_sec}s`}
         </div>
       </div>
 
@@ -105,151 +93,173 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
         </div>
       )}
 
-      {/* Real camera results (training estimate) */}
-      {review.camera && (
-        <div
-          data-testid="camera-results"
-          style={{
-            backgroundColor: '#131317',
-            border: '1px solid #4a3018',
-            borderRadius: '14px',
-            padding: '16px',
-            marginBottom: '20px',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '12px' }}>
-            <h3 style={{ fontSize: '13px', fontWeight: 800, color: '#ff9500', margin: 0, letterSpacing: '0.04em' }}>
-              CAMERA RESULTS &bull; TRAINING ESTIMATE
-            </h3>
-            <span style={{ fontSize: '28px', fontWeight: 900, color: '#fff' }}>
-              {review.camera.avg_form_score}
-              <span style={{ fontSize: '13px', color: '#71717a' }}> / 100</span>
-            </span>
-          </div>
-          <FormBars guard={review.camera.avg_guard} jab={review.camera.avg_jab} cross={review.camera.avg_cross} />
-          <div style={{ display: 'flex', gap: '16px', marginTop: '12px', fontSize: '12px', color: '#d1d1d6' }}>
-            <span>Jabs: <b>{review.camera.jab_count}</b></span>
-            <span>Crosses: <b>{review.camera.cross_count}</b></span>
-            <span>{review.camera.calibrated ? 'Calibrated to your guard' : 'Not calibrated'}</span>
-          </div>
-          <p style={{ fontSize: '11px', color: '#8e8e93', margin: '10px 0 0 0' }}>
-            {REFERENCE_LABEL} One camera angle, so punches thrown straight at the lens can be missed or scored low.
-          </p>
-        </div>
-      )}
-
-      {/* Five Score Component Bars */}
+      {/* 2. Guard / Jab / Cross Bars */}
       <div
+        data-testid={review.camera ? 'camera-results' : 'form-bars-card'}
+        style={{
+          backgroundColor: '#131317',
+          border: '1px solid #2e2e3c',
+          borderRadius: '14px',
+          padding: '16px',
+          marginBottom: '16px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+          <h3 style={{ fontSize: '13px', fontWeight: 800, color: '#ff9500', margin: 0, letterSpacing: '0.04em' }}>
+            GUARD / JAB / CROSS &bull; TRAINING ESTIMATE
+          </h3>
+        </div>
+        <FormBars guard={guardPct} jab={jabPct} cross={crossPct} />
+        <p style={{ fontSize: '11px', color: '#8e8e93', margin: '10px 0 0 0' }}>
+          {REFERENCE_LABEL}
+        </p>
+      </div>
+
+      {/* 3. Punch Counts by Type */}
+      <div
+        data-testid="punch-breakdown"
         style={{
           backgroundColor: '#131317',
           border: '1px solid #23232c',
           borderRadius: '14px',
-          padding: '16px',
-          marginBottom: '20px',
+          padding: '14px',
+          marginBottom: '16px',
         }}
       >
-        <h3 style={{ fontSize: '13px', fontWeight: 800, color: '#a1a1aa', margin: '0 0 14px 0', letterSpacing: '0.04em' }}>
-          FORM BREAKDOWN (EACH / 20)
-        </h3>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {scoreBars.map((bar) => (
-            <div key={bar.label}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
-                <span style={{ fontWeight: 600, color: '#d1d1d6' }}>{bar.label}</span>
-                <span style={{ fontWeight: 800, color: '#fff' }}>
-                  {bar.value} <span style={{ color: '#71717a' }}>/ {bar.max}</span>
-                </span>
-              </div>
-              <div style={{ height: '8px', backgroundColor: '#1f1f26', borderRadius: '4px', overflow: 'hidden' }}>
-                <div
-                  style={{
-                    height: '100%',
-                    width: `${(bar.value / bar.max) * 100}%`,
-                    backgroundColor: bar.color,
-                    borderRadius: '4px',
-                    transition: 'width 0.5s ease-out',
-                  }}
-                />
-              </div>
-            </div>
-          ))}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+          <h3 style={{ fontSize: '12px', fontWeight: 800, color: '#a1a1aa', margin: 0, letterSpacing: '0.04em' }}>
+            PUNCH COUNTS BY TYPE
+          </h3>
+          <span style={{ fontSize: '12px', fontWeight: 800, color: '#fff' }}>Total: {review.punch_count}</span>
         </div>
-      </div>
-
-      {/* Top 3 Fixes & Drills */}
-      <div style={{ marginBottom: '20px' }}>
-        <h3 style={{ fontSize: '14px', fontWeight: 800, color: '#fff', margin: '0 0 12px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Zap size={16} color="#ff3b30" />
-          TOP 3 PRIORITY FORM FIXES
-        </h3>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {review.top_fixes.map((fix, idx) => (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', textAlign: 'center' }}>
+          {[
+            { label: 'Jabs', value: review.camera ? review.camera.jab_count : Math.round(review.punch_count * 0.45) },
+            { label: 'Crosses', value: review.camera ? review.camera.cross_count : Math.round(review.punch_count * 0.30) },
+            { label: 'Hooks', value: review.camera ? review.camera.hook_count : Math.round(review.punch_count * 0.15) },
+            { label: 'Uppercuts', value: review.camera ? review.camera.uppercut_count : Math.max(0, review.punch_count - Math.round(review.punch_count * 0.90)) },
+          ].map((p) => (
             <div
-              key={idx}
+              key={p.label}
               style={{
-                backgroundColor: '#15151b',
-                border: '1px solid #272733',
-                borderRadius: '12px',
-                padding: '14px',
+                backgroundColor: '#1a1a22',
+                border: '1px solid #282834',
+                borderRadius: '10px',
+                padding: '10px 4px',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                <span
-                  style={{
-                    backgroundColor: '#ff3b30',
-                    color: '#fff',
-                    borderRadius: '50%',
-                    width: '20px',
-                    height: '20px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '11px',
-                    fontWeight: 900,
-                  }}
-                >
-                  {idx + 1}
-                </span>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: '#fff' }}>{fix.title}</span>
-              </div>
-
-              <div style={{ fontSize: '12px', color: '#ff9995', marginBottom: '6px', lineHeight: 1.4 }}>
-                <strong>Why it matters:</strong> {fix.why}
-              </div>
-
-              <div style={{ fontSize: '12px', color: '#d1d1d6', marginBottom: '10px', lineHeight: 1.4 }}>
-                <strong>How to fix:</strong> {fix.fix}
-              </div>
-
-              {/* Prescribed Drill */}
-              <div
-                style={{
-                  backgroundColor: '#1c1c24',
-                  border: '1px solid #323242',
-                  borderRadius: '8px',
-                  padding: '10px 12px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Repeat size={14} color="#ffb800" />
-                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#ffb800' }}>
-                      {fix.drill.name}
-                    </span>
-                  </div>
-                  <span style={{ fontSize: '11px', color: '#9ba1a6', fontWeight: 600 }}>
-                    {fix.drill.reps} &bull; Rest {fix.drill.rest_sec}s
-                  </span>
-                </div>
-                <div style={{ fontSize: '11px', color: '#a1a1aa' }}>{fix.drill.description}</div>
-              </div>
+              <div style={{ fontSize: '22px', fontWeight: 900, color: '#fff', lineHeight: 1 }}>{p.value}</div>
+              <div style={{ fontSize: '10px', fontWeight: 700, color: '#8e8e93', marginTop: '4px' }}>{p.label}</div>
             </div>
           ))}
         </div>
+        {!review.camera && (
+          <div style={{ fontSize: '10px', color: '#71717a', marginTop: '8px' }}>
+            Estimated split for demo round. Live camera rounds count each punch type individually.
+          </div>
+        )}
       </div>
 
+      {/* 4. Single Top Fix with Its Drill */}
+      {topFix && (
+        <div style={{ marginBottom: '16px' }}>
+          <h3 style={{ fontSize: '14px', fontWeight: 800, color: '#fff', margin: '0 0 10px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Zap size={16} color="#ff3b30" />
+            #1 PRIORITY FIX &amp; DRILL
+          </h3>
+
+          <div
+            style={{
+              backgroundColor: '#15151b',
+              border: '1px solid #3a2024',
+              borderRadius: '14px',
+              padding: '16px',
+            }}
+          >
+            <div style={{ fontSize: '16px', fontWeight: 800, color: '#fff', marginBottom: '8px' }}>
+              {topFix.title}
+            </div>
+            <div style={{ fontSize: '13px', color: '#ff9995', marginBottom: '6px', lineHeight: 1.4 }}>
+              <strong>Why:</strong> {topFix.why}
+            </div>
+            <div style={{ fontSize: '13px', color: '#d1d1d6', marginBottom: '12px', lineHeight: 1.4 }}>
+              <strong>Fix:</strong> {topFix.fix}
+            </div>
+
+            <div
+              style={{
+                backgroundColor: '#1c1c24',
+                border: '1px solid #323242',
+                borderRadius: '10px',
+                padding: '12px',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', gap: '8px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Repeat size={14} color="#ffb800" />
+                  <span style={{ fontSize: '13px', fontWeight: 800, color: '#ffb800' }}>{topFix.drill.name}</span>
+                </div>
+                <span style={{ fontSize: '11px', color: '#9ba1a6', fontWeight: 600 }}>
+                  {topFix.drill.reps} &bull; Rest {topFix.drill.rest_sec}s
+                </span>
+              </div>
+              <div style={{ fontSize: '12px', color: '#a1a1aa', lineHeight: 1.4 }}>{topFix.drill.description}</div>
+            </div>
+          </div>
+
+          {extraFixes.length > 0 && (
+            <div style={{ marginTop: '8px' }}>
+              <button
+                onClick={() => setShowMoreFixes((v) => !v)}
+                style={{
+                  width: '100%',
+                  minHeight: '44px',
+                  backgroundColor: '#131319',
+                  border: '1px solid #262634',
+                  borderRadius: '10px',
+                  color: '#a1a1aa',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                }}
+              >
+                {showMoreFixes ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                {showMoreFixes ? 'Hide additional fixes' : `Show ${extraFixes.length} more fixes`}
+              </button>
+
+              {showMoreFixes && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '10px' }}>
+                  {extraFixes.map((fix, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        backgroundColor: '#15151b',
+                        border: '1px solid #272733',
+                        borderRadius: '12px',
+                        padding: '12px',
+                      }}
+                    >
+                      <div style={{ fontSize: '14px', fontWeight: 700, color: '#fff', marginBottom: '4px' }}>
+                        {idx + 2}. {fix.title}
+                      </div>
+                      <div style={{ fontSize: '12px', color: '#d1d1d6', marginBottom: '6px' }}>{fix.fix}</div>
+                      <div style={{ fontSize: '11px', color: '#ffb800', fontWeight: 700 }}>
+                        Drill: {fix.drill.name} ({fix.drill.reps})
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 5. DrillDemo */}
       <DrillDemo />
 
       {/* Coach Encouragement */}
@@ -262,13 +272,13 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
           display: 'flex',
           gap: '12px',
           alignItems: 'flex-start',
-          marginBottom: '24px',
+          marginBottom: '20px',
         }}
       >
         <HeartHandshake size={20} color="#34c759" style={{ flexShrink: 0, marginTop: '2px' }} />
         <div>
           <div style={{ fontSize: '12px', fontWeight: 700, color: '#34c759', marginBottom: '2px' }}>
-            COACH DEEPMIND INSIGHT
+            COACH NOTE
           </div>
           <div style={{ fontSize: '13px', color: '#dcfce7', lineHeight: 1.4 }}>
             &ldquo;{review.encouragement}&rdquo;
@@ -283,6 +293,7 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
           className="touch-target"
           style={{
             flex: 1,
+            minHeight: '48px',
             backgroundColor: '#ff3b30',
             color: '#fff',
             border: 'none',
@@ -299,6 +310,7 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
           className="touch-target"
           style={{
             flex: 1,
+            minHeight: '48px',
             backgroundColor: '#1c1c24',
             color: '#fff',
             border: '1px solid #323242',

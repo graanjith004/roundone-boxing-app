@@ -1,7 +1,15 @@
 import { LandmarkList, POSE_INDEX as P } from './types';
 import { distance, calculateAngle } from './detectors';
-import { CALIBRATION, CUE_BELOW, REFERENCE, REFERENCE_SOURCE, Range, WEIGHTS } from './reference';
-import { THRESHOLDS } from './thresholds';
+import {
+  CALIBRATION,
+  CUE_BELOW,
+  PunchType,
+  REFERENCE,
+  REFERENCE_SOURCE,
+  Range,
+  Stance,
+  WEIGHTS,
+} from './reference';
 
 /* ---------- helpers ---------- */
 
@@ -21,7 +29,7 @@ const mean = (xs: number[]): number => xs.reduce((a, b) => a + b, 0) / xs.length
 /* ---------- per-frame metrics ---------- */
 
 /**
- * Shoulder-to-wrist distance in shoulder widths, but only when the wrist is at punching
+ * Shoulder-to-wrist 3D distance in shoulder widths, only when the wrist is at punching
  * height. A hand hanging by the hip is as far from the shoulder as a punch, so it must
  * not count as extension.
  */
@@ -35,17 +43,43 @@ function punchExtension(
   return distance(shoulder, wrist) / sw;
 }
 
+/**
+ * Forward Z thrust toward the camera (positive = wrist moving in front of shoulder toward lens).
+ * Combined with 2D forearm foreshortening / wrist proximity to shoulder line, this detects
+ * straight punches thrown directly toward the phone camera.
+ */
+function forwardZThrust(
+  shoulder: { x: number; y: number; z?: number },
+  wrist: { x: number; y: number; z?: number },
+  sw: number,
+): number {
+  const dy = (wrist.y - shoulder.y) / sw;
+  if (dy < REFERENCE.punchHeight.minDy || dy > REFERENCE.punchHeight.maxDy) return 0;
+  return -((wrist.z || 0) - (shoulder.z || 0)) / sw;
+}
+
 export interface FrameMetrics {
   sw: number; // shoulder width in image units
+  shoulderMidX: number;
+  shoulderMidY: number;
   handDropL: number;
   handDropR: number;
   chinSpan: number;
   elbowFlareL: number;
   elbowFlareR: number;
+  /** Inner elbow angle (shoulder-elbow-wrist) in degrees. */
+  elbowAngleL: number;
+  elbowAngleR: number;
   stanceRatio: number | null;
-  hipTurn: number; // |z left hip - z right hip| / sw
-  extL: number; // shoulder-wrist distance / sw
+  hipTurn: number; // max(|zLhip-zRhip|, |zLsh-zRsh|) / sw
+  extL: number; // 3D shoulder-wrist distance / sw
   extR: number;
+  zThrustL: number; // toward-camera Z thrust / sw
+  zThrustR: number;
+  wristLX: number;
+  wristLY: number;
+  wristRX: number;
+  wristRY: number;
 }
 
 const VISIBLE = 0.5;
@@ -67,6 +101,7 @@ export function frameMetrics(lm: LandmarkList): FrameMetrics | null {
   const sw = distance(ls, rs);
   if (sw < 0.04) return null;
 
+  const shoulderMidX = (ls.x + rs.x) / 2;
   const shoulderMidY = (ls.y + rs.y) / 2;
   const chinY = nose.y + (shoulderMidY - nose.y) * 0.6;
 
@@ -74,17 +109,30 @@ export function frameMetrics(lm: LandmarkList): FrameMetrics | null {
   const ra = lm[P.RIGHT_ANKLE];
   const stanceRatio = vis(la) && vis(ra) ? distance(la, ra) / sw : null;
 
+  const hipZ = Math.abs((lh.z || 0) - (rh.z || 0)) / sw;
+  const shoulderZ = Math.abs((ls.z || 0) - (rs.z || 0)) / sw;
+
   return {
     sw,
+    shoulderMidX,
+    shoulderMidY,
     handDropL: (lw.y - chinY) / sw,
     handDropR: (rw.y - chinY) / sw,
     chinSpan: (shoulderMidY - nose.y) / sw,
     elbowFlareL: calculateAngle(le, ls, lh),
     elbowFlareR: calculateAngle(re, rs, rh),
+    elbowAngleL: calculateAngle(ls, le, lw),
+    elbowAngleR: calculateAngle(rs, re, rw),
     stanceRatio,
-    hipTurn: Math.abs((lh.z || 0) - (rh.z || 0)) / sw,
+    hipTurn: Math.max(hipZ, shoulderZ),
     extL: punchExtension(ls, lw, sw),
     extR: punchExtension(rs, rw, sw),
+    zThrustL: forwardZThrust(ls, lw, sw),
+    zThrustR: forwardZThrust(rs, rw, sw),
+    wristLX: lw.x,
+    wristLY: lw.y,
+    wristRX: rw.x,
+    wristRY: rw.y,
   };
 }
 
@@ -162,24 +210,29 @@ export type FixKey =
   | 'stance'
   | 'jab_reach'
   | 'jab_guard'
+  | 'jab_elbow'
   | 'cross_reach'
   | 'cross_hip'
-  | 'cross_guard';
+  | 'cross_guard'
+  | 'guard_return';
 
 export const FIX_TEXT: Record<FixKey, string> = {
   hands: 'Hands up!',
   elbows: 'Elbows in!',
   chin: 'Chin down!',
-  stance: 'Widen your stance!',
+  stance: 'Fix your stance width!',
   jab_reach: 'Extend the jab fully!',
-  jab_guard: 'Keep the right hand up on the jab!',
+  jab_guard: 'Keep your rear hand up on the jab!',
+  jab_elbow: 'Keep your elbow tucked on the jab!',
   cross_reach: 'Extend the cross fully!',
   cross_hip: 'Turn your hip on the cross!',
-  cross_guard: 'Keep the left hand up on the cross!',
+  cross_guard: 'Keep your lead hand up on the cross!',
+  guard_return: 'Snap your hand back to guard!',
 };
 
 export interface PunchResult {
-  type: 'jab' | 'cross';
+  type: PunchType;
+  side: 'L' | 'R';
   score: number;
   fix: FixKey | null;
 }
@@ -194,10 +247,14 @@ export interface FormSnapshot {
   cross: number | null;
   jabs: number;
   crosses: number;
+  hooks: number;
+  uppercuts: number;
   /** Frame-level sub-scores, used for spoken fixes. */
   parts: { hands: number; elbows: number; chin: number };
   /** Set on the frame a punch finished. */
   punch: PunchResult | null;
+  /** Arms currently mid-punch (used by detectors to skip guard drop on punching arm). */
+  activeArms: { L: boolean; R: boolean };
 }
 
 export interface CameraStats {
@@ -207,16 +264,27 @@ export interface CameraStats {
   avg_cross: number | null;
   jab_count: number;
   cross_count: number;
+  hook_count: number;
+  uppercut_count: number;
   frames_scored: number;
   calibrated: boolean;
+  stance: Stance;
   /** Where the reference ranges came from. */
   reference: typeof REFERENCE_SOURCE;
 }
 
 interface ArmState {
-  extended: boolean;
+  active: boolean;
+  kind: 'straight' | 'hook' | 'uppercut' | null;
   peak: number;
   peakMetrics: FrameMetrics | null;
+  startX: number;
+  startY: number;
+  minY: number;
+  maxLateralAcrossSw: number;
+  peakUpVel: number;
+  lastPunchEndMs: number;
+  returnDueMs: number | null;
 }
 
 const RECENT = 5;
@@ -224,22 +292,45 @@ const RECENT = 5;
 export class FormEngine {
   private ema: { guard: number; stance: number | null; hands: number; elbows: number; chin: number } | null = null;
   private lastMs: number | null = null;
+  private prevMetrics: FrameMetrics | null = null;
   private arms: Record<'L' | 'R', ArmState> = {
-    L: { extended: false, peak: 0, peakMetrics: null },
-    R: { extended: false, peak: 0, peakMetrics: null },
+    L: this.freshArm(),
+    R: this.freshArm(),
   };
   private jabScores: number[] = [];
   private crossScores: number[] = [];
+  private hookCount = 0;
+  private uppercutCount = 0;
   private scoreSum = 0;
   private guardSum = 0;
   private frames = 0;
 
-  constructor(private readonly baseline: Baseline | null = null) {}
+  constructor(
+    private readonly baseline: Baseline | null = null,
+    public readonly stance: Stance = 'orthodox',
+  ) {}
+
+  private freshArm(): ArmState {
+    return {
+      active: false,
+      kind: null,
+      peak: 0,
+      peakMetrics: null,
+      startX: 0,
+      startY: 0,
+      minY: 1,
+      maxLateralAcrossSw: 0,
+      peakUpVel: 0,
+      lastPunchEndMs: -Infinity,
+      returnDueMs: null,
+    };
+  }
 
   private handsRange(): Range {
     const b = this.baseline;
     return b ? { ...REFERENCE.handDrop, hi: Math.max(REFERENCE.handDrop.hi, b.handDrop + 0.05) } : REFERENCE.handDrop;
   }
+
   private chinRange(): Range {
     const b = this.baseline;
     return b ? { ...REFERENCE.chinSpan, hi: Math.max(REFERENCE.chinSpan.hi, b.chinSpan + 0.05) } : REFERENCE.chinSpan;
@@ -249,11 +340,14 @@ export class FormEngine {
   update(lm: LandmarkList, nowMs: number): FormSnapshot | null {
     const m = frameMetrics(lm);
     if (!m) return null;
-    const dt = this.lastMs === null ? Infinity : nowMs - this.lastMs;
+    const dt = this.lastMs === null ? Infinity : Math.max(1, nowMs - this.lastMs);
+    const dtSec = dt === Infinity ? 0.033 : dt / 1000;
     this.lastMs = nowMs;
 
-    const lExt = m.extL > REFERENCE.punchExtend.on || this.arms.L.extended;
-    const rExt = m.extR > REFERENCE.punchExtend.on || this.arms.R.extended;
+    const lDrive = Math.max(m.extL, m.zThrustL);
+    const rDrive = Math.max(m.extR, m.zThrustR);
+    const lExt = lDrive > REFERENCE.punchExtend.on || this.arms.L.active;
+    const rExt = rDrive > REFERENCE.punchExtend.on || this.arms.R.active;
 
     // Frame-level guard components. The punching arm legitimately leaves the guard.
     const hr = this.handsRange();
@@ -285,10 +379,19 @@ export class FormEngine {
     const guard = 0.5 * hands + 0.25 * elbows + 0.25 * chin;
     this.ema = { guard, stance, hands, elbows, chin };
 
-    // Punches
+    // Punches (jab, cross, hook, uppercut — including punches toward camera)
     let punch: PunchResult | null = null;
-    punch = this.trackArm('L', m.extL, m, punch);
-    punch = this.trackArm('R', m.extR, m, punch);
+    punch = this.trackArm('L', m, dtSec, nowMs, punch);
+    punch = this.trackArm('R', m, dtSec, nowMs, punch);
+
+    // Check post-punch guard return fault
+    const returnFault = this.checkGuardReturn(m, nowMs);
+    if (returnFault && !punch) {
+      // Lower hands score sharply when failing to return to guard
+      this.ema.hands = Math.min(this.ema.hands, 35);
+    }
+
+    this.prevMetrics = m;
 
     const jab = this.jabScores.length ? mean(this.jabScores.slice(-RECENT)) : null;
     const cross = this.crossScores.length ? mean(this.crossScores.slice(-RECENT)) : null;
@@ -306,9 +409,29 @@ export class FormEngine {
       cross: cross === null ? null : Math.round(cross),
       jabs: this.jabScores.length,
       crosses: this.crossScores.length,
-      parts: { hands, elbows, chin },
+      hooks: this.hookCount,
+      uppercuts: this.uppercutCount,
+      parts: { hands: this.ema.hands, elbows, chin },
       punch,
+      activeArms: { L: this.arms.L.active, R: this.arms.R.active },
     };
+  }
+
+  private checkGuardReturn(m: FrameMetrics, nowMs: number): boolean {
+    const hr = this.handsRange();
+    let fault = false;
+    for (const side of ['L', 'R'] as const) {
+      const arm = this.arms[side];
+      if (arm.returnDueMs === null) continue;
+      const drop = side === 'L' ? m.handDropL : m.handDropR;
+      if (drop <= hr.hi) {
+        arm.returnDueMs = null;
+      } else if (nowMs >= arm.returnDueMs) {
+        arm.returnDueMs = null;
+        fault = true;
+      }
+    }
+    return fault;
   }
 
   private overall(guard: number, stance: number | null, jab: number | null, cross: number | null): number {
@@ -320,50 +443,205 @@ export class FormEngine {
     return items.reduce((a, [s, x]) => a + s * x, 0) / w;
   }
 
-  private trackArm(side: 'L' | 'R', ext: number, m: FrameMetrics, prior: PunchResult | null): PunchResult | null {
+  private trackArm(
+    side: 'L' | 'R',
+    m: FrameMetrics,
+    dtSec: number,
+    nowMs: number,
+    prior: PunchResult | null,
+  ): PunchResult | null {
     const arm = this.arms[side];
-    if (!arm.extended) {
-      if (ext > REFERENCE.punchExtend.on) {
-        arm.extended = true;
-        arm.peak = ext;
+    const ext = side === 'L' ? m.extL : m.extR;
+    const zThrust = side === 'L' ? m.zThrustL : m.zThrustR;
+    const drive = Math.max(ext, zThrust);
+    const wx = side === 'L' ? m.wristLX : m.wristRX;
+    const wy = side === 'L' ? m.wristLY : m.wristRY;
+    const elbowAngle = side === 'L' ? m.elbowAngleL : m.elbowAngleR;
+
+    const prevX = this.prevMetrics ? (side === 'L' ? this.prevMetrics.wristLX : this.prevMetrics.wristRX) : wx;
+    const prevY = this.prevMetrics ? (side === 'L' ? this.prevMetrics.wristLY : this.prevMetrics.wristRY) : wy;
+    const upVel = dtSec > 0 ? ((prevY - wy) / m.sw) / dtSec : 0; // positive when rising up
+    // Lateral inward motion across body centerline: left wrist moving right (+x), right wrist moving left (-x)
+    const acrossSw = side === 'L' ? (wx - m.shoulderMidX) / m.sw : (m.shoulderMidX - wx) / m.sw;
+    const lateralSpeed = dtSec > 0 ? Math.abs(wx - prevX) / m.sw / dtSec : 0;
+
+    // Detect curved hook trigger: elbow bent in hook band + wrist crosses past torso centerline at punch height
+    const dyShoulder = (wy - m.shoulderMidY) / m.sw;
+    const atHeight = dyShoulder >= REFERENCE.punchHeight.minDy && dyShoulder <= REFERENCE.punchHeight.maxDy;
+    const elbowBent = elbowAngle >= REFERENCE.hookElbowDeg.min && elbowAngle <= REFERENCE.hookElbowDeg.max;
+    const isHookFrame = atHeight && elbowBent && acrossSw >= REFERENCE.hookLateralSweepSw;
+
+    // Detect uppercut trigger: wrist dipped below shoulder/chest and driving upward sharply with bent elbow
+    const isUppercutFrame =
+      elbowAngle < REFERENCE.hookElbowDeg.max &&
+      upVel >= REFERENCE.uppercutVelocitySwPerSec &&
+      wy < m.shoulderMidY + 0.35 * m.sw &&
+      (this.prevMetrics ? (prevY - m.shoulderMidY) / m.sw > 0.25 : false);
+
+    // Detect straight punch trigger (2D/3D extension OR Z-thrust straight toward camera)
+    const isStraightTrigger = ext > REFERENCE.punchExtend.on || zThrust > REFERENCE.punchZThrust.on;
+
+    if (!arm.active) {
+      // Respect per-arm cooldown so one punch is never counted twice
+      if (nowMs - arm.lastPunchEndMs < REFERENCE.punchCooldownMs) return prior;
+
+      if (isUppercutFrame) {
+        arm.active = true;
+        arm.kind = 'uppercut';
+        arm.peak = Math.max(drive, 1.3);
         arm.peakMetrics = m;
+        arm.startX = prevX;
+        arm.startY = prevY;
+        arm.minY = wy;
+        arm.maxLateralAcrossSw = acrossSw;
+        arm.peakUpVel = upVel;
+      } else if (isHookFrame && (lateralSpeed > 0.5 || acrossSw >= REFERENCE.hookLateralSweepSw)) {
+        arm.active = true;
+        arm.kind = 'hook';
+        arm.peak = Math.max(drive, 1.3);
+        arm.peakMetrics = m;
+        arm.startX = prevX;
+        arm.startY = prevY;
+        arm.minY = wy;
+        arm.maxLateralAcrossSw = acrossSw;
+        arm.peakUpVel = upVel;
+      } else if (isStraightTrigger) {
+        arm.active = true;
+        arm.kind = 'straight';
+        arm.peak = drive;
+        arm.peakMetrics = m;
+        arm.startX = prevX;
+        arm.startY = prevY;
+        arm.minY = wy;
+        arm.maxLateralAcrossSw = acrossSw;
+        arm.peakUpVel = upVel;
       }
       return prior;
     }
-    if (ext > arm.peak) {
-      arm.peak = ext;
+
+    // Track peak during active punch
+    if (drive > arm.peak) {
+      arm.peak = drive;
       arm.peakMetrics = m;
     }
-    if (ext < REFERENCE.punchExtend.off) {
-      arm.extended = false;
-      const result = this.scorePunch(side, arm.peak, arm.peakMetrics ?? m);
+    if (wy < arm.minY) {
+      arm.minY = wy;
+      if (arm.kind === 'uppercut') arm.peakMetrics = m;
+    }
+    if (acrossSw > arm.maxLateralAcrossSw) {
+      arm.maxLateralAcrossSw = acrossSw;
+      if (arm.kind === 'hook') arm.peakMetrics = m;
+    }
+    if (upVel > arm.peakUpVel) arm.peakUpVel = upVel;
+
+    // Check retraction to finish punch
+    const retractedStraight = ext < REFERENCE.punchExtend.off && zThrust < REFERENCE.punchZThrust.off;
+    const retractedHook = acrossSw < 0.25 && retractedStraight;
+    const retractedUppercut = upVel <= 0.2 && wy >= arm.minY;
+
+    const finished =
+      (arm.kind === 'straight' && retractedStraight) ||
+      (arm.kind === 'hook' && retractedHook) ||
+      (arm.kind === 'uppercut' && retractedUppercut);
+
+    if (finished) {
+      const riseSw = (arm.startY - arm.minY) / m.sw;
+      let finalKind = arm.kind ?? 'straight';
+      // Upgrade a rising bent-elbow strike that started low to uppercut
+      if (finalKind === 'uppercut' && riseSw < REFERENCE.uppercutRiseSw) {
+        // Too tiny of a rise — cancel false trigger
+        arm.active = false;
+        arm.kind = null;
+        return prior;
+      }
+
+      const result = this.scorePunch(side, finalKind, arm.peak, arm.peakMetrics ?? m);
+      arm.active = false;
+      arm.kind = null;
       arm.peak = 0;
       arm.peakMetrics = null;
+      arm.lastPunchEndMs = nowMs;
+      arm.returnDueMs = nowMs + REFERENCE.guardReturnWindowMs;
       return result;
     }
+
     return prior;
   }
 
-  private scorePunch(side: 'L' | 'R', peak: number, at: FrameMetrics): PunchResult {
+  private scorePunch(
+    side: 'L' | 'R',
+    kind: 'straight' | 'hook' | 'uppercut',
+    peak: number,
+    at: FrameMetrics,
+  ): PunchResult {
     const hr = this.handsRange();
-    const reach = rangeScore(peak, REFERENCE.punchReach);
     const chin = rangeScore(at.chinSpan, this.chinRange());
-    if (side === 'L') {
-      // Orthodox: left = lead hand = jab. Rear (right) hand should stay up.
-      const rear = rangeScore(at.handDropR, hr);
-      const score = 0.4 * reach + 0.3 * rear + 0.3 * chin;
-      this.jabScores.push(score);
-      return { type: 'jab', score, fix: this.worst([['jab_reach', reach], ['jab_guard', rear], ['chin', chin]]) };
+    const isLead = this.stance === 'orthodox' ? side === 'L' : side === 'R';
+    const otherDrop = side === 'L' ? at.handDropR : at.handDropL;
+    const otherGuard = rangeScore(otherDrop, hr);
+
+    if (kind === 'hook') {
+      this.hookCount++;
+      const hipGain = at.hipTurn - (this.baseline?.hipTurn ?? REFERENCE.defaultHipTurn);
+      const hip = rangeScore(hipGain, REFERENCE.hipTurnGain);
+      const score = 0.4 * otherGuard + 0.3 * hip + 0.3 * chin;
+      return {
+        type: 'hook',
+        side,
+        score,
+        fix: this.worst([
+          [isLead ? 'jab_guard' : 'cross_guard', otherGuard],
+          ['cross_hip', hip],
+          ['chin', chin],
+        ]),
+      };
     }
+
+    if (kind === 'uppercut') {
+      this.uppercutCount++;
+      const score = 0.5 * otherGuard + 0.5 * chin;
+      return {
+        type: 'uppercut',
+        side,
+        score,
+        fix: this.worst([
+          [isLead ? 'jab_guard' : 'cross_guard', otherGuard],
+          ['chin', chin],
+        ]),
+      };
+    }
+
+    // Straight punch: lead = jab, rear = cross (respects Orthodox & Southpaw!)
+    const reach = rangeScore(peak, REFERENCE.punchReach);
+    if (isLead) {
+      const score = 0.4 * reach + 0.3 * otherGuard + 0.3 * chin;
+      this.jabScores.push(score);
+      return {
+        type: 'jab',
+        side,
+        score,
+        fix: this.worst([
+          ['jab_reach', reach],
+          ['jab_guard', otherGuard],
+          ['chin', chin],
+        ]),
+      };
+    }
+
     const hipGain = at.hipTurn - (this.baseline?.hipTurn ?? REFERENCE.defaultHipTurn);
     const hip = rangeScore(hipGain, REFERENCE.hipTurnGain);
-    const lead = rangeScore(at.handDropL, hr);
-    const score = 0.3 * reach + 0.3 * hip + 0.2 * lead + 0.2 * chin;
+    const score = 0.3 * reach + 0.3 * hip + 0.2 * otherGuard + 0.2 * chin;
     this.crossScores.push(score);
     return {
       type: 'cross',
+      side,
       score,
-      fix: this.worst([['cross_reach', reach], ['cross_hip', hip], ['cross_guard', lead], ['chin', chin]]),
+      fix: this.worst([
+        ['cross_reach', reach],
+        ['cross_hip', hip],
+        ['cross_guard', otherGuard],
+        ['chin', chin],
+      ]),
     };
   }
 
@@ -382,8 +660,11 @@ export class FormEngine {
       avg_cross: avg(this.crossScores),
       jab_count: this.jabScores.length,
       cross_count: this.crossScores.length,
+      hook_count: this.hookCount,
+      uppercut_count: this.uppercutCount,
       frames_scored: this.frames,
       calibrated: this.baseline !== null,
+      stance: this.stance,
       reference: REFERENCE_SOURCE,
     };
   }
@@ -402,11 +683,14 @@ export class FixCoach {
   private queued: { key: FixKey; atMs: number } | null = null;
 
   constructor(
-    private readonly cooldownMs = THRESHOLDS.VOICE_COOLDOWN_MS,
+    private readonly cooldownMs = REFERENCE.voiceCooldownMs,
     private readonly persistMs = 600,
   ) {}
 
-  next(s: FormSnapshot, nowMs: number): { key: FixKey; text: string } | null {
+  next(
+    s: Pick<FormSnapshot, 'stance' | 'parts'> & { punch: { fix: FixKey | null } | null },
+    nowMs: number,
+  ): { key: FixKey; text: string } | null {
     const frame: [FixKey, number][] = [
       ['hands', s.parts.hands],
       ['elbows', s.parts.elbows],
