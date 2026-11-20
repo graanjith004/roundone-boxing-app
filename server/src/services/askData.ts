@@ -1,5 +1,11 @@
+/**
+ * RoundOne AI - Ask Your Data (Text-to-SQL Analytics)
+ * Updated to use the data store abstraction.
+ * In local mode, returns saved demo answers from docs/DEMO.md.
+ */
+
 import { GoogleGenAI } from '@google/genai';
-import { bigquery } from './bigquery.js';
+import { store, RUN_MODE } from '../data/index.js';
 
 const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT || 'roundone-ai-1119';
 const DATASET = 'roundone';
@@ -105,11 +111,77 @@ const CANNED_QUERIES: Record<string, string> = {
   `,
 };
 
+// Saved demo answers for local mode (from docs/DEMO.md)
+const CANNED_ANSWERS: Record<string, { answer: string; sql: string; rows: Record<string, unknown>[] }> = {
+  'most common mistake this week and in which gym': {
+    answer: 'The most frequent fault detected this week is guard_drop with 166 incidents recorded at Madras Boxing Club.',
+    sql: CANNED_QUERIES['most common mistake this week and in which gym'].trim(),
+    rows: [
+      { gym_name: 'Madras Boxing Club', mistake_type: 'guard_drop', incident_count: 166 },
+      { gym_name: 'Marina Warriors', mistake_type: 'guard_drop', incident_count: 152 },
+      { gym_name: 'Anna Nagar Punchers', mistake_type: 'guard_drop', incident_count: 152 },
+      { gym_name: 'Anna Nagar Punchers', mistake_type: 'stance_width', incident_count: 88 },
+      { gym_name: 'Anna Nagar Punchers', mistake_type: 'chin_up', incident_count: 69 },
+    ],
+  },
+  'top 5 boxers by guard improvement': {
+    answer: 'Top 5 boxers showing highest guard discipline gains over 8 weeks: Karthik Raja (+3.6 pts), Keerthi Suresh (+3.4 pts), Manoj Prabhakar (+3.3 pts), Harish Narayanan (+3.2 pts), Kavitha Murugan (+3.2 pts).',
+    sql: CANNED_QUERIES['top 5 boxers by guard improvement'].trim(),
+    rows: [
+      { boxer_name: 'Karthik Raja', level: 'Beginner', start_guard: 6.8, end_guard: 10.3, guard_gain: 3.6 },
+      { boxer_name: 'Keerthi Suresh', level: 'Developing', start_guard: 12.7, end_guard: 16.1, guard_gain: 3.4 },
+      { boxer_name: 'Manoj Prabhakar', level: 'Beginner', start_guard: 6.7, end_guard: 10, guard_gain: 3.3 },
+      { boxer_name: 'Harish Narayanan', level: 'Developing', start_guard: 12.7, end_guard: 15.9, guard_gain: 3.2 },
+      { boxer_name: 'Kavitha Murugan', level: 'Beginner', start_guard: 6.9, end_guard: 10.1, guard_gain: 3.2 },
+    ],
+  },
+  'which gym needs the most stance work': {
+    answer: 'Anna Nagar Punchers (Anna Nagar) recorded the lowest average stance score of 11.4/20 across 985 rounds. Priority: stance width drills.',
+    sql: CANNED_QUERIES['which gym needs the most stance work'].trim(),
+    rows: [
+      { gym_name: 'Anna Nagar Punchers', area: 'Anna Nagar', avg_stance_score: 11.4, total_sessions: 985 },
+      { gym_name: 'Madras Boxing Club', area: 'Mylapore', avg_stance_score: 14.4, total_sessions: 1068 },
+      { gym_name: 'Marina Warriors', area: 'Santhome', avg_stance_score: 14.4, total_sessions: 967 },
+    ],
+  },
+  'average score by level': {
+    answer: 'Average score distribution by level: Sparring-ready: 93.2/100 (77 punches) | Intermediate: 80.2/100 (72 punches) | Developing: 67.4/100 (68 punches) | Beginner: 54.1/100 (64 punches).',
+    sql: CANNED_QUERIES['average score by level'].trim(),
+    rows: [
+      { level: 'Sparring-ready', avg_score: 93.2, avg_punches: 77, total_rounds: 379 },
+      { level: 'Intermediate', avg_score: 80.2, avg_punches: 72, total_rounds: 736 },
+      { level: 'Developing', avg_score: 67.4, avg_punches: 68, total_rounds: 971 },
+      { level: 'Beginner', avg_score: 54.1, avg_punches: 64, total_rounds: 934 },
+    ],
+  },
+  'average total score per week for the last 8 weeks': {
+    answer: 'Fleet average score advanced from 60.7/100 in Week 1 to 78.4/100 in Week 8, showing consistent technical form progression.',
+    sql: CANNED_QUERIES['average total score per week for the last 8 weeks'].trim(),
+    rows: [
+      { training_week: '2026-09-21', weekly_avg_score: 60.7, rounds_recorded: 142 },
+      { training_week: '2026-09-28', weekly_avg_score: 61.6, rounds_recorded: 377 },
+      { training_week: '2026-10-05', weekly_avg_score: 64.1, rounds_recorded: 371 },
+      { training_week: '2026-10-12', weekly_avg_score: 66.8, rounds_recorded: 381 },
+      { training_week: '2026-10-19', weekly_avg_score: 69.3, rounds_recorded: 379 },
+    ],
+  },
+};
+
 function matchCannedQuery(question: string): string | null {
   const q = question.toLowerCase();
   for (const [key, sql] of Object.entries(CANNED_QUERIES)) {
     if (q.includes(key) || key.split(' ').every((word) => q.includes(word))) {
       return sql.trim();
+    }
+  }
+  return null;
+}
+
+function matchCannedAnswer(question: string): { answer: string; sql: string; rows: Record<string, unknown>[] } | null {
+  const q = question.toLowerCase();
+  for (const [key, result] of Object.entries(CANNED_ANSWERS)) {
+    if (q.includes(key) || key.split(' ').every((word) => q.includes(word))) {
+      return result;
     }
   }
   return null;
@@ -135,6 +207,21 @@ export async function askYourData(question: string): Promise<{
   sql: string;
   rows: Record<string, unknown>[];
 }> {
+  // In local mode: return canned answers for demo questions,
+  // or a clear message for other questions.
+  if (RUN_MODE === 'local') {
+    const canned = matchCannedAnswer(question);
+    if (canned) {
+      return canned;
+    }
+    return {
+      answer: 'Ask your data needs cloud mode. Switch to RUN_MODE=cloud with billing enabled to run live BigQuery queries.',
+      sql: '',
+      rows: [],
+    };
+  }
+
+  // Cloud mode: generate and run SQL
   let sqlToRun = matchCannedQuery(question);
 
   if (!sqlToRun) {
@@ -170,13 +257,8 @@ export async function askYourData(question: string): Promise<{
     throw new Error('Rejected: Generated SQL is not a safe single SELECT query.');
   }
 
-  // Run BigQuery with strict byte cap: maximumBytesBilled 100 MB
-  const [rows] = await bigquery.query({
-    query: sqlToRun,
-    location: 'US',
-    maximumBytesBilled: '104857600', // 100 MB cap
-    maxResults: 50,
-  });
+  // Run query via store
+  const rows = await store.runAskSql(sqlToRun);
 
   // Synthesize executive answer
   const answer = synthesizeAnswer(question, rows);

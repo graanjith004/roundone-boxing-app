@@ -1,9 +1,15 @@
+/**
+ * RoundOne AI - Express Server (Updated for local/cloud mode switch)
+ * The server picks the store once at startup from RUN_MODE.
+ * Routes never check the mode themselves.
+ */
+
 import express, { Request, Response } from 'express';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { getBoxersWithLatestScore, saveRoundSession } from './services/bigquery.js';
+import { store, RUN_MODE } from './data/index.js';
 import { computeScore, RawEvent } from './scoring.js';
 import { generateGeminiReview } from './services/gemini.js';
 import { askYourData } from './services/askData.js';
@@ -19,25 +25,29 @@ const PORT = process.env.PORT || 8080;
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-// Health Check API
+console.log(`[RoundOne AI] Starting in ${RUN_MODE.toUpperCase()} mode`);
+
+// Health Check API - returns mode and billing_ok
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({
     status: 'ok',
+    mode: RUN_MODE,
+    billing_ok: RUN_MODE === 'cloud',
     service: 'roundone-ai',
     timestamp: new Date().toISOString(),
     env: process.env.NODE_ENV || 'production',
   });
 });
 
-// GET /api/boxers - BigQuery with fallback
+// GET /api/boxers - Uses data store (local JSON or BigQuery)
 app.get('/api/boxers', async (_req: Request, res: Response) => {
   try {
-    const boxers = await getBoxersWithLatestScore();
+    const boxers = await store.getBoxers();
     if (boxers && boxers.length > 0) {
       return res.json(boxers);
     }
   } catch (err) {
-    console.warn('[RoundOne AI] BigQuery boxers query fallback:', err);
+    console.warn(`[RoundOne AI] ${RUN_MODE} boxers query fallback:`, err);
   }
 
   // Graceful fallback if offline or during build tests
@@ -50,7 +60,7 @@ app.get('/api/boxers', async (_req: Request, res: Response) => {
   ]);
 });
 
-// POST /api/review - Gemini Round Review & Save Round to BigQuery
+// POST /api/review - Gemini Round Review & Save Round
 app.post('/api/review', async (req: Request, res: Response) => {
   try {
     const { durationSec = 60, punchCount = 45, events = [], language = 'en', boxerId = 'boxer-1' } = req.body;
@@ -62,10 +72,10 @@ app.post('/api/review', async (req: Request, res: Response) => {
     // 2. Generate AI coaching review using Gemini Flash
     const geminiReview = await generateGeminiReview(Number(punchCount), Number(durationSec), typedEvents, language);
 
-    // 3. Save session to BigQuery asynchronously
+    // 3. Save session via data store (local JSON or BigQuery)
     const sessionId = `sess-${Date.now()}`;
     const startedAt = new Date().toISOString();
-    saveRoundSession({
+    store.saveRound({
       sessionId,
       boxerId: String(boxerId),
       startedAt,
@@ -76,7 +86,7 @@ app.post('/api/review', async (req: Request, res: Response) => {
       parts: scoreResult.parts,
       events: typedEvents,
     }).catch((err) => {
-      console.warn('[RoundOne AI] BigQuery async save failed:', err);
+      console.warn(`[RoundOne AI] ${RUN_MODE} async save failed:`, err);
     });
 
     // 4. Return combined review response
@@ -128,5 +138,6 @@ export { app };
 if (process.env.NODE_ENV !== 'test') {
   app.listen(PORT, () => {
     console.log(`[RoundOne AI] Server running on port ${PORT}`);
+    console.log(`[RoundOne AI] Mode: ${RUN_MODE.toUpperCase()} | Port: ${PORT}`);
   });
 }

@@ -1,6 +1,6 @@
 ---
 name: roundone-guardrails
-description: rules for all code, SQL, Gemini calls and deploys in RoundOne AI
+description: "Rules for all code, SQL, Gemini calls and deploys in RoundOne AI. Use whenever editing code, writing SQL, calling Gemini or deploying."
 ---
 
 # RoundOne AI Guardrails & Architecture Rules

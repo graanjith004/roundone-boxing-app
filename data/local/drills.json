@@ -1,0 +1,137 @@
+[
+  {
+    "id": "drill-1",
+    "mistake_type": "guard_drop",
+    "name": "Tennis Ball Chin Squeeze",
+    "reps": "3 sets x 30 jabs",
+    "rest_sec": 30,
+    "description": "Hold a tennis ball between cheek and chin while throwing jabs.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-2",
+    "mistake_type": "guard_drop",
+    "name": "Touch Cheek Reset Drill",
+    "reps": "4 rounds x 60s",
+    "rest_sec": 45,
+    "description": "Touch thumb to cheekbone after every single punch before throwing again.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-3",
+    "mistake_type": "guard_drop",
+    "name": "Slip Rope Guard Anchor",
+    "reps": "3 sets x 20 slips",
+    "rest_sec": 30,
+    "description": "Maintain high earmuff guard while moving under horizontal slip cord.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-4",
+    "mistake_type": "elbow_flare",
+    "name": "Wall Shadowboxing",
+    "reps": "4 sets x 20 crosses",
+    "rest_sec": 45,
+    "description": "Shadowbox with rear elbow 2 inches from a wall to eliminate flaring.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-5",
+    "mistake_type": "elbow_flare",
+    "name": "Band Resistance Straight Punch",
+    "reps": "3 sets x 25 reps",
+    "rest_sec": 30,
+    "description": "Use light resistance band around elbows to enforce compact punch channels.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-6",
+    "mistake_type": "elbow_flare",
+    "name": "Cardboard Underarm Pinch",
+    "reps": "3 rounds x 60s",
+    "rest_sec": 45,
+    "description": "Pinch folded cardboard in armpit during jab-cross sequences.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-7",
+    "mistake_type": "stance_width",
+    "name": "Agility Ladder Stance Bounds",
+    "reps": "5 passes through ladder",
+    "rest_sec": 30,
+    "description": "Maintain 1.5x shoulder width spacing inside ladder rungs.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-8",
+    "mistake_type": "stance_width",
+    "name": "Resistance Band Ankle Walks",
+    "reps": "3 sets x 20 steps",
+    "rest_sec": 45,
+    "description": "Strap mini-band above ankles; walk forward and lateral in fighting stance.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-9",
+    "mistake_type": "stance_width",
+    "name": "Chalk Line Pivot Drill",
+    "reps": "4 rounds x 60s",
+    "rest_sec": 30,
+    "description": "Straddle a 45-degree chalk line; maintain exact front/rear foot separation.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-10",
+    "mistake_type": "no_hip_turn",
+    "name": "Rotational Medicine Ball Slam",
+    "reps": "4 sets x 15 reps",
+    "rest_sec": 45,
+    "description": "Pivot rear foot and drive hips to slam ball into wall on cross motion.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-11",
+    "mistake_type": "no_hip_turn",
+    "name": "Broomstick Torso Rotation",
+    "reps": "3 sets x 30 reps",
+    "rest_sec": 30,
+    "description": "Place broomstick behind neck on shoulders; practice full 90-degree hip turns.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-12",
+    "mistake_type": "no_hip_turn",
+    "name": "Rear Heel Lift Snap",
+    "reps": "4 sets x 20 reps",
+    "rest_sec": 30,
+    "description": "Lift rear heel and point knee inwards to engage kinetic chain on right hand.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-13",
+    "mistake_type": "chin_up",
+    "name": "Collarbone Card Pin",
+    "reps": "3 rounds x 60s",
+    "rest_sec": 30,
+    "description": "Pin a folded playing card between chin and collarbone during shadowboxing.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-14",
+    "mistake_type": "chin_up",
+    "name": "Eyebrow Browline Eyetrack",
+    "reps": "4 sets x 30s checks",
+    "rest_sec": 30,
+    "description": "Always look up through eyebrows at partner forehead with chin tucked.",
+    "_synthetic": true
+  },
+  {
+    "id": "drill-15",
+    "mistake_type": "chin_up",
+    "name": "Tuck & Weave Combos",
+    "reps": "3 sets x 20 combos",
+    "rest_sec": 45,
+    "description": "Duck under coach noodles while keeping chin locked into chest notch.",
+    "_synthetic": true
+  }
+]

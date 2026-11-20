@@ -1,0 +1,322 @@
+[
+  {
+    "id": "boxer-1",
+    "gym_id": "gym-1",
+    "name": "Karthik Raja",
+    "level": "Beginner",
+    "joined_date": "2026-07-23",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-2",
+    "gym_id": "gym-2",
+    "name": "Siva Shankar",
+    "level": "Beginner",
+    "joined_date": "2026-08-31",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-3",
+    "gym_id": "gym-3",
+    "name": "Arun Kumar",
+    "level": "Beginner",
+    "joined_date": "2026-09-03",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-4",
+    "gym_id": "gym-1",
+    "name": "Priya Sundaram",
+    "level": "Beginner",
+    "joined_date": "2026-07-30",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-5",
+    "gym_id": "gym-2",
+    "name": "Dinesh Balan",
+    "level": "Beginner",
+    "joined_date": "2026-06-23",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-6",
+    "gym_id": "gym-3",
+    "name": "Manoj Prabhakar",
+    "level": "Beginner",
+    "joined_date": "2026-09-15",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-7",
+    "gym_id": "gym-1",
+    "name": "Vijay Sethu",
+    "level": "Beginner",
+    "joined_date": "2026-06-06",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-8",
+    "gym_id": "gym-2",
+    "name": "Anitha Raman",
+    "level": "Beginner",
+    "joined_date": "2026-08-24",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-9",
+    "gym_id": "gym-3",
+    "name": "Suresh Ganesan",
+    "level": "Beginner",
+    "joined_date": "2026-06-24",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-10",
+    "gym_id": "gym-1",
+    "name": "Divya Krishnan",
+    "level": "Beginner",
+    "joined_date": "2026-05-26",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-11",
+    "gym_id": "gym-2",
+    "name": "Rajesh Kannan",
+    "level": "Beginner",
+    "joined_date": "2026-06-29",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-12",
+    "gym_id": "gym-3",
+    "name": "Goutham Raj",
+    "level": "Beginner",
+    "joined_date": "2026-05-25",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-13",
+    "gym_id": "gym-1",
+    "name": "Kavitha Murugan",
+    "level": "Beginner",
+    "joined_date": "2026-08-18",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-14",
+    "gym_id": "gym-2",
+    "name": "Saravanan Velu",
+    "level": "Beginner",
+    "joined_date": "2026-06-27",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-15",
+    "gym_id": "gym-3",
+    "name": "Meenakshi Iyer",
+    "level": "Beginner",
+    "joined_date": "2026-08-29",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-16",
+    "gym_id": "gym-1",
+    "name": "Bala Subramanian",
+    "level": "Developing",
+    "joined_date": "2026-08-31",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-17",
+    "gym_id": "gym-2",
+    "name": "Deepak Chandran",
+    "level": "Developing",
+    "joined_date": "2026-08-19",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-18",
+    "gym_id": "gym-3",
+    "name": "Naveen Kumar",
+    "level": "Developing",
+    "joined_date": "2026-06-05",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-19",
+    "gym_id": "gym-1",
+    "name": "Swetha Sridhar",
+    "level": "Developing",
+    "joined_date": "2026-06-12",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-20",
+    "gym_id": "gym-2",
+    "name": "Ramesh Aravind",
+    "level": "Developing",
+    "joined_date": "2026-06-20",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-21",
+    "gym_id": "gym-3",
+    "name": "Harish Narayanan",
+    "level": "Developing",
+    "joined_date": "2026-09-09",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-22",
+    "gym_id": "gym-1",
+    "name": "Aravind Swamy",
+    "level": "Developing",
+    "joined_date": "2026-08-09",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-23",
+    "gym_id": "gym-2",
+    "name": "Preethi Venkat",
+    "level": "Developing",
+    "joined_date": "2026-09-09",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-24",
+    "gym_id": "gym-3",
+    "name": "Vignesh Shivan",
+    "level": "Developing",
+    "joined_date": "2026-07-21",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-25",
+    "gym_id": "gym-1",
+    "name": "Shankar Mahadevan",
+    "level": "Developing",
+    "joined_date": "2026-06-07",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-26",
+    "gym_id": "gym-2",
+    "name": "Ashwin Ravichandran",
+    "level": "Developing",
+    "joined_date": "2026-07-06",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-27",
+    "gym_id": "gym-3",
+    "name": "Keerthi Suresh",
+    "level": "Developing",
+    "joined_date": "2026-08-15",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-28",
+    "gym_id": "gym-1",
+    "name": "Surya Prakash",
+    "level": "Developing",
+    "joined_date": "2026-07-04",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-29",
+    "gym_id": "gym-2",
+    "name": "Madhan Karky",
+    "level": "Intermediate",
+    "joined_date": "2026-06-01",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-30",
+    "gym_id": "gym-3",
+    "name": "Rohit Nathan",
+    "level": "Intermediate",
+    "joined_date": "2026-09-07",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-31",
+    "gym_id": "gym-1",
+    "name": "Akash Murali",
+    "level": "Intermediate",
+    "joined_date": "2026-09-16",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-32",
+    "gym_id": "gym-2",
+    "name": "Nandhini Devi",
+    "level": "Intermediate",
+    "joined_date": "2026-09-13",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-33",
+    "gym_id": "gym-3",
+    "name": "Praveen Gandhi",
+    "level": "Intermediate",
+    "joined_date": "2026-07-04",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-34",
+    "gym_id": "gym-1",
+    "name": "Kamal Hassan",
+    "level": "Intermediate",
+    "joined_date": "2026-07-01",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-35",
+    "gym_id": "gym-2",
+    "name": "Ajith Pandian",
+    "level": "Intermediate",
+    "joined_date": "2026-08-09",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-36",
+    "gym_id": "gym-3",
+    "name": "Vikram Prabhu",
+    "level": "Intermediate",
+    "joined_date": "2026-06-22",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-37",
+    "gym_id": "gym-1",
+    "name": "Dhanush Raja",
+    "level": "Sparring-ready",
+    "joined_date": "2026-09-01",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-38",
+    "gym_id": "gym-2",
+    "name": "Simbu Devan",
+    "level": "Sparring-ready",
+    "joined_date": "2026-08-05",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-39",
+    "gym_id": "gym-3",
+    "name": "Arya Sekar",
+    "level": "Sparring-ready",
+    "joined_date": "2026-08-02",
+    "_synthetic": true
+  },
+  {
+    "id": "boxer-40",
+    "gym_id": "gym-1",
+    "name": "Gokul Krishna",
+    "level": "Sparring-ready",
+    "joined_date": "2026-07-31",
+    "_synthetic": true
+  }
+]

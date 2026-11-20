@@ -1,0 +1,20 @@
+[
+  {
+    "id": "gym-1",
+    "name": "Madras Boxing Club",
+    "area": "Mylapore",
+    "_synthetic": true
+  },
+  {
+    "id": "gym-2",
+    "name": "Marina Warriors",
+    "area": "Santhome",
+    "_synthetic": true
+  },
+  {
+    "id": "gym-3",
+    "name": "Anna Nagar Punchers",
+    "area": "Anna Nagar",
+    "_synthetic": true
+  }
+]

@@ -25,7 +25,8 @@
 | **Phase 4** | Live Pose Tracking & Detectors | DONE | MediaPipe landmark pipeline, 5 fault detectors, PunchTracker, 60s demo-round.json, 11 tests passing. |
 | **Phase 5** | Gemini Round Review & Round Persistence | DONE | POST /api/review computes score in code, validates Gemini review with zod, saves to BigQuery sessions/round_events/score_parts. |
 | **Phase 6** | Ask Your Data (Text-to-SQL Analytics) | DONE | POST /api/ask implemented with 100MB query cap, single SELECT guardrail. All 5 demo questions verified & saved in docs/DEMO.md. |
-| **Phase 7** | Redeploy & Demo Mode Verification | In Progress | Full rebuild, redeploy to Cloud Run, end-to-end smoke tests on live URL. |
+| **Phase 7** | Redeploy & Demo Mode Verification | BLOCKED (billing) | Cloud Run redeploy and live-URL smoke tests need active GCP billing. Paused until billing is restored. Local mode (`npm run local`) works without billing. |
+| **Local mode** | Local JSON data store, no BigQuery | DONE | See docs/MODES.md. Synthetic data in data/local. |
 | **Phase 8** | Gemini Live Audio Voice Cueing (Stretch) | Pending | Live voice WebSocket / Web Audio stream |
 
 ---

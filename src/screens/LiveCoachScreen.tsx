@@ -1,7 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Volume2, ShieldAlert, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
+import { Camera, Volume2, ShieldAlert, CheckCircle2, AlertTriangle, ArrowRight, Play } from 'lucide-react';
 import { MistakeType, RoundEvent, RoundReview } from '../types';
 import { dataService } from '../data';
+import demoFrames from '../live/demo-round.json';
+import {
+  detectGuardDrop,
+  detectElbowFlare,
+  detectStanceWidth,
+  detectNoHipTurn,
+  detectChinUp,
+  PunchTracker,
+} from '../live/detectors';
+import { LandmarkList, POSE_INDEX } from '../live/types';
 
 interface LiveCoachScreenProps {
   initialDemoMode?: boolean;
@@ -28,6 +38,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const eventsRef = useRef<RoundEvent[]>([]);
   const lastSpokenTimeRef = useRef<number>(0);
+  const punchTrackerRef = useRef<PunchTracker>(new PunchTracker());
 
   // Spoken voice cue using browser SpeechSynthesis
   const speakCue = (text: string) => {
@@ -39,9 +50,62 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 1.1;
+      utterance.rate = 1.15;
       utterance.pitch = 1.0;
       window.speechSynthesis.speak(utterance);
+    }
+  };
+
+  // Draw skeleton on canvas
+  const drawSkeleton = (landmarks: LandmarkList, hasFault: boolean) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const boneColor = hasFault ? '#ff3b30' : '#34c759';
+    const jointColor = '#ffffff';
+
+    const connections: [number, number][] = [
+      [POSE_INDEX.LEFT_SHOULDER, POSE_INDEX.RIGHT_SHOULDER],
+      [POSE_INDEX.LEFT_SHOULDER, POSE_INDEX.LEFT_ELBOW],
+      [POSE_INDEX.LEFT_ELBOW, POSE_INDEX.LEFT_WRIST],
+      [POSE_INDEX.RIGHT_SHOULDER, POSE_INDEX.RIGHT_ELBOW],
+      [POSE_INDEX.RIGHT_ELBOW, POSE_INDEX.RIGHT_WRIST],
+      [POSE_INDEX.LEFT_SHOULDER, POSE_INDEX.LEFT_HIP],
+      [POSE_INDEX.RIGHT_SHOULDER, POSE_INDEX.RIGHT_HIP],
+      [POSE_INDEX.LEFT_HIP, POSE_INDEX.RIGHT_HIP],
+      [POSE_INDEX.LEFT_HIP, POSE_INDEX.LEFT_KNEE],
+      [POSE_INDEX.LEFT_KNEE, POSE_INDEX.LEFT_ANKLE],
+      [POSE_INDEX.RIGHT_HIP, POSE_INDEX.RIGHT_KNEE],
+      [POSE_INDEX.RIGHT_KNEE, POSE_INDEX.RIGHT_ANKLE],
+    ];
+
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = boneColor;
+    ctx.lineCap = 'round';
+
+    for (const [i, j] of connections) {
+      const p1 = landmarks[i];
+      const p2 = landmarks[j];
+      if (p1 && p2) {
+        ctx.beginPath();
+        ctx.moveTo(p1.x * canvas.width, p1.y * canvas.height);
+        ctx.lineTo(p2.x * canvas.width, p2.y * canvas.height);
+        ctx.stroke();
+      }
+    }
+
+    // Draw joints
+    for (const lm of landmarks) {
+      if (lm) {
+        ctx.fillStyle = jointColor;
+        ctx.beginPath();
+        ctx.arc(lm.x * canvas.width, lm.y * canvas.height, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   };
 
@@ -75,6 +139,11 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   };
 
   useEffect(() => {
+    // Set canvas internal resolution
+    if (canvasRef.current) {
+      canvasRef.current.width = 480;
+      canvasRef.current.height = 640;
+    }
     return () => {
       stopCamera();
       if (timerRef.current) clearInterval(timerRef.current);
@@ -85,6 +154,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const handleStartWorkout = async () => {
     if (!demoMode && !consentGiven) return;
     eventsRef.current = [];
+    punchTrackerRef.current = new PunchTracker();
     setPunchCount(0);
     setTimeLeft(60);
     setActiveMistakes([]);
@@ -95,8 +165,11 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       await startCamera();
     }
 
+    let elapsedSeconds = 0;
+
     // Timer countdown
     timerRef.current = setInterval(() => {
+      elapsedSeconds++;
       setTimeLeft((prev) => {
         if (prev <= 1) {
           clearInterval(timerRef.current!);
@@ -104,39 +177,68 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           return 0;
         }
 
-        // Simulate form checks or demo events
-        const elapsed = 60 - prev + 1;
-        simulatePeriodicEvents(elapsed);
+        // Process frame through real detectors
+        const frameIndex = Math.min(demoFrames.length - 1, elapsedSeconds - 1);
+        const frame = demoFrames[frameIndex];
+        if (frame && frame.landmarks) {
+          processFrame(frame.landmarks as LandmarkList, elapsedSeconds);
+        }
 
         return prev - 1;
       });
     }, 1000);
   };
 
-  // Periodic event injector (for demo mode and realistic interactive preview)
-  const simulatePeriodicEvents = (elapsed: number) => {
-    // Punch counter tick
-    if (elapsed % 2 === 0) {
-      setPunchCount((p) => p + Math.floor(Math.random() * 2) + 1);
+  // Run landmarks through pure form detectors
+  const processFrame = (landmarks: LandmarkList, ts: number) => {
+    let hasFault = false;
+
+    // Update punch count
+    const punches = punchTrackerRef.current.update(landmarks);
+    setPunchCount(punches);
+
+    // 1. Guard Drop
+    const g = detectGuardDrop(landmarks, ts);
+    if (g) {
+      hasFault = true;
+      addFault('guard_drop', 'Hands up!', g.severity, ts);
     }
 
-    // Injected faults
-    if (elapsed === 12 || elapsed === 34 || elapsed === 48) {
-      addFault('guard_drop', 'Hands up!', 'high', elapsed);
-    } else if (elapsed === 20) {
-      addFault('elbow_flare', 'Elbows in!', 'medium', elapsed);
-    } else if (elapsed === 28) {
-      addFault('stance_width', 'Wider stance!', 'low', elapsed);
-    } else if (elapsed === 42) {
-      addFault('no_hip_turn', 'Turn the hip!', 'medium', elapsed);
-    } else if (elapsed === 52) {
-      addFault('chin_up', 'Chin down!', 'high', elapsed);
+    // 2. Elbow Flare
+    const e = detectElbowFlare(landmarks, ts);
+    if (e) {
+      hasFault = true;
+      addFault('elbow_flare', 'Elbows in!', e.severity, ts);
     }
+
+    // 3. Stance Width
+    const s = detectStanceWidth(landmarks, ts);
+    if (s) {
+      hasFault = true;
+      addFault('stance_width', 'Wider stance!', s.severity, ts);
+    }
+
+    // 4. No Hip Turn
+    const h = detectNoHipTurn(landmarks, ts);
+    if (h) {
+      hasFault = true;
+      addFault('no_hip_turn', 'Turn the hip!', h.severity, ts);
+    }
+
+    // 5. Chin Up
+    const c = detectChinUp(landmarks, ts);
+    if (c) {
+      hasFault = true;
+      addFault('chin_up', 'Chin down!', c.severity, ts);
+    }
+
+    // Draw live skeleton
+    drawSkeleton(landmarks, hasFault);
   };
 
   const addFault = (type: MistakeType, cue: string, severity: 'low' | 'medium' | 'high', ts: number) => {
     eventsRef.current.push({ type, severity, ts });
-    setActiveMistakes((prev) => [type, ...prev.slice(0, 2)]);
+    setActiveMistakes((prev) => [type, ...prev.slice(0, 1)]);
     speakCue(cue);
   };
 
@@ -149,7 +251,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
 
     const review = await dataService.submitRoundReview({
       durationSec: 60,
-      punchCount: punchCount || 52,
+      punchCount: punchTrackerRef.current.getCount() || punchCount || 52,
       events: eventsRef.current,
       language: 'en',
     });
@@ -176,7 +278,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               fontWeight: 700,
             }}
           >
-            {demoMode ? 'DEMO REPLAY' : 'CAMERA ACTIVE'}
+            {demoMode ? 'SYNTHETIC DEMO' : (cameraActive ? 'CAMERA ACTIVE' : 'CAMERA READY')}
           </span>
         </div>
       </div>
@@ -207,7 +309,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             width: '100%',
             height: '100%',
             objectFit: 'cover',
-            transform: 'scaleX(-1)', // Mirror for selfie camera
+            transform: 'scaleX(-1)',
           }}
         />
 
@@ -221,20 +323,21 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             width: '100%',
             height: '100%',
             pointerEvents: 'none',
+            zIndex: 5,
           }}
         />
 
-        {/* Placeholder when camera not active */}
-        {(!cameraActive || demoMode) && (
+        {/* Placeholder when idle */}
+        {!isRunning && (
           <div style={{ textAlign: 'center', padding: '24px', zIndex: 1 }}>
             <Camera size={48} color="#484856" style={{ marginBottom: '12px' }} />
             <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 6px 0' }}>
               {demoMode ? 'Demo Mode Active' : 'Camera Ready'}
             </h3>
-            <p style={{ fontSize: '13px', color: '#8e8e93', margin: 0, maxWidth: '260px' }}>
+            <p style={{ fontSize: '13px', color: '#8e8e93', margin: 0, maxWidth: '280px' }}>
               {demoMode
-                ? 'Simulating a 60-second sparring drill with live pose fault detection.'
-                : 'Full body pose tracking runs on-device. Video never leaves your phone.'}
+                ? 'Replays 60-second sparring round with live biomechanical fault detection and spoken audio cues.'
+                : 'Full body pose tracking runs on-device. Camera video never leaves this phone.'}
             </p>
           </div>
         )}
@@ -246,7 +349,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               position: 'absolute',
               top: '16px',
               left: '16px',
-              backgroundColor: 'rgba(0, 0, 0, 0.75)',
+              backgroundColor: 'rgba(0, 0, 0, 0.8)',
               border: '1px solid #ff3b30',
               padding: '6px 12px',
               borderRadius: '20px',
@@ -268,7 +371,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               position: 'absolute',
               top: '16px',
               right: '16px',
-              backgroundColor: 'rgba(0, 0, 0, 0.75)',
+              backgroundColor: 'rgba(0, 0, 0, 0.8)',
               border: '1px solid #333344',
               padding: '6px 14px',
               borderRadius: '12px',
@@ -288,7 +391,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           <div
             style={{
               position: 'absolute',
-              bottom: '20px',
+              bottom: '16px',
               left: '12px',
               right: '12px',
               display: 'flex',
@@ -301,7 +404,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               <div
                 key={idx}
                 style={{
-                  backgroundColor: 'rgba(255, 59, 48, 0.9)',
+                  backgroundColor: 'rgba(255, 59, 48, 0.95)',
                   color: '#fff',
                   padding: '8px 12px',
                   borderRadius: '8px',
@@ -310,7 +413,6 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
                   gap: '8px',
                   fontWeight: 700,
                   fontSize: '13px',
-                  animation: 'fadeIn 0.2s ease-in',
                 }}
               >
                 <ShieldAlert size={16} />
@@ -365,7 +467,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             style={{ width: '18px', height: '18px', accentColor: '#ff3b30', cursor: 'pointer' }}
           />
           <label htmlFor="camera-consent" style={{ fontSize: '12px', color: '#a1a1aa', cursor: 'pointer' }}>
-            I grant camera access. Camera video never leaves this phone (processed purely on-device via MediaPipe).
+            I grant camera access. Camera video never leaves this phone (processed purely on-device).
           </label>
         </div>
       )}
@@ -392,8 +494,8 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               gap: '8px',
             }}
           >
-            <CheckCircle2 size={18} />
-            {demoMode ? 'START DEMO ROUND' : 'START ROUND (60s)'}
+            <Play size={18} fill="#fff" />
+            {demoMode ? 'START DEMO ROUND (60s)' : 'START CAMERA ROUND (60s)'}
           </button>
         ) : (
           <button
@@ -422,7 +524,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       </div>
 
       {/* Demo Mode switcher */}
-      <div style={{ marginTop: '10px', textAlign: 'center' }}>
+      <div style={{ marginTop: '12px', textAlign: 'center' }}>
         <button
           onClick={() => setDemoMode(!demoMode)}
           style={{
