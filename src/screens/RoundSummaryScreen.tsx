@@ -2,6 +2,7 @@ import React from 'react';
 import { Award, Zap, Repeat, ShieldCheck, HeartHandshake, ArrowRight } from 'lucide-react';
 import { RoundReview } from '../types';
 import { FormBars } from '../components/FormBars';
+import { DrillDemo } from '../components/DrillDemo';
 import { REFERENCE_LABEL } from '../live/reference';
 import { GEMINI_STATIC_NOTICE } from '../data/mode';
 
@@ -248,6 +249,8 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
           ))}
         </div>
       </div>
+
+      <DrillDemo />
 
       {/* Coach Encouragement */}
       <div

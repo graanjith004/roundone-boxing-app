@@ -73,3 +73,9 @@ Dataset `roundone-ai-1119.roundone` (Location: `US`):
 - The coach is shown as **SAMPLE COACH** (badge plus a banner) while `isSample` is true. Links still containing `REPLACE_ME` render as disabled buttons ("link not set yet") with instructions; real https links render as new-tab links (`noopener noreferrer`).
 - Nothing about the user's rounds is sent to the coach automatically.
 - Verified: 76/76 tests, build OK, screen checked in the browser (banner, badge, both buttons disabled). NOT verified visually: the enabled-link state (covered by unit tests of `isLinkReady`); no real booking page or Meet link exists yet.
+
+### S5: DrillDemo and Gemini voice script (2026-11-20)
+- `src/components/DrillDemo.tsx`: timer component cycling 4 frames from `public/drills/jab-cross/` (`frame-1..4.png`, to be added), play/pause, jump bars, shown on Round Summary. Missing images show a clear placeholder. Voice is off until the user taps the speaker; it plays `voice-N.wav` and falls back to the browser voice if the file is missing.
+- `scripts/generate-voice.ts` (`npm run generate-voice`): uses `@google/genai` and `GEMINI_API_KEY` from `.env`. Model looked up in the docs: `gemini-3.8-flash-tts` (Interactions API, returns a ready WAV). Ran it: 4 WAV files written to `public/drills/jab-cross/`. Key is never printed; a scan of the repo (excluding .env) found no copy of it.
+- Verified: 76/76 tests, build OK, in the browser the frames cycle every 3 s through all four captions with placeholders, and `voice-2.wav` loads (6.3 s). NOT verified: how the real images look (none added yet), audible playback and the browser-voice fallback (the in-app browser can't be listened to), and voice quality.
+- See docs/DRILL-DEMO.md.

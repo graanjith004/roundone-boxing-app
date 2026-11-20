@@ -14,6 +14,7 @@
     "test": "vitest run",
     "generate-local-data": "tsx scripts/generate-local-data.ts",
     "generate-static-data": "node scripts/generate-static-data.mjs",
+    "generate-voice": "node scripts/generate-voice.ts",
     "build:static": "cross-env VITE_STATIC_MODE=true vite build",
     "preview:static": "vite preview --port 4173"
   },
