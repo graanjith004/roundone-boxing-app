@@ -23,7 +23,7 @@ import {
   getWorkoutTotalSeconds,
   resolvePublicUrl,
 } from '../data/workouts';
-import { AudioQueue } from '../lib/audioQueue';
+import { AudioQueue, loadVoiceCoach, voiceFileForFix } from '../lib/audioQueue';
 import { Language, speechForFix, speechLocale } from '../lib/i18n';
 import { RoundIntro } from '../components/RoundIntro';
 import { FormBars } from '../components/FormBars';
@@ -99,6 +99,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
   const audioQueueRef = useRef<AudioQueue | null>(null);
   if (!audioQueueRef.current) {
     audioQueueRef.current = new AudioQueue({
+      voice: loadVoiceCoach(),
       faultCooldownMs: 4000,
       onClipStart: (clip) => {
         setLastCue(clip.text);
@@ -255,9 +256,10 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
               if (cue) {
                 const spoken = speechForFix(cue.key, langRef.current);
                 audioQueueRef.current?.enqueue({
+                  file: voiceFileForFix(cue.key, langRef.current),
                   text: spoken,
                   kind: 'fault',
-                  lang: speechLocale(langRef.current),
+                  locale: speechLocale(langRef.current),
                 });
               }
             }
@@ -312,7 +314,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
     const stats = engineRef.current.summary();
     if (stats.frames_scored > 0) {
       const punches = stats.jab_count + stats.cross_count + stats.hook_count + stats.uppercut_count;
-      setRoundScores((prev) => [...prev, { segmentName: seg.name, score: stats.score, punches }]);
+      setRoundScores((prev) => [...prev, { segmentName: seg.name, score: stats.avg_form_score, punches }]);
     }
     engineRef.current = null;
   }, []);
@@ -335,10 +337,10 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
         playRoundBell();
       }
       audioQueueRef.current?.enqueue({
-        src: resolvePublicUrl(seg.voiceStart.audio),
+        file: seg.voiceStart.audio,
         text: seg.voiceStart.text,
         kind: 'cue',
-        lang: speechLocale(langRef.current),
+        locale: speechLocale(langRef.current),
       });
     },
     [],
@@ -365,10 +367,10 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
           playRoundBell();
         }
         audioQueueRef.current?.enqueue({
-          src: resolvePublicUrl(WORKOUT_CUES.greatWork.audio),
+          file: WORKOUT_CUES.greatWork.audio,
           text: WORKOUT_CUES.greatWork.text,
           kind: 'cue',
-          lang: speechLocale(langRef.current),
+          locale: speechLocale(langRef.current),
         });
         return;
       }
@@ -401,10 +403,10 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
             playWarningBeep();
           }
           audioQueueRef.current?.enqueue({
-            src: resolvePublicUrl(WORKOUT_CUES.tenSeconds.audio),
+            file: WORKOUT_CUES.tenSeconds.audio,
             text: WORKOUT_CUES.tenSeconds.text,
             kind: 'cue',
-            lang: speechLocale(langRef.current),
+            locale: speechLocale(langRef.current),
           });
         }
         if (next === 0) {
@@ -449,6 +451,8 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
     setMuted(nextMuted);
     if (nextMuted) {
       setLastCue('Voice muted');
+    } else {
+      setLastCue(phase === 'active' ? currentSegment.voiceStart.text : 'Voice on');
     }
   };
 

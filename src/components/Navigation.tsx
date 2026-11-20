@@ -1,7 +1,7 @@
 import React from 'react';
 import { Home, Timer, Flame, Award, TrendingUp, Users, MessageCircle } from 'lucide-react';
 
-export type TabType = 'home' | 'workout' | 'live' | 'summary' | 'progress' | 'coach' | 'talk';
+export type TabType = 'home' | 'workout' | 'live' | 'summary' | 'progress' | 'coach' | 'talk' | 'plans';
 
 interface NavigationProps {
   currentTab: TabType;
