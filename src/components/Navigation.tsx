@@ -1,7 +1,7 @@
 import React from 'react';
-import { Home, Flame, Award, TrendingUp, Users } from 'lucide-react';
+import { Home, Flame, Award, TrendingUp, Users, MessageCircle } from 'lucide-react';
 
-export type TabType = 'home' | 'live' | 'summary' | 'progress' | 'coach';
+export type TabType = 'home' | 'live' | 'summary' | 'progress' | 'coach' | 'talk';
 
 interface NavigationProps {
   currentTab: TabType;
@@ -15,6 +15,7 @@ export const Navigation: React.FC<NavigationProps> = ({ currentTab, onSelectTab 
     { id: 'summary', label: 'Summary', icon: <Award size={22} /> },
     { id: 'progress', label: 'Progress', icon: <TrendingUp size={22} /> },
     { id: 'coach', label: 'Coach View', icon: <Users size={22} /> },
+    { id: 'talk', label: 'Talk', icon: <MessageCircle size={22} /> },
   ];
 
   return (

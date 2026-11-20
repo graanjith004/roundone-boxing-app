@@ -67,3 +67,9 @@ Dataset `roundone-ai-1119.roundone` (Location: `US`):
 - `firebase.json` added (public `dist`, SPA rewrite, cache headers). No `.firebaserc`, nothing deployed. Steps in docs/STATIC-HOSTING.md.
 - Behaviour change: when the API is down in non-static builds, a round is now scored in the browser instead of showing the old mock round.
 - Verified: 74/74 tests; static build previewed with the API server stopped: badge "Static demo", 40 boxers, saved Ask answers, custom-question message, demo round to Summary with browser-scored result, 0 `/api` requests. NOT verified: an actual Firebase deploy, and the camera on a hosted HTTPS URL.
+
+### S6: Talk to a Coach screen (2026-11-20)
+- New "Talk" tab (`src/screens/TalkToCoachScreen.tsx`). All content comes from `src/config/coach.config.json`: sample coach profile, Google Calendar booking-page link, Google Meet link. Typed loader and `isLinkReady()` in `src/config/coach.ts`.
+- The coach is shown as **SAMPLE COACH** (badge plus a banner) while `isSample` is true. Links still containing `REPLACE_ME` render as disabled buttons ("link not set yet") with instructions; real https links render as new-tab links (`noopener noreferrer`).
+- Nothing about the user's rounds is sent to the coach automatically.
+- Verified: 76/76 tests, build OK, screen checked in the browser (banner, badge, both buttons disabled). NOT verified visually: the enabled-link state (covered by unit tests of `isLinkReady`); no real booking page or Meet link exists yet.

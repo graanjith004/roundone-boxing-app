@@ -5,6 +5,7 @@ import { LiveCoachScreen } from './screens/LiveCoachScreen';
 import { RoundSummaryScreen } from './screens/RoundSummaryScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
 import { CoachViewScreen } from './screens/CoachViewScreen';
+import { TalkToCoachScreen } from './screens/TalkToCoachScreen';
 import { RoundReview } from './types';
 import { mockLastRound } from './data/mockData';
 
@@ -93,6 +94,7 @@ export const App: React.FC = () => {
         )}
         {currentTab === 'progress' && <ProgressScreen />}
         {currentTab === 'coach' && <CoachViewScreen />}
+        {currentTab === 'talk' && <TalkToCoachScreen />}
       </main>
 
       <Navigation currentTab={currentTab} onSelectTab={setCurrentTab} />

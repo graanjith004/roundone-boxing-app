@@ -1,0 +1,15 @@
+{
+  "_readme": "Edit this file to set up the Talk to a Coach screen. Replace every value that contains REPLACE_ME. While a link still contains REPLACE_ME the app disables its button and shows the coach as a sample.",
+  "isSample": true,
+  "coach": {
+    "name": "Coach Ravi",
+    "title": "Amateur boxing coach (sample)",
+    "gym": "Sample Boxing Club, Chennai",
+    "bio": "This is a sample coach so you can see how the screen works. Replace this profile with a real coach before sharing the app.",
+    "languages": ["English", "Tamil"],
+    "sessionMinutes": 30,
+    "sessionPrice": "Sample price: free"
+  },
+  "bookingUrl": "https://calendar.google.com/calendar/appointments/schedules/REPLACE_ME",
+  "meetUrl": "https://meet.google.com/REPLACE_ME"
+}
