@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { Pause, Play, Volume2, VolumeX, SkipForward } from 'lucide-react';
 
 export interface DrillFrame {
   /** File inside the drill folder, e.g. frame-1.png */
@@ -24,6 +24,14 @@ interface DrillDemoProps {
   frames?: DrillFrame[];
   /** Time each frame stays on screen. */
   intervalMs?: number;
+  /** If true, play through all frames once and call onComplete. */
+  playOnce?: boolean;
+  /** Start with voice unmuted (allowed after a user tap gesture). */
+  initialVoiceOn?: boolean;
+  /** Fired after the last frame finishes when playOnce is true. */
+  onComplete?: () => void;
+  /** Renders a Skip demo button when provided. */
+  onSkip?: () => void;
 }
 
 const base = () => ((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/').replace(/\/?$/, '/');
@@ -34,21 +42,39 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
   title = 'Drill demo: Jab-Cross',
   frames = JAB_CROSS_FRAMES,
   intervalMs = 3000,
+  playOnce = false,
+  initialVoiceOn = false,
+  onComplete,
+  onSkip,
 }) => {
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(true);
-  const [voiceOn, setVoiceOn] = useState(false); // off until the user taps the speaker (browsers block autoplay)
+  const [voiceOn, setVoiceOn] = useState(initialVoiceOn);
   const [missing, setMissing] = useState<Record<string, boolean>>({});
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const completedRef = useRef(false);
 
   const folder = `${base()}drills/${drillId}/`;
 
   // Timer: advance one frame every intervalMs
   useEffect(() => {
     if (!playing) return;
-    const id = setInterval(() => setIndex((i) => (i + 1) % frames.length), intervalMs);
-    return () => clearInterval(id);
-  }, [playing, intervalMs, frames.length]);
+    const id = setTimeout(() => {
+      if (index + 1 >= frames.length) {
+        if (playOnce) {
+          if (!completedRef.current) {
+            completedRef.current = true;
+            onComplete?.();
+          }
+        } else {
+          setIndex(0);
+        }
+      } else {
+        setIndex(index + 1);
+      }
+    }, intervalMs);
+    return () => clearTimeout(id);
+  }, [index, playing, intervalMs, frames.length, playOnce, onComplete]);
 
   const speakFallback = useCallback((text: string) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -81,9 +107,37 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
       data-testid="drill-demo"
       style={{ backgroundColor: '#131317', border: '1px solid #23232c', borderRadius: '14px', padding: '16px', marginBottom: '20px' }}
     >
-      <h3 style={{ fontSize: '13px', fontWeight: 800, color: '#a1a1aa', margin: '0 0 12px 0', letterSpacing: '0.04em' }}>
-        {title.toUpperCase()}
-      </h3>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', gap: '8px' }}>
+        <h3 style={{ fontSize: '13px', fontWeight: 800, color: '#a1a1aa', margin: 0, letterSpacing: '0.04em' }}>
+          {title.toUpperCase()}
+        </h3>
+        {onSkip && (
+          <button
+            onClick={() => {
+              audioRef.current?.pause();
+              if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+              onSkip();
+            }}
+            data-testid="skip-demo-btn"
+            style={{
+              minHeight: '44px',
+              padding: '6px 14px',
+              borderRadius: '8px',
+              border: '1px solid #3a3a4a',
+              backgroundColor: '#1f1f2a',
+              color: '#fff',
+              fontSize: '13px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: 'pointer',
+            }}
+          >
+            Skip demo <SkipForward size={14} />
+          </button>
+        )}
+      </div>
 
       <div
         style={{
@@ -123,16 +177,16 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
           <button
             onClick={() => setVoiceOn((v) => !v)}
             aria-label={voiceOn ? 'Mute voice' : 'Unmute voice'}
-            style={{ background: '#1f1f26', border: 'none', color: '#fff', borderRadius: '8px', padding: '8px', cursor: 'pointer' }}
+            style={{ minWidth: '44px', minHeight: '44px', background: '#1f1f26', border: 'none', color: '#fff', borderRadius: '8px', padding: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
           >
-            {voiceOn ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            {voiceOn ? <Volume2 size={18} /> : <VolumeX size={18} />}
           </button>
           <button
             onClick={() => setPlaying((p) => !p)}
             aria-label={playing ? 'Pause demo' : 'Play demo'}
-            style={{ background: '#1f1f26', border: 'none', color: '#fff', borderRadius: '8px', padding: '8px', cursor: 'pointer' }}
+            style={{ minWidth: '44px', minHeight: '44px', background: '#1f1f26', border: 'none', color: '#fff', borderRadius: '8px', padding: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
           >
-            {playing ? <Pause size={16} /> : <Play size={16} />}
+            {playing ? <Pause size={18} /> : <Play size={18} />}
           </button>
         </div>
       </div>

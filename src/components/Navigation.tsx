@@ -10,12 +10,12 @@ interface NavigationProps {
 
 export const Navigation: React.FC<NavigationProps> = ({ currentTab, onSelectTab }) => {
   const tabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
-    { id: 'home', label: 'Home', icon: <Home size={22} /> },
-    { id: 'live', label: 'Live Coach', icon: <Flame size={22} /> },
-    { id: 'summary', label: 'Summary', icon: <Award size={22} /> },
-    { id: 'progress', label: 'Progress', icon: <TrendingUp size={22} /> },
-    { id: 'coach', label: 'Coach View', icon: <Users size={22} /> },
-    { id: 'talk', label: 'Talk', icon: <MessageCircle size={22} /> },
+    { id: 'home', label: 'Home', icon: <Home size={20} /> },
+    { id: 'live', label: 'Box', icon: <Flame size={20} /> },
+    { id: 'summary', label: 'Summary', icon: <Award size={20} /> },
+    { id: 'progress', label: 'Progress', icon: <TrendingUp size={20} /> },
+    { id: 'coach', label: 'Gym HQ', icon: <Users size={20} /> },
+    { id: 'talk', label: 'Talk', icon: <MessageCircle size={20} /> },
   ];
 
   return (
@@ -31,7 +31,7 @@ export const Navigation: React.FC<NavigationProps> = ({ currentTab, onSelectTab 
         display: 'flex',
         justifyContent: 'space-around',
         alignItems: 'center',
-        padding: '6px 4px',
+        padding: '4px 2px',
         zIndex: 50,
         backdropFilter: 'blur(10px)',
       }}
@@ -42,9 +42,10 @@ export const Navigation: React.FC<NavigationProps> = ({ currentTab, onSelectTab 
           <button
             key={tab.id}
             onClick={() => onSelectTab(tab.id)}
-            className="touch-target"
             style={{
               flex: 1,
+              minHeight: '48px',
+              minWidth: 0,
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
@@ -54,18 +55,19 @@ export const Navigation: React.FC<NavigationProps> = ({ currentTab, onSelectTab 
               cursor: 'pointer',
               color: isActive ? '#ff3b30' : '#888892',
               transition: 'color 0.15s ease',
-              padding: '4px 0',
+              padding: '4px 2px',
             }}
           >
-            <div style={{ transform: isActive ? 'scale(1.1)' : 'scale(1)', transition: 'transform 0.15s ease' }}>
+            <div style={{ transform: isActive ? 'scale(1.08)' : 'scale(1)', transition: 'transform 0.15s ease' }}>
               {tab.icon}
             </div>
             <span
               style={{
-                fontSize: '11px',
+                fontSize: '10px',
                 fontWeight: isActive ? 700 : 500,
                 marginTop: '3px',
-                letterSpacing: '0.02em',
+                letterSpacing: '0.01em',
+                whiteSpace: 'nowrap',
               }}
             >
               {tab.label}
