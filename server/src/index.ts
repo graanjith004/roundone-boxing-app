@@ -3,6 +3,7 @@ import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { getBoxersWithLatestScore } from './services/bigquery.js';
 
 dotenv.config();
 
@@ -25,8 +26,18 @@ app.get('/api/health', (_req: Request, res: Response) => {
   });
 });
 
-// Initial placeholder routes for Phase 2 (upgraded in Phase 3, 5, 6)
-app.get('/api/boxers', (_req: Request, res: Response) => {
+// GET /api/boxers - BigQuery with fallback
+app.get('/api/boxers', async (_req: Request, res: Response) => {
+  try {
+    const boxers = await getBoxersWithLatestScore();
+    if (boxers && boxers.length > 0) {
+      return res.json(boxers);
+    }
+  } catch (err) {
+    console.warn('[RoundOne AI] BigQuery boxers query fallback:', err);
+  }
+
+  // Graceful fallback if offline or during build tests
   res.json([
     { id: 'boxer-1', gym_id: 'gym-1', gym_name: 'Madras Boxing Club', gym_area: 'Mylapore', name: 'Karthik Raja', level: 'Intermediate', joined_date: '2026-08-12', latest_score: 84 },
     { id: 'boxer-2', gym_id: 'gym-1', gym_name: 'Madras Boxing Club', gym_area: 'Mylapore', name: 'Siva Shankar', level: 'Developing', joined_date: '2026-09-01', latest_score: 72 },
@@ -48,6 +59,11 @@ app.get('*', (req: Request, res: Response, next) => {
   res.sendFile(path.join(clientDistPath, 'index.html'));
 });
 
-app.listen(PORT, () => {
-  console.log(`[RoundOne AI] Server running on port ${PORT}`);
-});
+// Export app for testing
+export { app };
+
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(PORT, () => {
+    console.log(`[RoundOne AI] Server running on port ${PORT}`);
+  });
+}

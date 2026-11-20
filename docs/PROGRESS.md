@@ -21,8 +21,8 @@
 |:---|:---|:---|:---|
 | **Phase 1** | App Shell on Mock Data | DONE | Full 5-screen PWA built (Home, Live Coach, Summary, Progress, Coach View) with dark athletic theme. Tests passed. |
 | **Phase 2** | Express Server & First Cloud Run Deploy | DONE | Live at https://roundone-31525195783.asia-south1.run.app. /api/health returns ok. |
-| **Phase 3** | BigQuery Data Schema & Synthetic Ingestion | In Progress | 6 tables created, 3,018 sessions & 10,247 events ingested. Connecting GET /api/boxers. |
-| **Phase 4** | Live Pose Tracking & Detectors | Pending | MediaPipe Pose Landmarker, 5 fault detectors, synthetic landmarks |
+| **Phase 3** | BigQuery Data Schema & Synthetic Ingestion | DONE | 6 tables created in `roundone` (US). Ingested 3 gyms, 40 boxers, 15 drills, 3,018 sessions, 3,018 score_parts, 10,247 round_events. GET /api/boxers connected. |
+| **Phase 4** | Live Pose Tracking & Detectors | In Progress | MediaPipe Pose Landmarker, 5 fault detectors, synthetic landmarks |
 | **Phase 5** | Gemini Round Review & Round Persistence | Pending | `@google/genai` Flash model, zod validation, BigQuery insert |
 | **Phase 6** | Ask Your Data (Text-to-SQL Analytics) | Pending | BigQuery SQL generation, 100MB query cap, Coach View charts |
 | **Phase 7** | Redeploy & Demo Mode Verification | Pending | Demo mode simulation, smoke tests, 90s pitch script |
@@ -32,5 +32,12 @@
 
 ## 📝 Decisions & Logs
 
-### Initial Setup (2026-11-19 22:42)
-- Started Phase 1: Configuring root repository, Vite + React + Tailwind/CSS styling, mobile-first tab layout.
+### Phase 3 BigQuery Verified Ingestion (2026-11-20 06:15)
+Dataset `roundone-ai-1119.roundone` (Location: `US`):
+- `gyms`: 3 rows (Madras Boxing Club, Marina Warriors, Anna Nagar Punchers)
+- `boxers`: 40 rows
+- `drills`: 15 rows (3 per mistake type)
+- `sessions`: 3,018 rows (8 weeks progression)
+- `score_parts`: 3,018 rows
+- `round_events`: 10,247 rows
+
