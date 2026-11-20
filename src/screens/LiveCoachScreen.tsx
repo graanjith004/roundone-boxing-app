@@ -12,6 +12,9 @@ import {
   PunchTracker,
 } from '../live/detectors';
 import { LandmarkList, POSE_INDEX } from '../live/types';
+import { PoseTracker } from '../live/poseTracker';
+import { FaultGate } from '../live/faultGate';
+import { toCanvasPoint } from '../live/overlay';
 
 interface LiveCoachScreenProps {
   initialDemoMode?: boolean;
@@ -32,6 +35,8 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const [punchCount, setPunchCount] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [audioCue, setAudioCue] = useState<string>('Ready');
+  const [isStarting, setIsStarting] = useState(false);
+  const [noPerson, setNoPerson] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -39,6 +44,12 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const eventsRef = useRef<RoundEvent[]>([]);
   const lastSpokenTimeRef = useRef<number>(0);
   const punchTrackerRef = useRef<PunchTracker>(new PunchTracker());
+  const poseTrackerRef = useRef<PoseTracker>(new PoseTracker());
+  const rafRef = useRef<number | null>(null);
+  const elapsedRef = useRef(0);
+  const finishingRef = useRef(false);
+  const lastPersonMsRef = useRef(0);
+  const gateRef = useRef<FaultGate>(new FaultGate(1, 0));
 
   // Spoken voice cue using browser SpeechSynthesis
   const speakCue = (text: string) => {
@@ -57,7 +68,11 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   };
 
   // Draw skeleton on canvas
-  const drawSkeleton = (landmarks: LandmarkList, hasFault: boolean) => {
+  const drawSkeleton = (
+    landmarks: LandmarkList,
+    hasFault: boolean,
+    videoDims?: { width: number; height: number },
+  ) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -83,6 +98,9 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       [POSE_INDEX.RIGHT_KNEE, POSE_INDEX.RIGHT_ANKLE],
     ];
 
+    const pt = (lm: { x: number; y: number }) =>
+      videoDims ? toCanvasPoint(lm, videoDims, canvas) : { x: lm.x * canvas.width, y: lm.y * canvas.height };
+
     ctx.lineWidth = 4;
     ctx.strokeStyle = boneColor;
     ctx.lineCap = 'round';
@@ -91,9 +109,11 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       const p1 = landmarks[i];
       const p2 = landmarks[j];
       if (p1 && p2) {
+        const a = pt(p1);
+        const b = pt(p2);
         ctx.beginPath();
-        ctx.moveTo(p1.x * canvas.width, p1.y * canvas.height);
-        ctx.lineTo(p2.x * canvas.width, p2.y * canvas.height);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
         ctx.stroke();
       }
     }
@@ -103,14 +123,15 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       if (lm) {
         ctx.fillStyle = jointColor;
         ctx.beginPath();
-        ctx.arc(lm.x * canvas.width, lm.y * canvas.height, 5, 0, Math.PI * 2);
+        const c = pt(lm);
+        ctx.arc(c.x, c.y, 5, 0, Math.PI * 2);
         ctx.fill();
       }
     }
   };
 
   // Start Camera
-  const startCamera = async () => {
+  const startCamera = async (): Promise<boolean> => {
     setCameraError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -121,10 +142,13 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
         setCameraActive(true);
+        return true;
       }
+      return false;
     } catch (err) {
       console.error('Camera access error:', err);
       setCameraError('Camera access blocked. Please enable camera permission in your browser or switch to Demo Mode.');
+      return false;
     }
   };
 
@@ -146,94 +170,146 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     }
     return () => {
       stopCamera();
-      if (timerRef.current) clearInterval(timerRef.current);
+      stopLoops();
+      poseTrackerRef.current.close();
     };
   }, []);
+
+  const stopLoops = () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = null;
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+  };
 
   // Handle starting a 60-second round
   const handleStartWorkout = async () => {
     if (!demoMode && !consentGiven) return;
     eventsRef.current = [];
     punchTrackerRef.current = new PunchTracker();
+    finishingRef.current = false;
+    elapsedRef.current = 0;
     setPunchCount(0);
     setTimeLeft(60);
     setActiveMistakes([]);
+    setNoPerson(false);
+    setCameraError(null);
+
+    if (!demoMode) {
+      // Real camera: open camera, then load the on-device pose model from /mediapipe.
+      setIsStarting(true);
+      const ok = cameraActive || (await startCamera());
+      if (ok) {
+        try {
+          await poseTrackerRef.current.init();
+        } catch (err) {
+          console.error('Pose model load error:', err);
+          setCameraError('Could not load the on-device pose model. Use Demo Mode, or reload and try again.');
+          stopCamera();
+          setIsStarting(false);
+          return;
+        }
+      }
+      setIsStarting(false);
+      if (!ok) return;
+    }
+
+    // Camera rounds need a few consecutive frames per fault and a cooldown per fault type;
+    // demo frames arrive once per second so every frame counts.
+    gateRef.current = demoMode ? new FaultGate(1, 0) : new FaultGate(3, 2000);
     setIsRunning(true);
     speakCue('Box!');
 
-    if (!demoMode && !cameraActive) {
-      await startCamera();
-    }
+    const startMs = performance.now();
+    lastPersonMsRef.current = startMs;
 
-    let elapsedSeconds = 0;
-
-    // Timer countdown
+    // 1 Hz round timer (also feeds the synthetic demo frames in Demo Mode)
     timerRef.current = setInterval(() => {
-      elapsedSeconds++;
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(timerRef.current!);
-          finishWorkout();
-          return 0;
-        }
-
-        // Process frame through real detectors
-        const frameIndex = Math.min(demoFrames.length - 1, elapsedSeconds - 1);
-        const frame = demoFrames[frameIndex];
-        if (frame && frame.landmarks) {
-          processFrame(frame.landmarks as LandmarkList, elapsedSeconds);
-        }
-
-        return prev - 1;
-      });
+      elapsedRef.current += 1;
+      const elapsed = elapsedRef.current;
+      setTimeLeft(Math.max(0, 60 - elapsed));
+      if (demoMode) {
+        const frame = demoFrames[Math.min(demoFrames.length - 1, elapsed - 1)];
+        if (frame && frame.landmarks) processFrame(frame.landmarks as LandmarkList, elapsed);
+      }
+      if (elapsed >= 60) finishWorkout();
     }, 1000);
+
+    // Real camera: run pose detection on every animation frame
+    if (!demoMode) {
+      const loop = () => {
+        const video = videoRef.current;
+        if (video) {
+          const nowMs = performance.now();
+          const landmarks = poseTrackerRef.current.detect(video, nowMs);
+          if (landmarks) {
+            lastPersonMsRef.current = nowMs;
+            setNoPerson(false);
+            processFrame(landmarks, (nowMs - startMs) / 1000, {
+              width: video.videoWidth,
+              height: video.videoHeight,
+            });
+          } else if (nowMs - lastPersonMsRef.current > 1500) {
+            setNoPerson(true);
+            const c = canvasRef.current;
+            c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+          }
+        }
+        rafRef.current = requestAnimationFrame(loop);
+      };
+      rafRef.current = requestAnimationFrame(loop);
+    }
   };
 
   // Run landmarks through pure form detectors
-  const processFrame = (landmarks: LandmarkList, ts: number) => {
+  const processFrame = (
+    landmarks: LandmarkList,
+    ts: number,
+    videoDims?: { width: number; height: number },
+  ) => {
     let hasFault = false;
 
     // Update punch count
     const punches = punchTrackerRef.current.update(landmarks);
-    setPunchCount(punches);
+    setPunchCount((prev) => (prev === punches ? prev : punches));
 
     // 1. Guard Drop
     const g = detectGuardDrop(landmarks, ts);
-    if (g) {
-      hasFault = true;
+    hasFault = hasFault || !!g;
+    if (gateRef.current.update('guard_drop', !!g, ts * 1000) && g) {
       addFault('guard_drop', 'Hands up!', g.severity, ts);
     }
 
     // 2. Elbow Flare
     const e = detectElbowFlare(landmarks, ts);
-    if (e) {
-      hasFault = true;
+    hasFault = hasFault || !!e;
+    if (gateRef.current.update('elbow_flare', !!e, ts * 1000) && e) {
       addFault('elbow_flare', 'Elbows in!', e.severity, ts);
     }
 
     // 3. Stance Width
     const s = detectStanceWidth(landmarks, ts);
-    if (s) {
-      hasFault = true;
+    hasFault = hasFault || !!s;
+    if (gateRef.current.update('stance_width', !!s, ts * 1000) && s) {
       addFault('stance_width', 'Wider stance!', s.severity, ts);
     }
 
     // 4. No Hip Turn
     const h = detectNoHipTurn(landmarks, ts);
-    if (h) {
-      hasFault = true;
+    hasFault = hasFault || !!h;
+    if (gateRef.current.update('no_hip_turn', !!h, ts * 1000) && h) {
       addFault('no_hip_turn', 'Turn the hip!', h.severity, ts);
     }
 
     // 5. Chin Up
     const c = detectChinUp(landmarks, ts);
-    if (c) {
-      hasFault = true;
+    hasFault = hasFault || !!c;
+    if (gateRef.current.update('chin_up', !!c, ts * 1000) && c) {
       addFault('chin_up', 'Chin down!', c.severity, ts);
     }
 
     // Draw live skeleton
-    drawSkeleton(landmarks, hasFault);
+    drawSkeleton(landmarks, hasFault, videoDims);
   };
 
   const addFault = (type: MistakeType, cue: string, severity: 'low' | 'medium' | 'high', ts: number) => {
@@ -244,14 +320,22 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
 
   // Finish round and submit review
   const finishWorkout = async () => {
+    if (finishingRef.current) return;
+    finishingRef.current = true;
+    stopLoops();
     setIsRunning(false);
     stopCamera();
+    const c = canvasRef.current;
+    c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
     speakCue('Time!');
     setIsSubmitting(true);
 
     const review = await dataService.submitRoundReview({
-      durationSec: 60,
-      punchCount: punchTrackerRef.current.getCount() || punchCount || 52,
+      durationSec: demoMode ? 60 : Math.max(1, elapsedRef.current),
+      // Demo keeps its 52-punch fallback; a real camera round reports what was actually counted.
+      punchCount: demoMode
+        ? punchTrackerRef.current.getCount() || punchCount || 52
+        : punchTrackerRef.current.getCount(),
       events: eventsRef.current,
       language: 'en',
     });
@@ -324,6 +408,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             height: '100%',
             pointerEvents: 'none',
             zIndex: 5,
+            transform: demoMode ? undefined : 'scaleX(-1)', // match the mirrored selfie video
           }}
         />
 
@@ -339,6 +424,28 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
                 ? 'Replays 60-second sparring round with live biomechanical fault detection and spoken audio cues.'
                 : 'Full body pose tracking runs on-device. Camera video never leaves this phone.'}
             </p>
+          </div>
+        )}
+
+        {/* No person in frame notice */}
+        {isRunning && !demoMode && noPerson && (
+          <div
+            style={{
+              position: 'absolute',
+              bottom: '16px',
+              left: '12px',
+              right: '12px',
+              textAlign: 'center',
+              backgroundColor: 'rgba(0,0,0,0.8)',
+              color: '#ff9500',
+              padding: '8px 12px',
+              borderRadius: '8px',
+              fontWeight: 700,
+              fontSize: '13px',
+              zIndex: 11,
+            }}
+          >
+            No body detected. Step back so your full upper body is in frame.
           </div>
         )}
 
@@ -477,7 +584,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
         {!isRunning ? (
           <button
             onClick={handleStartWorkout}
-            disabled={!demoMode && !consentGiven}
+            disabled={isStarting || (!demoMode && !consentGiven)}
             className="touch-target"
             style={{
               flex: 1,
@@ -495,7 +602,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             }}
           >
             <Play size={18} fill="#fff" />
-            {demoMode ? 'START DEMO ROUND (60s)' : 'START CAMERA ROUND (60s)'}
+            {isStarting ? 'LOADING POSE MODEL...' : demoMode ? 'START DEMO ROUND (60s)' : 'START CAMERA ROUND (60s)'}
           </button>
         ) : (
           <button
@@ -526,7 +633,8 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       {/* Demo Mode switcher */}
       <div style={{ marginTop: '12px', textAlign: 'center' }}>
         <button
-          onClick={() => setDemoMode(!demoMode)}
+          onClick={() => !isRunning && setDemoMode(!demoMode)}
+          disabled={isRunning}
           style={{
             background: 'none',
             border: 'none',

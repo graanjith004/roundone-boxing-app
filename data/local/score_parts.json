@@ -29967,5 +29967,23 @@
     "technique": 18,
     "footwork": 18,
     "work_rate": 18
+  },
+  {
+    "id": "sp-sess-1795165391342",
+    "session_id": "sess-1795165391342",
+    "guard": 17,
+    "stance": 20,
+    "technique": 18,
+    "footwork": 18,
+    "work_rate": 18
+  },
+  {
+    "id": "sp-sess-1795165469603",
+    "session_id": "sess-1795165469603",
+    "guard": 17,
+    "stance": 20,
+    "technique": 18,
+    "footwork": 18,
+    "work_rate": 18
   }
 ]

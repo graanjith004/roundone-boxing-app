@@ -80756,5 +80756,33 @@
     "ts_sec": 25,
     "mistake_type": "elbow_flare",
     "severity": "medium"
+  },
+  {
+    "id": "evt-sess-1795165391342-1",
+    "session_id": "sess-1795165391342",
+    "ts_sec": 12,
+    "mistake_type": "guard_drop",
+    "severity": "high"
+  },
+  {
+    "id": "evt-sess-1795165391342-2",
+    "session_id": "sess-1795165391342",
+    "ts_sec": 25,
+    "mistake_type": "elbow_flare",
+    "severity": "medium"
+  },
+  {
+    "id": "evt-sess-1795165469603-1",
+    "session_id": "sess-1795165469603",
+    "ts_sec": 12,
+    "mistake_type": "guard_drop",
+    "severity": "high"
+  },
+  {
+    "id": "evt-sess-1795165469603-2",
+    "session_id": "sess-1795165469603",
+    "ts_sec": 25,
+    "mistake_type": "elbow_flare",
+    "severity": "medium"
   }
 ]

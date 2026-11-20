@@ -29967,5 +29967,23 @@
     "punch_count": 50,
     "total_score": 91,
     "level": "Sparring-ready"
+  },
+  {
+    "id": "sess-1795165391342",
+    "boxer_id": "boxer-1",
+    "started_at": "2026-11-20T09:03:11.342Z",
+    "duration_sec": 60,
+    "punch_count": 50,
+    "total_score": 91,
+    "level": "Sparring-ready"
+  },
+  {
+    "id": "sess-1795165469603",
+    "boxer_id": "boxer-1",
+    "started_at": "2026-11-20T09:04:29.603Z",
+    "duration_sec": 60,
+    "punch_count": 50,
+    "total_score": 91,
+    "level": "Sparring-ready"
   }
 ]
