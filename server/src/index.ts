@@ -3,7 +3,9 @@ import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { getBoxersWithLatestScore } from './services/bigquery.js';
+import { getBoxersWithLatestScore, saveRoundSession } from './services/bigquery.js';
+import { computeScore, RawEvent } from './scoring.js';
+import { generateGeminiReview } from './services/gemini.js';
 
 dotenv.config();
 
@@ -47,6 +49,52 @@ app.get('/api/boxers', async (_req: Request, res: Response) => {
   ]);
 });
 
+// POST /api/review - Gemini Round Review & Save Round to BigQuery
+app.post('/api/review', async (req: Request, res: Response) => {
+  try {
+    const { durationSec = 60, punchCount = 45, events = [], language = 'en', boxerId = 'boxer-1' } = req.body;
+    const typedEvents: RawEvent[] = Array.isArray(events) ? events : [];
+
+    // 1. Compute boxing score deterministically in code (Guardrail rule)
+    const scoreResult = computeScore(Number(durationSec), Number(punchCount), typedEvents);
+
+    // 2. Generate AI coaching review using Gemini Flash
+    const geminiReview = await generateGeminiReview(Number(punchCount), Number(durationSec), typedEvents, language);
+
+    // 3. Save session to BigQuery asynchronously
+    const sessionId = `sess-${Date.now()}`;
+    const startedAt = new Date().toISOString();
+    saveRoundSession({
+      sessionId,
+      boxerId: String(boxerId),
+      startedAt,
+      durationSec: Number(durationSec),
+      punchCount: Number(punchCount),
+      totalScore: scoreResult.total_score,
+      level: scoreResult.level,
+      parts: scoreResult.parts,
+      events: typedEvents,
+    }).catch((err) => {
+      console.warn('[RoundOne AI] BigQuery async save failed:', err);
+    });
+
+    // 4. Return combined review response
+    res.json({
+      sessionId,
+      total_score: scoreResult.total_score,
+      level: scoreResult.level,
+      parts: scoreResult.parts,
+      punch_count: Number(punchCount),
+      duration_sec: Number(durationSec),
+      top_fixes: geminiReview.top_fixes,
+      encouragement: geminiReview.encouragement,
+    });
+  } catch (error) {
+    console.error('[RoundOne AI] Error in /api/review:', error);
+    res.status(500).json({ error: 'Failed to process round review' });
+  }
+});
+
 // Serve frontend static build
 const clientDistPath = path.resolve(__dirname, '../../dist');
 app.use(express.static(clientDistPath));
@@ -59,7 +107,6 @@ app.get('*', (req: Request, res: Response, next) => {
   res.sendFile(path.join(clientDistPath, 'index.html'));
 });
 
-// Export app for testing
 export { app };
 
 if (process.env.NODE_ENV !== 'test') {
