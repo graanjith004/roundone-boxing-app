@@ -4,17 +4,15 @@
  * Routes never check the mode themselves.
  */
 
+import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import dotenv from 'dotenv';
 import { store, RUN_MODE } from './data/index.js';
 import { computeScore, RawEvent } from './scoring.js';
 import { generateGeminiReview } from './services/gemini.js';
 import { askYourData } from './services/askData.js';
-
-dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

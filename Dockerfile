@@ -12,6 +12,7 @@ COPY index.html ./
 RUN npm ci
 
 # Copy sources
+COPY public/ ./public/
 COPY src/ ./src/
 COPY server/ ./server/
 
@@ -23,6 +24,7 @@ FROM node:24-slim AS runner
 
 WORKDIR /app
 ENV NODE_ENV=production
+ENV RUN_MODE=cloud
 ENV PORT=8080
 
 COPY package*.json ./

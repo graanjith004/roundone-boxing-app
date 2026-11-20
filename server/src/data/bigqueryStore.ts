@@ -16,6 +16,11 @@ const DATASET = 'roundone';
 export const bigqueryStore: DataStore = {
   async getBoxers(): Promise<BoxerRow[]> {
     const query = `
+      WITH latest_sessions AS (
+        SELECT boxer_id, total_score
+        FROM \`${DATASET}.sessions\`
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY boxer_id ORDER BY started_at DESC) = 1
+      )
       SELECT 
         b.id,
         b.name,
@@ -24,15 +29,10 @@ export const bigqueryStore: DataStore = {
         b.gym_id,
         g.name as gym_name,
         g.area as gym_area,
-        (
-          SELECT s.total_score 
-          FROM \`${DATASET}.sessions\` s 
-          WHERE s.boxer_id = b.id 
-          ORDER BY s.started_at DESC 
-          LIMIT 1
-        ) as latest_score
+        ls.total_score as latest_score
       FROM \`${DATASET}.boxers\` b
       JOIN \`${DATASET}.gyms\` g ON b.gym_id = g.id
+      LEFT JOIN latest_sessions ls ON ls.boxer_id = b.id
       ORDER BY b.name ASC;
     `;
 
