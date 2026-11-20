@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import { getBoxersWithLatestScore, saveRoundSession } from './services/bigquery.js';
 import { computeScore, RawEvent } from './scoring.js';
 import { generateGeminiReview } from './services/gemini.js';
+import { askYourData } from './services/askData.js';
 
 dotenv.config();
 
@@ -92,6 +93,21 @@ app.post('/api/review', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('[RoundOne AI] Error in /api/review:', error);
     res.status(500).json({ error: 'Failed to process round review' });
+  }
+});
+
+// POST /api/ask - Natural Language Text-to-SQL Analytics
+app.post('/api/ask', async (req: Request, res: Response) => {
+  try {
+    const { question } = req.body;
+    if (!question || typeof question !== 'string') {
+      return res.status(400).json({ error: 'Question string is required' });
+    }
+    const result = await askYourData(question);
+    res.json(result);
+  } catch (error: any) {
+    console.error('[RoundOne AI] Error in /api/ask:', error);
+    res.status(500).json({ error: error.message || 'Failed to execute query' });
   }
 });
 

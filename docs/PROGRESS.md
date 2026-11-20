@@ -24,8 +24,8 @@
 | **Phase 3** | BigQuery Data Schema & Synthetic Ingestion | DONE | 6 tables created in `roundone` (US). Ingested 3 gyms, 40 boxers, 15 drills, 3,018 sessions, 3,018 score_parts, 10,247 round_events. GET /api/boxers connected. |
 | **Phase 4** | Live Pose Tracking & Detectors | DONE | MediaPipe landmark pipeline, 5 fault detectors, PunchTracker, 60s demo-round.json, 11 tests passing. |
 | **Phase 5** | Gemini Round Review & Round Persistence | DONE | POST /api/review computes score in code, validates Gemini review with zod, saves to BigQuery sessions/round_events/score_parts. |
-| **Phase 6** | Ask Your Data (Text-to-SQL Analytics) | In Progress | Natural language to BigQuery SQL query generation with 100MB query cap |
-| **Phase 7** | Redeploy & Demo Mode Verification | Pending | Demo mode simulation, smoke tests, 90s pitch script |
+| **Phase 6** | Ask Your Data (Text-to-SQL Analytics) | DONE | POST /api/ask implemented with 100MB query cap, single SELECT guardrail. All 5 demo questions verified & saved in docs/DEMO.md. |
+| **Phase 7** | Redeploy & Demo Mode Verification | In Progress | Full rebuild, redeploy to Cloud Run, end-to-end smoke tests on live URL. |
 | **Phase 8** | Gemini Live Audio Voice Cueing (Stretch) | Pending | Live voice WebSocket / Web Audio stream |
 
 ---
