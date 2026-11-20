@@ -4,16 +4,20 @@ import { RoundReview } from '../types';
 import { Language, UI_COPY } from '../lib/i18n';
 import { ActivitySummary, loadActivitySummary } from '../lib/activity';
 import { WaterTrackerCard } from '../components/WaterTrackerCard';
+import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
+import { VoiceCoach, audioQueue, loadVoiceCoach, saveVoiceCoach } from '../lib/audioQueue';
 import { PlanStatus } from '../lib/plan';
 
 interface HomeScreenProps {
   lastRound: RoundReview;
   language?: Language;
-  planStatus: PlanStatus;
+  voiceCoach?: VoiceCoach;
+  onChangeVoiceCoach?: (voice: VoiceCoach) => void;
+  planStatus?: PlanStatus;
   onStartRound: (demoMode: boolean) => void;
   onStartDay1?: () => void;
   onViewSummary: () => void;
-  onOpenPlans: () => void;
+  onOpenPlans?: () => void;
 }
 
 const HELP_SEEN_KEY = 'roundone_camera_help_seen';
@@ -29,6 +33,8 @@ function hasSeenHelp(): boolean {
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   lastRound,
   language = 'en',
+  voiceCoach,
+  onChangeVoiceCoach,
   planStatus,
   onStartRound,
   onStartDay1,
@@ -37,6 +43,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 }) => {
   const t = UI_COPY[language];
   const [demoMode, setDemoMode] = React.useState(false);
+  const [localVoiceCoach, setLocalVoiceCoach] = React.useState<VoiceCoach>(() => voiceCoach ?? loadVoiceCoach());
+  const activeVoiceCoach: VoiceCoach = voiceCoach ?? localVoiceCoach;
+  const handleVoiceCoachChange = (next: VoiceCoach) => {
+    setLocalVoiceCoach(next);
+    saveVoiceCoach(next);
+    audioQueue.setVoice(next);
+    onChangeVoiceCoach?.(next);
+  };
   const [showCameraHelp, setShowCameraHelp] = React.useState(() => !hasSeenHelp());
   const [activity, setActivity] = React.useState<ActivitySummary>(() => loadActivitySummary());
 
@@ -107,6 +121,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       </div>
 
       {/* AI Coach Trial / Plan Banner */}
+      {planStatus && onOpenPlans && (
       <button
         type="button"
         onClick={onOpenPlans}
@@ -169,6 +184,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           {planStatus.isPro ? 'Plans →' : planStatus.daysLeft > 0 ? 'Plans →' : 'Upgrade →'}
         </span>
       </button>
+      )}
 
       {/* Hero CTA Card */}
       <div
@@ -307,6 +323,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           />
         </label>
       </div>
+
+      {/* Voice Coach Setting (Female / Male + Play sample) */}
+      <VoiceCoachSetting
+        voiceCoach={activeVoiceCoach}
+        language={language}
+        onChangeVoiceCoach={handleVoiceCoachChange}
+      />
 
       {/* Training Activity Summary Card */}
       <div

@@ -77,6 +77,29 @@ export function voiceAssetUrl(file: string, voice: VoiceCoach, baseUrl = getBase
   return `${normalizedBase}voice/${voice}/${cleanFile}`;
 }
 
+/**
+ * Resolves either a relative filename (`voice-1.wav`) or a legacy asset path
+ * (`drills/workout-day1/warmup.wav`) into the active `public/voice/<gender>/` URL.
+ */
+export function resolveVoiceSrc(
+  item: Pick<AudioQueueItem, 'file' | 'src'>,
+  voice: VoiceCoach,
+  baseUrl = getBaseUrl(),
+): string | null {
+  if (item.file) {
+    return voiceAssetUrl(item.file, voice, baseUrl);
+  }
+  if (item.src) {
+    const trimmed = item.src.split('?')[0].split('#')[0];
+    const parts = trimmed.split('/').filter(Boolean);
+    const basename = parts[parts.length - 1];
+    if (basename) {
+      return voiceAssetUrl(basename, voice, baseUrl);
+    }
+  }
+  return null;
+}
+
 export function voiceFileForDrillFrame(index: number, lang: Language = 'en'): string {
   const suffix = lang === 'ta' ? '-ta' : '';
   return `voice-${index + 1}${suffix}.wav`;
@@ -183,15 +206,22 @@ export interface AudioQueueDeps {
   createAudio?: (src: string) => AudioElementLike;
   getSpeechSynthesis?: () => SpeechSynthesisLike | null;
   createUtterance?: (text: string) => UtteranceLike;
+  now?: () => number;
 }
 
 export interface AudioQueueItem {
   /** Relative filename inside public/voice/<female|male>/, e.g. 'voice-1.wav'. */
   file?: string;
+  /** Optional audio path whose basename is resolved inside public/voice/<female|male>/. */
+  src?: string;
   /** Spoken text used by the browser-voice fallback when the WAV file is missing. */
   text: string;
+  /** Clip category: 'fault' clips respect faultCooldownMs. */
+  kind?: 'cue' | 'fault';
   /** BCP-47 locale for browser SpeechSynthesis fallback (e.g. 'en-IN', 'ta-IN'). */
   locale?: string;
+  /** Alias for locale (used by WorkoutScreen). */
+  lang?: string;
   /** SpeechSynthesis fallback rate (default 1.05). */
   rate?: number;
   /** Override the queue's active voice coach for this single item. */
@@ -200,37 +230,125 @@ export interface AudioQueueItem {
   onEnd?: () => void;
 }
 
+export interface AudioQueueOptions extends AudioQueueDeps {
+  /** Fixed voice coach override; when omitted, reads the saved device preference dynamically. */
+  voice?: VoiceCoach;
+  /** Minimum interval between 'fault' clips in ms (default 4000). */
+  faultCooldownMs?: number;
+  /** Fired whenever a clip begins playing. */
+  onClipStart?: (clip: AudioQueueItem) => void;
+}
+
 export class AudioQueue {
-  private voice: VoiceCoach;
+  private voiceOverride: VoiceCoach | null;
   private queue: AudioQueueItem[] = [];
   private activeAudio: AudioElementLike | null = null;
   private isPlaying = false;
+  private unlocked = false;
+  private muted = false;
   private token = 0;
+  private lastFaultMs = -Infinity;
+  private readonly faultCooldownMs: number;
+  private readonly onClipStart?: (clip: AudioQueueItem) => void;
   private readonly deps: AudioQueueDeps;
 
-  constructor(initialVoice: VoiceCoach = loadVoiceCoach(), deps: AudioQueueDeps = {}) {
-    this.voice = initialVoice;
-    this.deps = deps;
+  constructor(options: AudioQueueOptions = {}) {
+    this.voiceOverride = options.voice ?? null;
+    this.faultCooldownMs = options.faultCooldownMs ?? 4000;
+    this.onClipStart = options.onClipStart;
+    this.deps = {
+      baseUrl: options.baseUrl,
+      createAudio: options.createAudio,
+      getSpeechSynthesis: options.getSpeechSynthesis,
+      createUtterance: options.createUtterance,
+      now: options.now,
+    };
   }
 
   getVoice(): VoiceCoach {
-    return this.voice;
+    return this.voiceOverride ?? loadVoiceCoach();
   }
 
   setVoice(voice: VoiceCoach): void {
-    this.voice = voice;
+    this.voiceOverride = voice;
   }
 
-  enqueue(item: AudioQueueItem): void {
+  isUnlocked(): boolean {
+    return this.unlocked;
+  }
+
+  isActive(): boolean {
+    return this.isPlaying;
+  }
+
+  getQueueLength(): number {
+    return this.queue.length;
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (muted) this.stop();
+  }
+
+  toggleMute(): boolean {
+    this.setMuted(!this.muted);
+    return this.muted;
+  }
+
+  /** Marks audio unlocked on a user tap gesture (primes SpeechSynthesis voice list). */
+  unlock(): void {
+    this.unlocked = true;
+    const synth = this.resolveSpeechSynthesis();
+    if (synth?.getVoices) {
+      try {
+        synth.getVoices();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  reset(): void {
+    this.stop();
+    this.lastFaultMs = -Infinity;
+  }
+
+  /**
+   * Queue a voice clip for serialized (non-overlapping) playback.
+   * Returns true if accepted, or false if locked (no tap yet), muted, or fault-throttled.
+   */
+  enqueue(item: AudioQueueItem): boolean {
+    if (!this.unlocked || this.muted) {
+      item.onEnd?.();
+      return false;
+    }
+    if (item.kind === 'fault') {
+      const nowMs = this.deps.now ? this.deps.now() : Date.now();
+      if (nowMs - this.lastFaultMs < this.faultCooldownMs) {
+        item.onEnd?.();
+        return false;
+      }
+      this.lastFaultMs = nowMs;
+    }
     this.queue.push(item);
     if (!this.isPlaying) {
       this.playNext();
     }
+    return true;
   }
 
-  playNow(item: AudioQueueItem): void {
+  playNow(item: AudioQueueItem): boolean {
+    this.unlock();
+    if (this.muted) {
+      item.onEnd?.();
+      return false;
+    }
     this.stop();
-    this.enqueue(item);
+    return this.enqueue(item);
   }
 
   stop(): void {
@@ -287,7 +405,8 @@ export class AudioQueue {
 
     this.isPlaying = true;
     const myToken = ++this.token;
-    const coach = item.voice ?? this.voice;
+    const coach = item.voice ?? this.getVoice();
+    this.onClipStart?.(item);
 
     const finishItem = () => {
       if (this.token !== myToken) return;
@@ -302,9 +421,9 @@ export class AudioQueue {
       this.speakFallback(item, coach, finishItem);
     };
 
-    if (item.file) {
-      const src = voiceAssetUrl(item.file, coach, this.deps.baseUrl);
-      const audio = this.createAudioElement(src);
+    const resolvedSrc = resolveVoiceSrc(item, coach, this.deps.baseUrl);
+    if (resolvedSrc) {
+      const audio = this.createAudioElement(resolvedSrc);
       if (audio) {
         this.activeAudio = audio;
         let settled = false;
@@ -345,7 +464,7 @@ export class AudioQueue {
     }
 
     try {
-      const locale = item.locale ?? 'en-IN';
+      const locale = item.locale ?? item.lang ?? 'en-IN';
       const voices = synth.getVoices ? synth.getVoices() : [];
       const matched = pickBrowserVoice(voices, coach, locale);
 
@@ -377,4 +496,4 @@ export class AudioQueue {
 }
 
 /** Shared app-wide voice coach audio queue. */
-export const audioQueue = new AudioQueue(loadVoiceCoach());
+export const audioQueue = new AudioQueue();

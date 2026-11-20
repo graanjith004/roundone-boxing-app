@@ -8,6 +8,8 @@ import {
   RefreshCw,
   Circle,
   Download,
+  Crown,
+  Lock,
 } from 'lucide-react';
 import { MistakeType, RoundEvent, RoundReview } from '../types';
 import { dataService } from '../data';
@@ -42,13 +44,27 @@ import {
 import { ScreenWakeLock } from '../live/wakeLock';
 import { formatRoundTimer, playWarningBeep, playRoundBell } from '../live/audio';
 import { Language, UI_COPY, speechForFix, speechLocale } from '../lib/i18n';
+import {
+  VoiceCoach,
+  audioQueue,
+  loadVoiceCoach,
+  saveVoiceCoach,
+  voiceFileForCue,
+  voiceFileForFix,
+} from '../lib/audioQueue';
 import { FormBars } from '../components/FormBars';
 import { DrillDemo } from '../components/DrillDemo';
+import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
+import { PlanStatus } from '../lib/plan';
 
 interface LiveCoachScreenProps {
   initialDemoMode?: boolean;
   language?: Language;
+  voiceCoach?: VoiceCoach;
+  onChangeVoiceCoach?: (voice: VoiceCoach) => void;
+  planStatus?: PlanStatus;
   onFinishRound: (review: RoundReview) => void;
+  onOpenPlans?: () => void;
 }
 
 type LivePhase = 'idle' | 'demo_intro' | 'framing' | 'calibrating' | 'running';
@@ -78,8 +94,23 @@ const isDebugEnabled = (): boolean => {
 export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   initialDemoMode = false,
   language = 'en',
+  voiceCoach,
+  onChangeVoiceCoach,
+  planStatus,
   onFinishRound,
+  onOpenPlans,
 }) => {
+  const [localVoiceCoach, setLocalVoiceCoach] = useState<VoiceCoach>(() => voiceCoach ?? loadVoiceCoach());
+  const activeVoiceCoach: VoiceCoach = voiceCoach ?? localVoiceCoach;
+  const handleVoiceCoachChange = (next: VoiceCoach) => {
+    setLocalVoiceCoach(next);
+    saveVoiceCoach(next);
+    audioQueue.setVoice(next);
+    onChangeVoiceCoach?.(next);
+  };
+  const voiceCoachRef = useRef<VoiceCoach>(activeVoiceCoach);
+  voiceCoachRef.current = activeVoiceCoach;
+
   const langRef = useRef<Language>(language);
   langRef.current = language;
   const debugMode = isDebugEnabled();
@@ -89,6 +120,8 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const [stance, setStance] = useState<Stance>(() => loadStance());
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [demoMode, setDemoMode] = useState(initialDemoMode);
+  const aiCameraLocked = Boolean(!demoMode && planStatus?.isDay31Locked);
+  const [freeVoiceActive, setFreeVoiceActive] = useState(false);
   const [timeLeft, setTimeLeft] = useState(initialDemoMode ? DEMO_ROUND_SEC : CAMERA_ROUND_SEC);
   const [isRunning, setIsRunning] = useState(false);
   const [punchCount, setPunchCount] = useState(0);
@@ -136,16 +169,15 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const phaseRef = useRef<LivePhase>('idle');
   const roundStartMsRef = useRef(0);
 
-  const speakCue = (text: string) => {
+  const speakCue = (text: string, file?: string) => {
     setAudioCue(text);
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = speechLocale(langRef.current);
-      utterance.rate = 1.1;
-      utterance.pitch = 1.0;
-      window.speechSynthesis.speak(utterance);
-    }
+    audioQueue.playNow({
+      file,
+      text,
+      locale: speechLocale(langRef.current),
+      rate: 1.1,
+      voice: voiceCoachRef.current,
+    });
   };
 
   const triggerFaultFlash = (label: string, cue: string) => {
@@ -286,6 +318,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       canvasRef.current.height = 640;
     }
     return () => {
+      audioQueue.stop();
       stopCamera();
       stopLoops();
       void wakeLockRef.current.release();
@@ -370,7 +403,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       phaseRef.current = 'running';
       setIsRunning(true);
       playRoundBell();
-      speakCue(UI_COPY[langRef.current].boxCue);
+      speakCue(UI_COPY[langRef.current].boxCue, voiceFileForCue('box', langRef.current));
 
       timerRef.current = setInterval(() => {
         if (personPausedRef.current) return;
@@ -391,7 +424,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     setIsRunning(true);
     setCalibMsg(null);
     setCalibProgress(0);
-    speakCue('Step inside the outline.');
+    speakCue('Step inside the outline.', voiceFileForCue('step_inside', langRef.current));
 
     const loop = () => {
       const video = videoRef.current;
@@ -436,7 +469,13 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
                 : f.status === 'too_far'
                   ? UI_COPY[langRef.current].comeCloser
                   : f.speech;
-            speakCue(localizedFraming);
+            const framingFile =
+              f.status === 'too_close'
+                ? voiceFileForCue('step_back', langRef.current)
+                : f.status === 'too_far'
+                  ? voiceFileForCue('come_closer', langRef.current)
+                  : undefined;
+            speakCue(localizedFraming, framingFile);
           }
           if (f.green) {
             framingOkSinceRef.current ??= nowMs;
@@ -444,7 +483,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               setPhase('calibrating');
               phaseRef.current = 'calibrating';
               calibrator.reset();
-              speakCue(UI_COPY[langRef.current].calibratingCue);
+              speakCue(UI_COPY[langRef.current].calibratingCue, voiceFileForCue('calibrating', langRef.current));
             }
           } else {
             framingOkSinceRef.current = null;
@@ -470,9 +509,40 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     rafRef.current = requestAnimationFrame(loop);
   };
 
+  // Free forever voice-guided round (no camera AI score) when 30-day trial has ended
+  const beginFreeVoiceRound = () => {
+    void wakeLockRef.current.acquire();
+    elapsedRef.current = 0;
+    setTimeLeft(CAMERA_ROUND_SEC);
+    setFreeVoiceActive(true);
+    setPhase('running');
+    phaseRef.current = 'running';
+    setIsRunning(true);
+    playRoundBell();
+    speakCue(UI_COPY[langRef.current].boxCue, voiceFileForCue('box', langRef.current));
+
+    const voiceKeys: FixKey[] = ['hands', 'elbows', 'chin', 'jab_reach', 'cross_hip', 'guard_return'];
+    timerRef.current = setInterval(() => {
+      elapsedRef.current += 1;
+      const elapsed = elapsedRef.current;
+      const remaining = Math.max(0, CAMERA_ROUND_SEC - elapsed);
+      setTimeLeft(remaining);
+      if (remaining === 10) {
+        playWarningBeep();
+        triggerFaultFlash('10 SECONDS LEFT', 'Strong finish!');
+      } else if (remaining > 10 && elapsed % 15 === 0) {
+        const key = voiceKeys[Math.floor(elapsed / 15) % voiceKeys.length];
+        speakCue(speechForFix(key, langRef.current), voiceFileForFix(key, langRef.current));
+      }
+      if (remaining <= 0) {
+        void finishWorkout();
+      }
+    }, 1000);
+  };
+
   // Handle tapping Start
   const handleStartWorkout = async () => {
-    if (!demoMode && !consentGiven) return;
+    if (!demoMode && !aiCameraLocked && !consentGiven) return;
     eventsRef.current = [];
     punchTrackerRef.current = new PunchTracker();
     guardReturnRef.current.reset();
@@ -483,6 +553,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     personPausedRef.current = false;
     elapsedRef.current = 0;
     framingOkSinceRef.current = null;
+    setFreeVoiceActive(false);
     setPunchCount(0);
     setSnapshot(null);
     setFaultFlash(null);
@@ -503,7 +574,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       phaseRef.current = 'running';
       setIsRunning(true);
       playRoundBell();
-      speakCue(UI_COPY[langRef.current].boxCue);
+      speakCue(UI_COPY[langRef.current].boxCue, voiceFileForCue('box', langRef.current));
 
       timerRef.current = setInterval(() => {
         elapsedRef.current += 1;
@@ -594,7 +665,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       const cue = coachRef.current.next(snap, nowMs);
       if (cue) {
         const localized = speechForFix(cue.key, langRef.current);
-        speakCue(localized);
+        speakCue(localized, voiceFileForFix(cue.key, langRef.current));
         triggerFaultFlash(FAULT_LABEL_FOR_FIX[cue.key], localized);
       }
     }
@@ -633,7 +704,13 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     const c = canvasRef.current;
     c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
     playRoundBell();
-    speakCue(UI_COPY[langRef.current].timeCue);
+    speakCue(UI_COPY[langRef.current].timeCue, voiceFileForCue('time', langRef.current));
+
+    if (freeVoiceActive) {
+      setFreeVoiceActive(false);
+      return;
+    }
+
     setIsSubmitting(true);
 
     const review = await dataService.submitRoundReview({
@@ -665,7 +742,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           LIVE <span style={{ color: '#ff3b30' }}>COACH</span>
         </h2>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          {!demoMode && (
+          {!demoMode && !aiCameraLocked && (
             <button
               onClick={handleSwitchCamera}
               aria-label="Switch camera"
@@ -693,14 +770,14 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           <span
             style={{
               fontSize: '11px',
-              backgroundColor: '#1f1915',
-              color: '#ff9500',
+              backgroundColor: aiCameraLocked ? '#2b1414' : '#1f1915',
+              color: aiCameraLocked ? '#ff9995' : '#ff9500',
               padding: '4px 8px',
               borderRadius: '6px',
               fontWeight: 700,
             }}
           >
-            {demoMode ? 'DEMO' : (cameraActive ? 'LIVE' : 'READY')}
+            {demoMode ? 'DEMO' : aiCameraLocked ? 'PRO LOCK' : (cameraActive ? 'LIVE' : 'READY')}
           </span>
         </div>
       </div>
@@ -746,6 +823,15 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
         </div>
       )}
 
+      {/* Voice Coach Setting (Female / Male + Play sample) */}
+      {!isRunning && (
+        <VoiceCoachSetting
+          voiceCoach={activeVoiceCoach}
+          language={language}
+          onChangeVoiceCoach={handleVoiceCoachChange}
+        />
+      )}
+
       {/* Pre-round Jab-Cross DrillDemo (plays once with voice, with Skip demo button) */}
       {phase === 'demo_intro' && (
         <div data-testid="pre-round-demo">
@@ -754,11 +840,21 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             intervalMs={2600}
             playOnce
             initialVoiceOn
+            voiceCoach={activeVoiceCoach}
+            language={language}
             onComplete={() => {
-              void beginCameraFlow();
+              if (aiCameraLocked) {
+                beginFreeVoiceRound();
+              } else {
+                void beginCameraFlow();
+              }
             }}
             onSkip={() => {
-              void beginCameraFlow();
+              if (aiCameraLocked) {
+                beginFreeVoiceRound();
+              } else {
+                void beginCameraFlow();
+              }
             }}
           />
         </div>
@@ -920,17 +1016,103 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           </div>
         )}
 
-        {/* Placeholder when idle */}
+        {/* Placeholder when idle (or Pro lock screen after day 30) */}
         {!isRunning && !isStarting && (
-          <div style={{ textAlign: 'center', padding: '24px', zIndex: 1 }}>
-            <Camera size={48} color="#484856" style={{ marginBottom: '12px' }} />
-            <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 6px 0' }}>
-              {demoMode ? 'Demo Mode Active' : 'Camera Ready'}
-            </h3>
-            <p style={{ fontSize: '13px', color: '#8e8e93', margin: 0, maxWidth: '280px' }}>
-              {demoMode
-                ? 'Replays a 60-second synthetic sparring round with live red-joint fault detection and spoken cues.'
-                : 'Prop phone at chest height 2–3 m away. Video never leaves this phone.'}
+          aiCameraLocked ? (
+            <div
+              data-testid="day31-pro-screen"
+              style={{
+                textAlign: 'center',
+                padding: '24px 20px',
+                zIndex: 2,
+                maxWidth: '320px',
+              }}
+            >
+              <div
+                style={{
+                  width: '56px',
+                  height: '56px',
+                  borderRadius: '50%',
+                  backgroundColor: '#2b1414',
+                  border: '1px solid #632222',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  margin: '0 auto 14px auto',
+                }}
+              >
+                <Lock size={26} color="#ff453a" />
+              </div>
+              <div style={{ fontSize: '11px', fontWeight: 800, color: '#ffb800', letterSpacing: '0.06em', marginBottom: '6px' }}>
+                30-DAY AI TRIAL ENDED
+              </div>
+              <h3 style={{ fontSize: '20px', fontWeight: 900, margin: '0 0 8px 0', color: '#fff' }}>
+                AI Camera Score Requires Pro
+              </h3>
+              <p style={{ fontSize: '13px', color: '#a1a1aa', margin: '0 0 16px 0', lineHeight: 1.45 }}>
+                Unlock live pose scoring and red-joint fault alerts with AI Coach Pro (₹199/mo or ₹1,499/yr).
+              </p>
+              {onOpenPlans && (
+                <button
+                  type="button"
+                  onClick={onOpenPlans}
+                  data-testid="live-upgrade-pro-btn"
+                  className="touch-target"
+                  style={{
+                    width: '100%',
+                    minHeight: '48px',
+                    backgroundColor: '#ff3b30',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '12px',
+                    fontSize: '14px',
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                    marginBottom: '12px',
+                  }}
+                >
+                  <Crown size={17} />
+                  View Plans &amp; Unlock Pro
+                </button>
+              )}
+              <p style={{ fontSize: '12px', color: '#34c759', margin: 0, fontWeight: 700 }}>
+                Workout timer, demos &amp; voice coaching still work free below.
+              </p>
+            </div>
+          ) : (
+            <div style={{ textAlign: 'center', padding: '24px', zIndex: 1 }}>
+              <Camera size={48} color="#484856" style={{ marginBottom: '12px' }} />
+              <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 6px 0' }}>
+                {demoMode ? 'Demo Mode Active' : 'Camera Ready'}
+              </h3>
+              <p style={{ fontSize: '13px', color: '#8e8e93', margin: 0, maxWidth: '280px' }}>
+                {demoMode
+                  ? 'Replays a 60-second synthetic sparring round with live red-joint fault detection and spoken cues.'
+                  : 'Prop phone at chest height 2–3 m away. Video never leaves this phone.'}
+              </p>
+            </div>
+          )
+        )}
+
+        {/* Free Voice Workout center display (when running on Day 31 without camera) */}
+        {isRunning && phase === 'running' && freeVoiceActive && (
+          <div
+            data-testid="free-voice-workout-panel"
+            style={{ textAlign: 'center', padding: '24px 20px', zIndex: 2 }}
+          >
+            <Volume2 size={44} color="#34c759" style={{ marginBottom: '10px' }} />
+            <div style={{ fontSize: '12px', fontWeight: 800, color: '#34c759', letterSpacing: '0.06em', marginBottom: '6px' }}>
+              FREE VOICE WORKOUT ACTIVE
+            </div>
+            <div style={{ fontSize: '20px', fontWeight: 900, color: '#fff', marginBottom: '6px' }}>
+              {audioCue}
+            </div>
+            <p style={{ fontSize: '12px', color: '#a1a1aa', margin: 0, maxWidth: '260px' }}>
+              Round timer and spoken boxing cues stay free forever.
             </p>
           </div>
         )}
@@ -1067,41 +1249,87 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           </div>
         )}
 
-        {/* Live form score HUD */}
+        {/* Live form score HUD (or Pro upgrade strip during Day-31 free voice round) */}
         {isRunning && phase === 'running' && (
-          <div
-            style={{
-              position: 'absolute',
-              bottom: '12px',
-              left: '12px',
-              right: '12px',
-              backgroundColor: 'rgba(0,0,0,0.82)',
-              border: '1px solid #333344',
-              borderRadius: '12px',
-              padding: '10px 12px',
-              display: 'flex',
-              gap: '12px',
-              alignItems: 'center',
-              zIndex: 10,
-            }}
-          >
-            <div style={{ textAlign: 'center', minWidth: '68px' }}>
-              <div data-testid="form-score" style={{ fontSize: '42px', fontWeight: 900, lineHeight: 1, color: '#fff' }}>
-                {snapshot ? snapshot.score : '--'}
+          freeVoiceActive ? (
+            <div
+              data-testid="camera-score-pro-banner"
+              style={{
+                position: 'absolute',
+                bottom: '12px',
+                left: '12px',
+                right: '12px',
+                backgroundColor: 'rgba(31, 19, 20, 0.94)',
+                border: '1px solid #632222',
+                borderRadius: '12px',
+                padding: '10px 12px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+                zIndex: 10,
+              }}
+            >
+              <div style={{ fontSize: '12px', color: '#ffb3b0', lineHeight: 1.35 }}>
+                <strong style={{ color: '#fff' }}>Camera score requires Pro.</strong> Voice round stays free.
               </div>
-              <div style={{ fontSize: '9px', fontWeight: 800, color: '#ff9500', letterSpacing: '0.04em' }}>
-                FORM &bull; ESTIMATE
+              {onOpenPlans && (
+                <button
+                  type="button"
+                  onClick={onOpenPlans}
+                  style={{
+                    minHeight: '36px',
+                    padding: '6px 10px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    backgroundColor: '#ff3b30',
+                    color: '#fff',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                  }}
+                >
+                  View Plans
+                </button>
+              )}
+            </div>
+          ) : (
+            <div
+              style={{
+                position: 'absolute',
+                bottom: '12px',
+                left: '12px',
+                right: '12px',
+                backgroundColor: 'rgba(0,0,0,0.82)',
+                border: '1px solid #333344',
+                borderRadius: '12px',
+                padding: '10px 12px',
+                display: 'flex',
+                gap: '12px',
+                alignItems: 'center',
+                zIndex: 10,
+              }}
+            >
+              <div style={{ textAlign: 'center', minWidth: '68px' }}>
+                <div data-testid="form-score" style={{ fontSize: '42px', fontWeight: 900, lineHeight: 1, color: '#fff' }}>
+                  {snapshot ? snapshot.score : '--'}
+                </div>
+                <div style={{ fontSize: '9px', fontWeight: 800, color: '#ff9500', letterSpacing: '0.04em' }}>
+                  FORM &bull; ESTIMATE
+                </div>
+              </div>
+              <div style={{ flex: 1 }}>
+                <FormBars
+                  compact
+                  guard={snapshot ? snapshot.guard : null}
+                  jab={snapshot ? snapshot.jab : null}
+                  cross={snapshot ? snapshot.cross : null}
+                />
               </div>
             </div>
-            <div style={{ flex: 1 }}>
-              <FormBars
-                compact
-                guard={snapshot ? snapshot.guard : null}
-                jab={snapshot ? snapshot.jab : null}
-                cross={snapshot ? snapshot.cross : null}
-              />
-            </div>
-          </div>
+          )
         )}
       </div>
 
@@ -1174,8 +1402,8 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
         </div>
       )}
 
-      {/* Consent Checkbox */}
-      {!demoMode && !isRunning && (
+      {/* Consent Checkbox (only needed when camera pose tracking is unlocked) */}
+      {!demoMode && !aiCameraLocked && !isRunning && (
         <div
           style={{
             marginTop: '14px',
@@ -1206,18 +1434,19 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
         {!isRunning ? (
           <button
             onClick={handleStartWorkout}
-            disabled={isStarting || (!demoMode && !consentGiven)}
+            disabled={isStarting || (!demoMode && !aiCameraLocked && !consentGiven)}
             className="touch-target"
+            data-testid="live-start-btn"
             style={{
               flex: 1,
               minHeight: '48px',
-              backgroundColor: (!demoMode && !consentGiven) ? '#3a3a44' : '#ff3b30',
+              backgroundColor: (!demoMode && !aiCameraLocked && !consentGiven) ? '#3a3a44' : '#ff3b30',
               color: '#fff',
               border: 'none',
               borderRadius: '12px',
               fontSize: '16px',
               fontWeight: 800,
-              cursor: (!demoMode && !consentGiven) ? 'not-allowed' : 'pointer',
+              cursor: (!demoMode && !aiCameraLocked && !consentGiven) ? 'not-allowed' : 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -1225,7 +1454,13 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             }}
           >
             <Play size={18} fill="#fff" />
-            {isStarting ? 'LOADING POSE MODEL...' : demoMode ? 'START DEMO ROUND (1:00)' : 'START ROUND (3:00)'}
+            {isStarting
+              ? 'LOADING POSE MODEL...'
+              : demoMode
+                ? 'START DEMO ROUND (1:00)'
+                : aiCameraLocked
+                  ? 'START FREE VOICE ROUND (3:00)'
+                  : 'START ROUND (3:00)'}
           </button>
         ) : (
           <button
@@ -1252,7 +1487,9 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               ? 'ANALYZING ROUND...'
               : phase === 'demo_intro' || phase === 'calibrating' || phase === 'framing'
                 ? 'CANCEL'
-                : 'STOP & SCORE ROUND'}
+                : freeVoiceActive
+                  ? 'END FREE VOICE ROUND'
+                  : 'STOP & SCORE ROUND'}
             <ArrowRight size={18} />
           </button>
         )}

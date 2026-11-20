@@ -5,15 +5,21 @@ import { FormBars } from '../components/FormBars';
 import { DrillDemo } from '../components/DrillDemo';
 import { REFERENCE_LABEL } from '../live/reference';
 import { GEMINI_STATIC_NOTICE } from '../data/mode';
+import { Language } from '../lib/i18n';
+import { VoiceCoach } from '../lib/audioQueue';
 
 interface RoundSummaryScreenProps {
   review: RoundReview;
+  language?: Language;
+  voiceCoach?: VoiceCoach;
   onStartNextRound: () => void;
   onViewProgress: () => void;
 }
 
 export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
   review,
+  language = 'en',
+  voiceCoach,
   onStartNextRound,
   onViewProgress,
 }) => {
@@ -260,7 +266,7 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
       )}
 
       {/* 5. DrillDemo */}
-      <DrillDemo />
+      <DrillDemo voiceCoach={voiceCoach} language={language} />
 
       {/* Coach Encouragement */}
       <div

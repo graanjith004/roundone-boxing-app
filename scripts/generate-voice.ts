@@ -7,8 +7,9 @@
  *   npm run generate-voice -- --voice=female         (female only: female | male | all)
  *   npm run generate-voice -- --lang=en              (English only: en | ta | all)
  *
- * Model: gemini-3.8-flash-tts (current Gemini TTS model per
- * https://ai.google.dev/gemini-api/docs/speech-generation, looked up 2026-11-20).
+ * Model: gemini-3.8-flash-lite-tts (high-throughput Gemini TTS model per
+ * https://ai.google.dev/gemini-api/docs/speech-generation, looked up 2026-11-20;
+ * override via GEMINI_TTS_MODEL, e.g. gemini-3.8-flash-tts).
  * Unary requests return a complete 24 kHz mono 16-bit WAV, so the bytes are written as .wav directly.
  *
  * Reads GEMINI_API_KEY from .env. The key is never printed or written anywhere.
@@ -32,7 +33,7 @@ interface VoiceLine {
   style: string;
 }
 
-const MODEL = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts';
+const MODEL = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts';
 
 const VOICES: Record<VoiceGender, string> = {
   female: process.env.GEMINI_TTS_VOICE_FEMALE || 'Kore',
@@ -67,6 +68,15 @@ const LINES_BY_LANG: Record<LangKey, VoiceLine[]> = {
     { file: 'fix-cross_hip.wav', text: 'Turn your hip on the cross!', style: 'energetic, firm boxing coach' },
     { file: 'fix-cross_guard.wav', text: 'Keep your lead hand up on the cross!', style: 'firm boxing coach' },
     { file: 'fix-guard_return.wav', text: 'Snap your hand back to guard!', style: 'sharp, firm boxing coach' },
+    // Day 1 guided workout lines
+    { file: 'warmup.wav', text: 'Warm-up, 3 minutes. Start with arm circles, then shoulder rolls, jumping jacks, and light shadow footwork.', style: 'calm, encouraging boxing coach' },
+    { file: 'round-1.wav', text: 'Round 1, 2 minutes. Jab only. Snap your lead hand straight out and bring it right back to your chin.', style: 'energetic, firm boxing coach' },
+    { file: 'rest.wav', text: 'Rest, 30 seconds. Drop your shoulders, shake out your arms, and breathe deep.', style: 'calm, reassuring boxing coach' },
+    { file: 'round-2.wav', text: 'Round 2, 2 minutes. Cross only. Pivot your back foot, turn your hip, and drive your rear hand straight.', style: 'energetic, firm boxing coach' },
+    { file: 'round-3.wav', text: 'Round 3, 2 minutes. Jab-cross combos. One-two, crisp and straight, then snap right back to your guard.', style: 'energetic, firm boxing coach' },
+    { file: 'cooldown.wav', text: 'Cool-down, 3 minutes. Slow your breathing and hold each stretch gently.', style: 'calm, gentle boxing coach' },
+    { file: 'ten-seconds.wav', text: '10 seconds left! Finish strong.', style: 'energetic, motivating boxing coach' },
+    { file: 'great-work.wav', text: 'Great work! Day 1 complete.', style: 'warm, proud boxing coach' },
   ],
   ta: [
     // Sample preview
@@ -142,7 +152,8 @@ async function synthesizeWithRetry(line: VoiceLine, voiceName: string, attempts 
     } catch (err) {
       lastErr = err;
       const msg = err instanceof Error ? err.message : String(err);
-      const retryable = /429|quota|rate|503|500|timeout|ECONNRESET|ETIMEDOUT/i.test(msg);
+      const isDailyQuota = /per day|daily/i.test(msg);
+      const retryable = !isDailyQuota && /429|rate|503|500|timeout|ECONNRESET|ETIMEDOUT/i.test(msg);
       if (!retryable || attempt === attempts) break;
       const delayMs = 1500 * Math.pow(2, attempt - 1);
       await sleep(delayMs);
@@ -152,44 +163,61 @@ async function synthesizeWithRetry(line: VoiceLine, voiceName: string, attempts 
 }
 
 const lines = selectedLangs.flatMap((lang) => LINES_BY_LANG[lang]);
-const CONCURRENCY = 3;
+const CONCURRENCY = 2;
 
 let failed = 0;
 let written = 0;
 let skipped = 0;
+let quotaExhausted = false;
 
+// Ensure both output folders exist upfront.
 for (const gender of selectedGenders) {
-  const voiceName = VOICES[gender];
-  const outDir = path.join(voiceRoot, gender);
-  fs.mkdirSync(outDir, { recursive: true });
-  console.log(`\n=== Generating ${gender} voice (${voiceName}) -> public/voice/${gender}/ ===`);
+  fs.mkdirSync(path.join(voiceRoot, gender), { recursive: true });
+}
 
-  let cursor = 0;
-  async function worker() {
-    while (cursor < lines.length) {
-      const idx = cursor++;
-      const line = lines[idx];
-      const target = path.join(outDir, line.file);
-      if (fs.existsSync(target) && !force) {
-        skipped++;
-        console.log(`skip ${gender}/${line.file} (exists; use --force to regenerate)`);
-        continue;
-      }
-      try {
-        const bytes = await synthesizeWithRetry(line, voiceName);
-        fs.writeFileSync(target, bytes);
-        written++;
-        console.log(`wrote ${gender}/${line.file} (${bytes.length} bytes)`);
-      } catch (err) {
-        failed++;
-        // Print only the message; never the key or request headers.
-        console.error(`FAILED ${gender}/${line.file}: ${err instanceof Error ? err.message : String(err)}`);
+// Interleave female and male per line so both voices stay symmetric if quota is reached.
+const jobs: { gender: VoiceGender; voiceName: string; line: VoiceLine; target: string }[] = [];
+for (const line of lines) {
+  for (const gender of selectedGenders) {
+    jobs.push({
+      gender,
+      voiceName: VOICES[gender],
+      line,
+      target: path.join(voiceRoot, gender, line.file),
+    });
+  }
+}
+
+console.log(`Model: ${MODEL} | Voices: ${selectedGenders.map((g) => `${g}=${VOICES[g]}`).join(', ')} | Jobs: ${jobs.length}`);
+
+let cursor = 0;
+async function worker() {
+  while (cursor < jobs.length && !quotaExhausted) {
+    const idx = cursor++;
+    const job = jobs[idx];
+    if (fs.existsSync(job.target) && !force) {
+      skipped++;
+      console.log(`skip ${job.gender}/${job.line.file} (exists; use --force to regenerate)`);
+      continue;
+    }
+    try {
+      const bytes = await synthesizeWithRetry(job.line, job.voiceName);
+      fs.writeFileSync(job.target, bytes);
+      written++;
+      console.log(`wrote ${job.gender}/${job.line.file} (${bytes.length} bytes)`);
+    } catch (err) {
+      failed++;
+      const msg = err instanceof Error ? err.message : String(err);
+      // Print only the message; never the key or request headers.
+      console.error(`FAILED ${job.gender}/${job.line.file}: ${msg}`);
+      if (/per day|daily/i.test(msg)) {
+        quotaExhausted = true;
       }
     }
   }
-
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, lines.length) }, () => worker()));
 }
 
-console.log(`\nDone. written=${written} skipped=${skipped} failed=${failed}`);
+await Promise.all(Array.from({ length: Math.min(CONCURRENCY, jobs.length) }, () => worker()));
+
+console.log(`\nDone. written=${written} skipped=${skipped} failed=${failed}${quotaExhausted ? ' (stopped: daily quota reached)' : ''}`);
 process.exit(failed ? 1 : 0);
