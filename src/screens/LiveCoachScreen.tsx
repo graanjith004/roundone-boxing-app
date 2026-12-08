@@ -31,16 +31,30 @@ import { FaultGate } from '../live/faultGate';
 import { toCanvasPoint } from '../live/overlay';
 import { Calibrator, FixCoach, FixKey, FormEngine, FormSnapshot } from '../live/formScore';
 import { REFERENCE_LABEL, Stance, loadStance, saveStance } from '../live/reference';
+import { CameraAngle } from '../live/referenceLibrary';
 import {
-  LandmarkSmoother,
+  CameraReadinessChecker,
+  CameraReadinessReport,
+  LightingSampler,
+} from '../live/cameraReadiness';
+import { JabAssessment, LiveJabDetector } from '../live/jabAnalyzer';
+import {
+  AttemptProgressSummary,
+  getAttemptProgressSummary,
+  recordTechniqueAttempt,
+} from '../live/attemptHistory';
+import {
+  AdaptiveLandmarkSmoother,
+  PerformanceMetricsSnapshot,
+  PosePerformanceMonitor,
+} from '../live/performanceMonitor';
+import {
   PersonPresenceTracker,
-  checkFraming,
   FpsMonitor,
   LandmarkRecorder,
   openSubscriptionGuardedCameraStream,
   classifyCameraError,
   isLandmarkVisible,
-  FramingResult,
 } from '../live/tracking';
 import { ScreenWakeLock } from '../live/wakeLock';
 import { formatRoundTimer, playWarningBeep, playRoundBell } from '../live/audio';
@@ -54,6 +68,8 @@ import {
   voiceFileForFix,
 } from '../lib/audioQueue';
 import { FormBars } from '../components/FormBars';
+import { CameraReadinessPanel } from '../components/CameraReadinessPanel';
+import { JabScorePanel } from '../components/JabScorePanel';
 import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
 import { HealthDisclaimer } from '../components/HealthDisclaimer';
 import { PlanStatus } from '../lib/plan';
@@ -82,6 +98,7 @@ interface LiveCoachScreenProps {
 }
 
 type LivePhase = 'idle' | 'framing' | 'calibrating' | 'running';
+type LiveSessionMode = 'jab_lab' | 'free_round';
 
 const CAMERA_ROUND_SEC = 180; // 3-minute boxing round
 
@@ -139,6 +156,8 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   planStatusRef.current = planStatus;
 
   const debugMode = isDebugEnabled();
+  const [sessionMode, setSessionMode] = useState<LiveSessionMode>('jab_lab');
+  const [cameraAngle, setCameraAngle] = useState<CameraAngle>('45-degree');
   const [cameraActive, setCameraActive] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [stance, setStance] = useState<Stance>(() => loadStance());
@@ -155,11 +174,15 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const [loadProgress, setLoadProgress] = useState<number>(0);
   const [personPaused, setPersonPaused] = useState(false);
   const [phase, setPhase] = useState<LivePhase>('idle');
-  const [framing, setFraming] = useState<FramingResult | null>(null);
+  const [readiness, setReadiness] = useState<CameraReadinessReport | null>(null);
+  const [jabAssessment, setJabAssessment] = useState<JabAssessment | null>(null);
+  const [jabProgress, setJabProgress] = useState<AttemptProgressSummary>(() => getAttemptProgressSummary('jab'));
+  const [liveJabPhaseLabel, setLiveJabPhaseLabel] = useState<string>('Hold Guard');
   const [calibProgress, setCalibProgress] = useState(0);
   const [calibMsg, setCalibMsg] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<FormSnapshot | null>(null);
   const [fps, setFps] = useState(0);
+  const [perfSnap, setPerfSnap] = useState<PerformanceMetricsSnapshot | null>(null);
   const [resLabel, setResLabel] = useState('');
   const [isRecordingTest, setIsRecordingTest] = useState(false);
   const [recordedCount, setRecordedCount] = useState(0);
@@ -172,8 +195,19 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const punchTrackerRef = useRef<PunchTracker>(new PunchTracker());
   const guardReturnRef = useRef<GuardReturnTracker>(new GuardReturnTracker());
   const stanceRef = useRef<Stance>(stance);
+  const sessionModeRef = useRef<LiveSessionMode>(sessionMode);
+  sessionModeRef.current = sessionMode;
+  const cameraAngleRef = useRef<CameraAngle>(cameraAngle);
+  cameraAngleRef.current = cameraAngle;
   const poseTrackerRef = useRef<PoseTracker>(new PoseTracker());
-  const smootherRef = useRef<LandmarkSmoother>(new LandmarkSmoother(4));
+  const adaptiveSmootherRef = useRef<AdaptiveLandmarkSmoother>(new AdaptiveLandmarkSmoother());
+  const perfMonitorRef = useRef<PosePerformanceMonitor>(new PosePerformanceMonitor());
+  const readinessCheckerRef = useRef<CameraReadinessChecker>(new CameraReadinessChecker());
+  const lightingSamplerRef = useRef<LightingSampler>(new LightingSampler());
+  const jabDetectorRef = useRef<LiveJabDetector>(
+    new LiveJabDetector({ stance: stanceRef.current, cameraAngle: cameraAngleRef.current }),
+  );
+  const jabConfidencesRef = useRef<number[]>([]);
   const presenceRef = useRef<PersonPresenceTracker>(new PersonPresenceTracker(1000));
   const fpsMonitorRef = useRef<FpsMonitor>(new FpsMonitor(0, 15, 2000));
   const recorderRef = useRef<LandmarkRecorder>(new LandmarkRecorder());
@@ -186,6 +220,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const engineRef = useRef<FormEngine | null>(null);
   const coachRef = useRef<FixCoach>(new FixCoach());
   const lastHudMsRef = useRef(0);
+  const lastReadinessUiMsRef = useRef(-Infinity);
   const lastFramingSpeechMsRef = useRef(-Infinity);
   const framingOkSinceRef = useRef<number | null>(null);
   const phaseRef = useRef<LivePhase>('idle');
@@ -294,12 +329,14 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     setCameraError(null);
     setCameraPermissionDenied(false);
     stopCamera();
+    const camStartMs = performance.now();
     try {
       // Subscription-enforced camera access — blocks expired subscriptions even if called directly.
       const stream = await openSubscriptionGuardedCameraStream(planStatusRef.current, mode);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
+        perfMonitorRef.current.recordCameraInit(performance.now() - camStartMs);
         const w = videoRef.current.videoWidth || 640;
         const h = videoRef.current.videoHeight || 480;
         fpsMonitorRef.current.setTierForWidth(w);
@@ -377,6 +414,19 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     setStance(next);
     stanceRef.current = next;
     saveStance(next);
+    jabDetectorRef.current.setConfig({ stance: next });
+  };
+
+  const handleSelectCameraAngle = (next: CameraAngle) => {
+    setCameraAngle(next);
+    cameraAngleRef.current = next;
+    jabDetectorRef.current.setConfig({ cameraAngle: next });
+  };
+
+  const handleRetryJab = () => {
+    setJabAssessment(null);
+    jabDetectorRef.current.reset();
+    setLiveJabPhaseLabel('Hold Guard & Throw Jab');
   };
 
   const handleToggleRecordTest = () => {
@@ -422,6 +472,9 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           setLoadStage(stage);
           setLoadProgress(pct);
         });
+        if (poseTrackerRef.current.loadDurationMs !== null) {
+          perfMonitorRef.current.recordModelLoad(poseTrackerRef.current.loadDurationMs);
+        }
       } catch (err) {
         console.error('Pose model load error:', err);
         setCameraError('Could not load the on-device pose model. Check your browser support or reload and try again.');
@@ -485,18 +538,30 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       const video = videoRef.current;
       if (video) {
         const nowMs = performance.now();
+        // Adaptive frame-budget scheduler: skips inference cleanly on overloaded mobile CPUs without blocking UI
+        if (!perfMonitorRef.current.shouldProcessFrame(nowMs)) {
+          rafRef.current = requestAnimationFrame(loop);
+          return;
+        }
+
         const rawLandmarks = poseTrackerRef.current.detect(video, nowMs);
+        if (rawLandmarks) {
+          perfMonitorRef.current.recordInference(nowMs, poseTrackerRef.current.lastLatencyMs);
+        } else {
+          perfMonitorRef.current.recordSkippedFrame();
+        }
         const dims = { width: video.videoWidth || 640, height: video.videoHeight || 480 };
 
         const fpsSample = fpsMonitorRef.current.tick(nowMs);
         if (debugMode && nowMs - lastHudMsRef.current >= 250) {
           setFps(fpsSample.fps);
+          setPerfSnap(perfMonitorRef.current.snapshot());
         }
         if (fpsSample.shouldDowngrade && fpsSample.nextTier) {
           void downgradeCameraResolution(fpsSample.nextTier.width, fpsSample.nextTier.height);
         }
 
-        const smoothed = rawLandmarks ? smootherRef.current.smooth(rawLandmarks) : null;
+        const smoothed = rawLandmarks ? adaptiveSmootherRef.current.smooth(rawLandmarks, nowMs) : null;
         if (smoothed && recorderRef.current.isRecording) {
           recorderRef.current.record(smoothed, nowMs);
           setRecordedCount(recorderRef.current.frameCount);
@@ -514,31 +579,43 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
 
         if (phaseRef.current === 'framing') {
           if (smoothed) drawSkeleton(smoothed, new Set(), dims);
-          const f = checkFraming(smoothed, dims.width, dims.height);
-          setFraming(f);
-          if (f.speech && nowMs - lastFramingSpeechMsRef.current >= 3500) {
-            lastFramingSpeechMsRef.current = nowMs;
-            const localizedFraming =
-              f.status === 'too_close'
-                ? UI_COPY[langRef.current].stepBack
-                : f.status === 'too_far'
-                  ? UI_COPY[langRef.current].comeCloser
-                  : f.speech;
-            const framingFile =
-              f.status === 'too_close'
-                ? voiceFileForCue('step_back', langRef.current)
-                : f.status === 'too_far'
-                  ? voiceFileForCue('come_closer', langRef.current)
-                  : undefined;
-            speakCue(localizedFraming, framingFile);
+          const luma = lightingSamplerRef.current.sample(video, nowMs);
+          const report = readinessCheckerRef.current.evaluate({
+            landmarks: smoothed,
+            nowMs,
+            techniqueId: 'jab',
+            stance: stanceRef.current,
+            selectedAngle: cameraAngleRef.current,
+            lightingLuma: luma,
+            videoWidth: dims.width,
+            videoHeight: dims.height,
+          });
+          // Throttle readiness React state updates (~5.5 Hz) to keep mobile UI smooth
+          if (nowMs - lastReadinessUiMsRef.current >= 180) {
+            lastReadinessUiMsRef.current = nowMs;
+            setReadiness(report);
           }
-          if (f.green) {
+          if (!report.ready && nowMs - lastFramingSpeechMsRef.current >= 4000) {
+            lastFramingSpeechMsRef.current = nowMs;
+            const distItem = report.items.find((i) => i.id === 'framing_distance');
+            if (distItem?.status === 'fail' && report.primaryMessage.includes('farther')) {
+              speakCue(UI_COPY[langRef.current].stepBack, voiceFileForCue('step_back', langRef.current));
+            } else if (distItem?.status === 'fail' && report.primaryMessage.includes('closer')) {
+              speakCue(UI_COPY[langRef.current].comeCloser, voiceFileForCue('come_closer', langRef.current));
+            }
+          }
+          if (report.ready) {
             framingOkSinceRef.current ??= nowMs;
             if (nowMs - framingOkSinceRef.current >= 800) {
-              setPhase('calibrating');
-              phaseRef.current = 'calibrating';
-              calibrator.reset();
-              speakCue(UI_COPY[langRef.current].calibratingCue, voiceFileForCue('calibrating', langRef.current));
+              if (sessionModeRef.current === 'jab_lab') {
+                // Jab Technique Lab enters live Jab analysis directly once camera readiness passes
+                beginRound(null);
+              } else {
+                setPhase('calibrating');
+                phaseRef.current = 'calibrating';
+                calibrator.reset();
+                speakCue(UI_COPY[langRef.current].calibratingCue, voiceFileForCue('calibrating', langRef.current));
+              }
             }
           } else {
             framingOkSinceRef.current = null;
@@ -585,19 +662,31 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     eventsRef.current = [];
     punchTrackerRef.current = new PunchTracker();
     guardReturnRef.current.reset();
-    smootherRef.current.reset();
+    adaptiveSmootherRef.current.reset();
+    perfMonitorRef.current.reset();
+    readinessCheckerRef.current.reset();
+    lightingSamplerRef.current.reset();
+    jabDetectorRef.current = new LiveJabDetector({
+      stance: stanceRef.current,
+      cameraAngle: cameraAngleRef.current,
+    });
+    jabConfidencesRef.current = [];
     presenceRef.current.reset();
     fpsMonitorRef.current.reset();
     finishingRef.current = false;
     personPausedRef.current = false;
     elapsedRef.current = 0;
     framingOkSinceRef.current = null;
+    lastReadinessUiMsRef.current = -Infinity;
     setPunchCount(0);
     setSnapshot(null);
+    setJabAssessment(null);
+    setJabProgress(getAttemptProgressSummary('jab'));
+    setLiveJabPhaseLabel('Hold Guard');
     setFaultFlash(null);
     setCalibMsg(null);
     setCalibProgress(0);
-    setFraming(null);
+    setReadiness(null);
     setPersonPaused(false);
     setCameraError(null);
     setCameraPermissionDenied(false);
@@ -615,6 +704,43 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     const snap = engineRef.current?.update(landmarks, nowMs) ?? null;
     if (snap?.punch) {
       guardReturnRef.current.onPunchFinished(snap.punch.side, nowMs);
+    }
+
+    // Phase 8-13: Run temporal 6-phase Jab detector & realistic camera-aware scoring
+    const jabTick = jabDetectorRef.current.update(landmarks, nowMs);
+    if (sessionModeRef.current === 'jab_lab') {
+      const phaseLabels: Record<typeof jabTick.phase, string> = {
+        starting_guard: 'Guard Ready — Throw Jab',
+        initiation: 'Launching Jab...',
+        extension: 'Extending...',
+        peak_extension: 'Peak Extension',
+        retraction: 'Retracting...',
+        recovery: 'Recovering to Guard',
+      };
+      setLiveJabPhaseLabel(phaseLabels[jabTick.phase]);
+    }
+    if (jabTick.completedAttempt) {
+      const attempt = jabTick.completedAttempt;
+      setJabAssessment(attempt);
+      if (attempt.scored && attempt.score !== null) {
+        jabConfidencesRef.current.push(attempt.confidence.score);
+        recordTechniqueAttempt({
+          techniqueId: 'jab',
+          stance: attempt.stance,
+          cameraAngle: attempt.cameraAngle,
+          score: attempt.score,
+          confidenceLevel: attempt.confidence.level,
+          confidenceScore: attempt.confidence.score,
+          topGood: attempt.feedback.good[0] ?? null,
+          topImprovement: attempt.feedback.needsImprovement[0] ?? null,
+        });
+        setJabProgress(getAttemptProgressSummary('jab'));
+        if (sessionModeRef.current === 'jab_lab') {
+          speakCue(`Jab score ${attempt.score}. ${attempt.feedback.nextAction}`);
+        }
+      } else if (sessionModeRef.current === 'jab_lab') {
+        speakCue(attempt.headline);
+      }
     }
 
     const activeArms = snap?.activeArms ?? { L: false, R: false };
@@ -688,7 +814,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       setIsRunning(false);
       setPhase('idle');
       phaseRef.current = 'idle';
-      setFraming(null);
+      setReadiness(null);
       setPersonPaused(false);
       setFaultFlash(null);
       const cv = canvasRef.current;
@@ -710,7 +836,26 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
 
     setIsSubmitting(true);
 
-    const cameraSummary = engineRef.current ? engineRef.current.summary() : undefined;
+    const rawCameraSummary = engineRef.current ? engineRef.current.summary() : undefined;
+    const avgConf =
+      jabConfidencesRef.current.length > 0
+        ? Math.round(jabConfidencesRef.current.reduce((a, b) => a + b, 0) / jabConfidencesRef.current.length)
+        : null;
+    const cameraSummary = rawCameraSummary
+      ? {
+          ...rawCameraSummary,
+          camera_angle: cameraAngleRef.current,
+          avg_confidence: avgConf,
+          confidence_level:
+            avgConf === null
+              ? undefined
+              : avgConf >= 78
+                ? ('High' as const)
+                : avgConf >= 55
+                  ? ('Medium' as const)
+                  : ('Low' as const),
+        }
+      : undefined;
     const totalPunches = cameraSummary
       ? cameraSummary.jab_count +
         cameraSummary.cross_count +
@@ -885,44 +1030,132 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
         </div>
       </div>
 
-      {/* Stance Toggle (Orthodox / Southpaw) */}
+      {/* Mode, Stance & Camera Angle Controls */}
       {!isRunning && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            backgroundColor: '#121217',
-            border: '1px solid #23232c',
-            borderRadius: '10px',
-            padding: '6px 10px',
-            marginBottom: '10px',
-          }}
-        >
-          <span style={{ fontSize: '12px', fontWeight: 700, color: '#a1a1aa' }}>STANCE</span>
-          <div style={{ display: 'flex', gap: '6px' }}>
-            {(['orthodox', 'southpaw'] as Stance[]).map((s) => (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '10px' }}>
+          {/* Training Mode Switcher */}
+          <div
+            style={{
+              display: 'flex',
+              gap: '6px',
+              backgroundColor: '#121217',
+              border: '1px solid #23232c',
+              borderRadius: '10px',
+              padding: '5px',
+            }}
+          >
+            {(
+              [
+                { id: 'jab_lab' as LiveSessionMode, label: 'Jab Technique Lab' },
+                { id: 'free_round' as LiveSessionMode, label: '3-Min Free Round' },
+              ] as const
+            ).map((m) => (
               <button
+                key={m.id}
                 type="button"
-                key={s}
-                onClick={() => handleToggleStance(s)}
-                data-testid={`stance-${s}`}
+                onClick={() => setSessionMode(m.id)}
+                data-testid={`mode-${m.id}`}
                 style={{
-                  minHeight: '44px',
-                  padding: '4px 12px',
+                  flex: 1,
+                  minHeight: '38px',
                   borderRadius: '8px',
-                  border: stance === s ? '1px solid #ff3b30' : '1px solid #2e2e3a',
-                  backgroundColor: stance === s ? '#2c1414' : '#181822',
-                  color: stance === s ? '#fff' : '#8e8e93',
+                  border: sessionMode === m.id ? '1px solid #ff3b30' : '1px solid transparent',
+                  backgroundColor: sessionMode === m.id ? '#2c1414' : 'transparent',
+                  color: sessionMode === m.id ? '#fff' : '#8e8e93',
                   fontSize: '12px',
                   fontWeight: 800,
                   cursor: 'pointer',
-                  textTransform: 'capitalize',
                 }}
               >
-                {s}
+                {m.label}
               </button>
             ))}
+          </div>
+
+          {/* Stance Toggle (Orthodox / Southpaw) */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: '#121217',
+              border: '1px solid #23232c',
+              borderRadius: '10px',
+              padding: '6px 10px',
+            }}
+          >
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#a1a1aa' }}>STANCE</span>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              {(['orthodox', 'southpaw'] as Stance[]).map((s) => (
+                <button
+                  type="button"
+                  key={s}
+                  onClick={() => handleToggleStance(s)}
+                  data-testid={`stance-${s}`}
+                  style={{
+                    minHeight: '40px',
+                    padding: '4px 12px',
+                    borderRadius: '8px',
+                    border: stance === s ? '1px solid #ff3b30' : '1px solid #2e2e3a',
+                    backgroundColor: stance === s ? '#2c1414' : '#181822',
+                    color: stance === s ? '#fff' : '#8e8e93',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    textTransform: 'capitalize',
+                  }}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Camera Angle Selector (Phase 9) */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: '#121217',
+              border: '1px solid #23232c',
+              borderRadius: '10px',
+              padding: '6px 10px',
+              gap: '8px',
+            }}
+          >
+            <span style={{ fontSize: '11px', fontWeight: 700, color: '#a1a1aa', whiteSpace: 'nowrap' }}>
+              CAMERA ANGLE
+            </span>
+            <div style={{ display: 'flex', gap: '5px', flex: 1, justifyContent: 'flex-end' }}>
+              {(
+                [
+                  { id: '45-degree' as CameraAngle, label: '45° (Best)' },
+                  { id: 'side' as CameraAngle, label: 'Side' },
+                  { id: 'front' as CameraAngle, label: 'Front' },
+                ] as const
+              ).map((ang) => (
+                <button
+                  type="button"
+                  key={ang.id}
+                  onClick={() => handleSelectCameraAngle(ang.id)}
+                  data-testid={`camera-angle-${ang.id}`}
+                  style={{
+                    minHeight: '36px',
+                    padding: '4px 8px',
+                    borderRadius: '8px',
+                    border: cameraAngle === ang.id ? '1px solid #ff9500' : '1px solid #2e2e3a',
+                    backgroundColor: cameraAngle === ang.id ? '#2b1e10' : '#181822',
+                    color: cameraAngle === ang.id ? '#fff' : '#8e8e93',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {ang.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -1011,6 +1244,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             }}
           >
             {fps} FPS {resLabel ? `· ${resLabel}` : ''}
+            {perfSnap ? ` · ${perfSnap.avgInferenceMs}ms · drop:${perfSnap.droppedFrames}` : ''}
           </div>
         )}
 
@@ -1050,58 +1284,47 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           </div>
         )}
 
-        {/* Framing Guide Outline Overlay */}
+        {/* Camera Readiness Preflight Overlay (Phase 7) */}
         {isRunning && phase === 'framing' && (
           <div
             data-testid="framing-guide"
             style={{
               position: 'absolute',
               inset: 0,
-              pointerEvents: 'none',
               display: 'flex',
               flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
+              justifyContent: 'space-between',
+              padding: '54px 12px 12px 12px',
               zIndex: 11,
             }}
           >
-            <svg viewBox="0 0 240 320" style={{ width: '82%', height: '82%' }}>
-              <ellipse
-                cx="120"
-                cy="62"
-                rx="26"
-                ry="32"
-                fill="none"
-                stroke={framing?.green ? '#34c759' : '#ff9500'}
-                strokeWidth="3"
-                strokeDasharray={framing?.green ? undefined : '8 6'}
-              />
-              <path
-                d="M 65 110 Q 120 96 175 110 L 185 210 L 160 215 L 154 148 L 150 285 L 90 285 L 86 148 L 80 215 L 55 210 Z"
-                fill="none"
-                stroke={framing?.green ? '#34c759' : '#ff9500'}
-                strokeWidth="3"
-                strokeDasharray={framing?.green ? undefined : '8 6'}
-              />
-            </svg>
-            <div
-              style={{
-                position: 'absolute',
-                bottom: '16px',
-                left: '16px',
-                right: '16px',
-                backgroundColor: 'rgba(0,0,0,0.82)',
-                border: `1px solid ${framing?.green ? '#34c759' : '#ff9500'}`,
-                color: framing?.green ? '#34c759' : '#fff',
-                borderRadius: '10px',
-                padding: '10px 12px',
-                fontSize: '15px',
-                fontWeight: 700,
-                textAlign: 'center',
-              }}
-            >
-              {framing?.message ?? 'Step inside the outline.'}
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+              <svg viewBox="0 0 240 240" style={{ width: '58%', height: '100%', maxHeight: '190px' }}>
+                <ellipse
+                  cx="120"
+                  cy="54"
+                  rx="24"
+                  ry="28"
+                  fill="none"
+                  stroke={readiness?.ready ? '#34c759' : '#ff9500'}
+                  strokeWidth="3"
+                  strokeDasharray={readiness?.ready ? undefined : '8 6'}
+                />
+                <path
+                  d="M 65 98 Q 120 84 175 98 L 185 188 L 160 192 L 154 134 L 150 225 L 90 225 L 86 134 L 80 192 L 55 188 Z"
+                  fill="none"
+                  stroke={readiness?.ready ? '#34c759' : '#ff9500'}
+                  strokeWidth="3"
+                  strokeDasharray={readiness?.ready ? undefined : '8 6'}
+                />
+              </svg>
             </div>
+            <CameraReadinessPanel
+              compact
+              report={readiness}
+              selectedAngle={cameraAngle}
+              onSelectAngle={handleSelectCameraAngle}
+            />
           </div>
         )}
 
@@ -1290,7 +1513,9 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
                 data-testid="box-personal-analysis"
                 style={{ fontSize: '12px', fontWeight: 800, color: '#a7f3d0', textAlign: 'center' }}
               >
-                {formatPersonalScoreLine(displayName, snapshot.score)}
+                {sessionMode === 'jab_lab'
+                  ? `${liveJabPhaseLabel} · ${cameraAngle.toUpperCase()} (${stance})`
+                  : formatPersonalScoreLine(displayName, snapshot.score)}
               </div>
             )}
             <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
@@ -1314,6 +1539,15 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           </div>
         )}
       </div>
+
+      {/* Realistic Jab Assessment, Feedback, Attempt History & Phase Comparison (Phases 10-15) */}
+      {jabAssessment && (
+        <JabScorePanel
+          assessment={jabAssessment}
+          progress={jabProgress}
+          onRetry={handleRetryJab}
+        />
+      )}
 
       {/* Debug: Record Test Landmark Stream (only with ?debug=1) */}
       {debugMode && (
@@ -1441,7 +1675,11 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             }}
           >
             <Play size={18} fill="#fff" />
-            {isStarting ? 'STARTING CAMERA & AI MODEL...' : 'START BOXING SESSION (3:00)'}
+            {isStarting
+              ? 'STARTING CAMERA & AI MODEL...'
+              : sessionMode === 'jab_lab'
+                ? 'START JAB TECHNIQUE ANALYSIS'
+                : 'START BOXING SESSION (3:00)'}
           </button>
         ) : (
           <button

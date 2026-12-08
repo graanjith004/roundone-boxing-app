@@ -277,6 +277,12 @@ export interface CameraStats {
   stance: Stance;
   /** Where the reference ranges came from. */
   reference: typeof REFERENCE_SOURCE;
+  /** Selected camera angle during the session (Phase 9). */
+  camera_angle?: 'front' | '45-degree' | 'side';
+  /** Mean analysis confidence across evaluated Jab attempts (Phase 12). */
+  avg_confidence?: number | null;
+  /** Confidence tier label for the session. */
+  confidence_level?: 'High' | 'Medium' | 'Low';
 }
 
 interface ArmState {

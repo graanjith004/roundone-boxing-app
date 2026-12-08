@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Zap, Repeat, HeartHandshake, ArrowRight, ChevronDown, ChevronUp, Lock } from 'lucide-react';
+import { Zap, Repeat, HeartHandshake, ArrowRight, ChevronDown, ChevronUp, Lock, ShieldCheck, Trophy } from 'lucide-react';
 import { RoundReview } from '../types';
 import { FormBars } from '../components/FormBars';
 import { DrillDemo } from '../components/DrillDemo';
 import { REFERENCE_LABEL } from '../live/reference';
+import { getAttemptProgressSummary } from '../live/attemptHistory';
 import { GEMINI_STATIC_NOTICE } from '../data/mode';
 import { Language } from '../lib/i18n';
 import { VoiceCoach } from '../lib/audioQueue';
@@ -42,6 +43,7 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
   const [showMoreFixes, setShowMoreFixes] = useState(false);
   const displayName = sanitizeUserName(userName);
   const displayScore = review.camera ? review.camera.avg_form_score : review.total_score;
+  const jabProgress = getAttemptProgressSummary('jab');
 
   const guardPct = review.camera ? review.camera.avg_guard : Math.round((review.parts.guard / 20) * 100);
   const jabPct = review.camera ? review.camera.avg_jab : Math.round((review.parts.technique / 20) * 100);
@@ -106,10 +108,74 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
         </div>
         <div style={{ fontSize: '12px', color: '#9ba1a6', marginTop: '6px' }}>
           {review.camera
-            ? `Camera form score (${review.camera.stance} · ${review.camera.calibrated ? 'calibrated' : 'uncalibrated'}) · Round score ${review.total_score}/100`
+            ? `Camera form score (${review.camera.stance}${review.camera.camera_angle ? ` · ${review.camera.camera_angle}` : ''} · ${review.camera.calibrated ? 'calibrated' : 'uncalibrated'}) · Round score ${review.total_score}/100`
             : `Computed deterministically · ${review.punch_count} punches in ${review.duration_sec}s`}
         </div>
+        {review.camera?.confidence_level && (
+          <div
+            data-testid="summary-confidence-badge"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              marginTop: '8px',
+              fontSize: '11px',
+              fontWeight: 800,
+              color:
+                review.camera.confidence_level === 'High'
+                  ? '#34c759'
+                  : review.camera.confidence_level === 'Medium'
+                    ? '#ffb800'
+                    : '#ff453a',
+              backgroundColor: '#12121a',
+              border: '1px solid #2c2c3c',
+              borderRadius: '999px',
+              padding: '3px 10px',
+            }}
+          >
+            <ShieldCheck size={12} />
+            Analysis Confidence: {review.camera.confidence_level}
+            {typeof review.camera.avg_confidence === 'number' ? ` (${review.camera.avg_confidence}%)` : ''}
+          </div>
+        )}
       </div>
+
+      {jabProgress.totalAttempts > 0 && (
+        <div
+          data-testid="summary-jab-progress"
+          style={{
+            backgroundColor: '#131317',
+            border: '1px solid #2b2b3a',
+            borderRadius: '14px',
+            padding: '12px 14px',
+            marginBottom: '16px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '8px',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '11px', fontWeight: 800, color: '#a1a1aa' }}>JAB TECHNIQUE PROGRESS</div>
+            <div style={{ fontSize: '13px', fontWeight: 700, color: '#fff', marginTop: '2px' }}>
+              {jabProgress.totalAttempts} evaluated {jabProgress.totalAttempts === 1 ? 'attempt' : 'attempts'}
+              {jabProgress.improvementFromFirst !== null
+                ? ` · ${jabProgress.improvementFromFirst >= 0 ? `+${jabProgress.improvementFromFirst}` : jabProgress.improvementFromFirst} pts since #1`
+                : ''}
+            </div>
+          </div>
+          {jabProgress.personalBest && (
+            <div style={{ textAlign: 'right' }}>
+              <div style={{ fontSize: '10px', color: '#ffb800', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                <Trophy size={11} /> PERSONAL BEST
+              </div>
+              <div style={{ fontSize: '20px', fontWeight: 900, color: '#fff', lineHeight: 1.1 }}>
+                {jabProgress.personalBest.score}/100
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {review.source === 'browser' && (
         <div

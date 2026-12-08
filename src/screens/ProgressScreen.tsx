@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { TrendingUp, AlertOctagon, Calendar, Zap, CheckCircle, Clock } from 'lucide-react';
+import { TrendingUp, AlertOctagon, Calendar, Zap, CheckCircle, Clock, Trophy } from 'lucide-react';
 import { WeeklyTrend } from '../types';
 import { dataService } from '../data';
 import {
@@ -7,17 +7,22 @@ import {
   getLast7DaysActivity,
   msUntilNextMidnight,
 } from '../lib/activity';
+import { AttemptProgressSummary, getAttemptProgressSummary } from '../live/attemptHistory';
 
 export const ProgressScreen: React.FC = () => {
   const [trends, setTrends] = useState<WeeklyTrend[]>([]);
   const [last7Days, setLast7Days] = useState<DailyActivityPoint[]>(() => getLast7DaysActivity());
+  const [jabProgress, setJabProgress] = useState<AttemptProgressSummary>(() => getAttemptProgressSummary('jab'));
 
   useEffect(() => {
     dataService.getWeeklyTrends().then(setTrends);
   }, []);
 
   useEffect(() => {
-    const refresh = () => setLast7Days(getLast7DaysActivity());
+    const refresh = () => {
+      setLast7Days(getLast7DaysActivity());
+      setJabProgress(getAttemptProgressSummary('jab'));
+    };
     refresh();
 
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -154,6 +159,72 @@ export const ProgressScreen: React.FC = () => {
           <p style={{ margin: '10px 0 0 0', fontSize: '11px', color: '#8e8e93' }}>
             Finish a round to track daily training minutes here.
           </p>
+        )}
+      </div>
+
+      {/* Real Jab Technique Attempt History (Phase 14) */}
+      <div
+        data-testid="jab-progress-card"
+        style={{
+          backgroundColor: '#131317',
+          border: '1px solid #2b2b3a',
+          borderRadius: '14px',
+          padding: '16px',
+          marginBottom: '16px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Trophy size={15} color="#ffb800" />
+            <span style={{ fontSize: '13px', fontWeight: 800, color: '#e4e4e7' }}>JAB TECHNIQUE &middot; REAL ATTEMPTS</span>
+          </div>
+          {jabProgress.personalBest && (
+            <span style={{ fontSize: '12px', color: '#34c759', fontWeight: 800 }}>
+              Best: {jabProgress.personalBest.score}/100
+            </span>
+          )}
+        </div>
+
+        {jabProgress.totalAttempts === 0 ? (
+          <p style={{ margin: 0, fontSize: '12px', color: '#8e8e93', lineHeight: 1.45 }}>
+            No evaluated Jab attempts recorded yet on this device. Open the Box tab and complete a Jab Technique Lab attempt to track real improvement here.
+          </p>
+        ) : (
+          <div>
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '10px', fontSize: '12px', color: '#d1d1d6', flexWrap: 'wrap' }}>
+              <span>Attempts: <strong style={{ color: '#fff' }}>{jabProgress.totalAttempts}</strong></span>
+              {jabProgress.previous && (
+                <span>Previous: <strong style={{ color: '#fff' }}>{jabProgress.previous.score}</strong></span>
+              )}
+              {jabProgress.latest && (
+                <span>Latest: <strong style={{ color: '#fff' }}>{jabProgress.latest.score}</strong></span>
+              )}
+              {jabProgress.improvementFromFirst !== null && (
+                <span style={{ color: jabProgress.improvementFromFirst >= 0 ? '#34c759' : '#ff6b63', fontWeight: 800 }}>
+                  Improvement: {jabProgress.improvementFromFirst >= 0 ? `+${jabProgress.improvementFromFirst}` : jabProgress.improvementFromFirst} pts
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: '6px', overflowX: 'auto' }}>
+              {jabProgress.attempts.slice(-6).map((att) => (
+                <div
+                  key={att.id}
+                  style={{
+                    flex: '1 1 54px',
+                    backgroundColor: '#1a1a23',
+                    border: '1px solid #2b2b3a',
+                    borderRadius: '8px',
+                    padding: '6px 4px',
+                    textAlign: 'center',
+                  }}
+                >
+                  <div style={{ fontSize: '10px', color: '#8e8e93', fontWeight: 700 }}>#{att.attemptNumber}</div>
+                  <div style={{ fontSize: '16px', fontWeight: 900, color: '#fff' }}>{att.score}</div>
+                  <div style={{ fontSize: '9px', color: '#a1a1aa' }}>{att.confidenceLevel}</div>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
       </div>
 

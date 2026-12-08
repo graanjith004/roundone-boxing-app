@@ -57,6 +57,8 @@ export class PoseTracker {
   private detector: PoseDetector | null = null;
   private lastVideoTime = -1;
   private lastTimestampMs = -1;
+  private lastInferenceMs = 0;
+  private modelLoadMs: number | null = null;
   private readonly createDetector: (onProgress?: LoadProgressCallback) => Promise<PoseDetector>;
 
   constructor(options: PoseTrackerOptions = {}) {
@@ -67,12 +69,23 @@ export class PoseTracker {
     return this.detector !== null;
   }
 
+  get lastLatencyMs(): number {
+    return this.lastInferenceMs;
+  }
+
+  get loadDurationMs(): number | null {
+    return this.modelLoadMs;
+  }
+
   async init(onProgress?: LoadProgressCallback): Promise<void> {
     if (this.detector) {
       onProgress?.('Pose model ready', 100);
       return;
     }
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.detector = await this.createDetector(onProgress);
+    const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.modelLoadMs = Math.max(0, Math.round(t1 - t0));
   }
 
   /**
@@ -88,7 +101,10 @@ export class PoseTracker {
     this.lastVideoTime = video.currentTime;
     this.lastTimestampMs = timestampMs;
 
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const result = this.detector.detectForVideo(video, timestampMs);
+    const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.lastInferenceMs = Math.max(0, t1 - t0);
     const first = result.landmarks[0];
     if (!first || first.length < 33) return null;
     return first.map((l) => ({ x: l.x, y: l.y, z: l.z, visibility: l.visibility }));
@@ -99,5 +115,6 @@ export class PoseTracker {
     this.detector = null;
     this.lastVideoTime = -1;
     this.lastTimestampMs = -1;
+    this.lastInferenceMs = 0;
   }
 }
