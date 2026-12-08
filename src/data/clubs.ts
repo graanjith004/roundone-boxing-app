@@ -716,6 +716,14 @@ export function getClubById(clubId: string | null | undefined): BoxingClub | nul
   return BOXING_CLUBS.find((c) => c.id === clubId) ?? null;
 }
 
+/**
+ * Only UNFC Boxing (the coach-account club) is a real club. Every other
+ * listing is invented demo content and must be labelled "Sample" on screen.
+ */
+export function isSampleListing(club: BoxingClub): boolean {
+  return !club.isCoachSampleClub;
+}
+
 export function getSampleCoachClub(): BoxingClub {
   return BOXING_CLUBS.find((c) => c.id === SAMPLE_CLUB_A_ID) ?? BOXING_CLUBS[0];
 }

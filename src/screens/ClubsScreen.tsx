@@ -27,6 +27,7 @@ import {
   ClubTrainingVideo,
   ClubVideoCategory,
   getClubMoveSetDurationSec,
+  isSampleListing,
   resolveClubFrameUrl,
 } from '../data/clubs';
 import {
@@ -544,7 +545,25 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
             <div>
-              <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 900, color: '#111318' }}>{previewClub.name}</h1>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 900, color: '#111318' }}>{previewClub.name}</h1>
+                {isSampleListing(previewClub) && (
+                      <span
+                        data-testid={`club-detail-demo-badge-${previewClub.id}`}
+                        title="Demo listing, not a real club"
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          color: '#92400e',
+                          backgroundColor: '#fef3c7',
+                          borderRadius: '999px',
+                          padding: '2px 8px',
+                        }}
+                      >
+                        SAMPLE
+                      </span>
+                    )}
+              </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
                 <MapPin size={13} color="#2557ff" />
                 <span>
@@ -1582,6 +1601,12 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
       <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', marginBottom: '10px' }}>
         {filteredClubs.length} {filteredClubs.length === 1 ? 'boxing club' : 'boxing clubs'} nearby &bull; Join any club to become a Student
       </div>
+      <div
+        data-testid="clubs-sample-note"
+        style={{ fontSize: '11px', color: '#92400e', backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: '10px', padding: '6px 10px', marginBottom: '10px' }}
+      >
+        UNFC Boxing is a real club. Clubs marked SAMPLE are demo listings to show how the marketplace will look.
+      </div>
 
       {/* Club Cards List */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -1603,6 +1628,22 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                     <h2 style={{ margin: 0, fontSize: '17px', fontWeight: 900, color: '#111318' }}>{club.name}</h2>
+                    {isSampleListing(club) && (
+                      <span
+                        data-testid={`club-demo-badge-${club.id}`}
+                        title="Demo listing, not a real club"
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          color: '#92400e',
+                          backgroundColor: '#fef3c7',
+                          borderRadius: '999px',
+                          padding: '2px 8px',
+                        }}
+                      >
+                        SAMPLE
+                      </span>
+                    )}
                     {club.isCoachSampleClub && (
                       <span
                         data-testid={`club-sample-badge-${club.id}`}

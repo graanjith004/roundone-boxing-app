@@ -127,6 +127,10 @@ describe('UI render smoke tests', () => {
     expect(discoveryHtml).toContain('data-testid="clubs-discovery-screen"');
     expect(discoveryHtml).toContain('data-testid="club-search-input"');
     expect(discoveryHtml).toContain('Madras Boxing Club');
+    // Invented clubs are labelled SAMPLE; the real UNFC club is not.
+    expect(discoveryHtml).toContain('data-testid="clubs-sample-note"');
+    expect(discoveryHtml).toContain('data-testid="club-demo-badge-gym-1"');
+    expect(discoveryHtml).not.toContain('data-testid="club-demo-badge-sample-club-a"');
 
     const studentHtml = renderToStaticMarkup(
       <ClubsScreen membership={sampleMembership} onMembershipChange={noop} />,

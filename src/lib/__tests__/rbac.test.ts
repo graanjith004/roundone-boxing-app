@@ -26,6 +26,8 @@ import {
   SAMPLE_CLUB_A_ID,
   SAMPLE_CLUB_A_MOVESET,
   getClubMoveSetDurationSec,
+  BOXING_CLUBS,
+  isSampleListing,
 } from '../../data/clubs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -187,5 +189,13 @@ describe('Coach RBAC live store (create club, publish video, assign & monitor st
     expect(reset).toHaveLength(6);
     expect(reset[0].id).toBe('sca-move-1-stance');
     expect(reset.every((m) => m.enabled)).toBe(true);
+  });
+});
+
+describe('Sample listings', () => {
+  it('marks every club except UNFC Boxing as a sample listing', () => {
+    const real = BOXING_CLUBS.filter((c) => !isSampleListing(c));
+    expect(real.map((c) => c.id)).toEqual([SAMPLE_CLUB_A_ID]);
+    expect(BOXING_CLUBS.filter(isSampleListing).length).toBe(BOXING_CLUBS.length - 1);
   });
 });
