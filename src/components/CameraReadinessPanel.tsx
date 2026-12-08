@@ -131,7 +131,26 @@ export const CameraReadinessPanel: React.FC<CameraReadinessPanelProps> = ({
             lineHeight: 1.35,
           }}
         >
-          {report.primaryMessage}
+          <div>{report.primaryMessage}</div>
+          {report.lightingAssessment &&
+            !report.lightingAssessment.allowScoring &&
+            report.lightingAssessment.tips.length > 0 && (
+              <div
+                data-testid="readiness-lighting-tips"
+                style={{
+                  marginTop: '6px',
+                  paddingTop: '6px',
+                  borderTop: '1px solid rgba(254, 202, 202, 0.2)',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  color: '#fef3c7',
+                }}
+              >
+                {report.lightingAssessment.tips.slice(0, 2).map((tip, idx) => (
+                  <div key={idx}>&bull; {tip}</div>
+                ))}
+              </div>
+            )}
         </div>
       )}
 

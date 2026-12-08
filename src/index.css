@@ -3,15 +3,21 @@
 @tailwind utilities;
 
 :root {
-  --bg-primary: #0a0a0c;
-  --bg-card: #131317;
-  --bg-card-hover: #1c1c22;
-  --accent: #ff3b30;
-  --accent-gold: #ffb800;
-  --accent-green: #34c759;
-  --text-primary: #ffffff;
-  --text-secondary: #9ba1a6;
-  --border: #23232a;
+  --bg-primary: #f5f7fb;
+  --bg-card: #ffffff;
+  --bg-card-subtle: #f0f3f9;
+  --bg-card-hover: #eef2fa;
+  --accent: #2557ff;
+  --accent-soft: #eef2ff;
+  --accent-dark: #111318;
+  --accent-gold: #f59e0b;
+  --accent-green: #16a34a;
+  --accent-red: #ef4444;
+  --text-primary: #111318;
+  --text-secondary: #64748b;
+  --border: #e6ebf2;
+  --shadow-card: 0 8px 24px rgba(15, 23, 42, 0.05);
+  --shadow-nav: 0 -6px 24px rgba(15, 23, 42, 0.07);
 }
 
 * {
@@ -57,6 +63,6 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2a2a35;
+  background: #cbd5e1;
   border-radius: 2px;
 }

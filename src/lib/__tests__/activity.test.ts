@@ -4,8 +4,10 @@ import {
   WORKOUTS_STORAGE_KEY,
   clearFallbackMemoryStorage,
   computeCurrentStreak,
+  formatTrainingDuration,
   getActivitySummary,
   getLast7DaysActivity,
+  getPeriodActivitySummary,
   loadActivitySummary,
   loadWorkouts,
   msUntilNextMidnight,
@@ -215,5 +217,53 @@ describe('activity.ts: streak and summary calculations', () => {
     expect(points[0].date).toBe('2026-11-14');
     expect(points[5]).toMatchObject({ date: '2026-11-19', minutes: 3, workouts: 1, isToday: false });
     expect(points[6]).toMatchObject({ date: '2026-11-20', minutes: 9, workouts: 2, isToday: true, dayLabel: 'Today' });
+  });
+
+  it('computes weekly and monthly period summaries with what was trained and duration formatting', () => {
+    const storage = createMemoryStorage();
+    const now = new Date(2026, 10, 20, 18, 0, 0); // Fri Nov 20, 2026 (week starts Mon Nov 16)
+
+    // Earlier in November (month only, not this week)
+    saveWorkout(
+      { date: '2026-11-05', segmentsDone: 7, minutes: 13, title: 'Day 1: Boxing Foundations', category: 'guided' },
+      { storage, now },
+    );
+    // This week
+    saveWorkout(
+      { date: '2026-11-19', segmentsDone: 3, minutes: 8, title: 'Madras Boxing Club: High Guard', category: 'club_video', clubId: 'gym-1' },
+      { storage, now },
+    );
+    saveWorkout(
+      { date: '2026-11-20', segmentsDone: 1, minutes: 4, title: 'Live AI Boxing Round', category: 'live_box' },
+      { storage, now },
+    );
+    saveWorkout(
+      { date: '2026-11-20', segmentsDone: 3, minutes: 8, title: 'Madras Boxing Club: High Guard', category: 'club_video', clubId: 'gym-1' },
+      { storage, now },
+    );
+
+    const workouts = loadWorkouts(storage);
+    const week = getPeriodActivitySummary(workouts, 'week', now);
+    const month = getPeriodActivitySummary(workouts, 'month', now);
+
+    expect(week.currentStreak).toBe(2);
+    expect(week.daysTrained).toBe(2);
+    expect(week.totalMinutes).toBe(20);
+    expect(week.trainedItems).toHaveLength(2);
+    expect(week.trainedItems[0]).toMatchObject({
+      title: 'Madras Boxing Club: High Guard',
+      category: 'club_video',
+      sessions: 2,
+      totalMinutes: 16,
+    });
+
+    expect(month.daysTrained).toBe(3);
+    expect(month.totalMinutes).toBe(33);
+    expect(month.trainedItems).toHaveLength(3);
+
+    expect(formatTrainingDuration(0)).toBe('0 min');
+    expect(formatTrainingDuration(45)).toBe('45 min');
+    expect(formatTrainingDuration(60)).toBe('1h');
+    expect(formatTrainingDuration(95)).toBe('1h 35m');
   });
 });

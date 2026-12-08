@@ -1,6 +1,19 @@
 import { PlanStatus, SubscriptionStatus } from './plan';
 
-export type AppTab = 'home' | 'live' | 'summary' | 'progress' | 'coach' | 'talk' | 'plans';
+export type AppTab =
+  | 'home'
+  | 'clubs'
+  | 'train'
+  | 'live'
+  | 'summary'
+  | 'progress'
+  | 'coach'
+  | 'coach_overview'
+  | 'coach_clubs'
+  | 'coach_students'
+  | 'coach_monitor'
+  | 'talk'
+  | 'plans';
 
 export type GatedFeature =
   | 'ai_camera'
@@ -153,13 +166,27 @@ export function resolveAuthorizedTab(
   };
 }
 
-/** Parses direct tab deep-links like ?tab=live, ?tab=box, #box, #live, or #talk. */
+/** Parses direct tab deep-links like ?tab=clubs, ?tab=train, ?tab=box, #live, or #coach. */
 export function parseRequestedTabFromLocation(search: string, hash: string): AppTab | null {
   const params = new URLSearchParams(search);
   const raw = (params.get('tab') || hash.replace(/^#\/?/, '')).trim().toLowerCase();
   if (!raw) return null;
   if (raw === 'box' || raw === 'live') return 'live';
-  if (raw === 'home' || raw === 'summary' || raw === 'progress' || raw === 'coach' || raw === 'talk' || raw === 'plans') {
+  if (raw === 'club' || raw === 'clubs') return 'clubs';
+  if (raw === 'coach-portal') return 'coach_overview';
+  if (
+    raw === 'home' ||
+    raw === 'train' ||
+    raw === 'summary' ||
+    raw === 'progress' ||
+    raw === 'coach' ||
+    raw === 'coach_overview' ||
+    raw === 'coach_clubs' ||
+    raw === 'coach_students' ||
+    raw === 'coach_monitor' ||
+    raw === 'talk' ||
+    raw === 'plans'
+  ) {
     return raw;
   }
   return null;

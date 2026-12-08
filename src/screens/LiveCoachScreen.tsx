@@ -35,7 +35,10 @@ import { CameraAngle } from '../live/referenceLibrary';
 import {
   CameraReadinessChecker,
   CameraReadinessReport,
+  LightingAssessment,
+  LightingGuard,
   LightingSampler,
+  assessLighting,
 } from '../live/cameraReadiness';
 import { JabAssessment, LiveJabDetector } from '../live/jabAnalyzer';
 import {
@@ -69,6 +72,7 @@ import {
 } from '../lib/audioQueue';
 import { FormBars } from '../components/FormBars';
 import { CameraReadinessPanel } from '../components/CameraReadinessPanel';
+import { LightingGuidanceOverlay } from '../components/LightingGuidanceOverlay';
 import { JabScorePanel } from '../components/JabScorePanel';
 import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
 import { HealthDisclaimer } from '../components/HealthDisclaimer';
@@ -173,6 +177,8 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const [loadStage, setLoadStage] = useState<string>('');
   const [loadProgress, setLoadProgress] = useState<number>(0);
   const [personPaused, setPersonPaused] = useState(false);
+  const [lightingPaused, setLightingPaused] = useState(false);
+  const [liveLighting, setLiveLighting] = useState<LightingAssessment | null>(null);
   const [phase, setPhase] = useState<LivePhase>('idle');
   const [readiness, setReadiness] = useState<CameraReadinessReport | null>(null);
   const [jabAssessment, setJabAssessment] = useState<JabAssessment | null>(null);
@@ -204,6 +210,9 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const perfMonitorRef = useRef<PosePerformanceMonitor>(new PosePerformanceMonitor());
   const readinessCheckerRef = useRef<CameraReadinessChecker>(new CameraReadinessChecker());
   const lightingSamplerRef = useRef<LightingSampler>(new LightingSampler());
+  const lightingGuardRef = useRef<LightingGuard>(new LightingGuard(2, 2));
+  const lightingPausedRef = useRef(false);
+  const lastLightingSpeechMsRef = useRef(-Infinity);
   const jabDetectorRef = useRef<LiveJabDetector>(
     new LiveJabDetector({ stance: stanceRef.current, cameraAngle: cameraAngleRef.current }),
   );
@@ -512,7 +521,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       speakCue(UI_COPY[langRef.current].boxCue, voiceFileForCue('box', langRef.current));
 
       timerRef.current = setInterval(() => {
-        if (personPausedRef.current) return;
+        if (personPausedRef.current || lightingPausedRef.current) return;
         elapsedRef.current += 1;
         const remaining = Math.max(0, CAMERA_ROUND_SEC - elapsedRef.current);
         setTimeLeft(remaining);
@@ -577,16 +586,24 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           }
         }
 
+        // Continuous on-device lighting quality monitoring across framing, calibration, and live boxing
+        const detailedLight = lightingSamplerRef.current.sampleDetailed(video, nowMs);
+        const lightAssessment = detailedLight ? assessLighting(detailedLight) : null;
+        const lightGuard = lightingGuardRef.current.update(lightAssessment);
+        if (lightAssessment) {
+          jabDetectorRef.current.setConfig({ lighting: lightAssessment });
+        }
+
         if (phaseRef.current === 'framing') {
           if (smoothed) drawSkeleton(smoothed, new Set(), dims);
-          const luma = lightingSamplerRef.current.sample(video, nowMs);
           const report = readinessCheckerRef.current.evaluate({
             landmarks: smoothed,
             nowMs,
             techniqueId: 'jab',
             stance: stanceRef.current,
             selectedAngle: cameraAngleRef.current,
-            lightingLuma: luma,
+            lighting: lightAssessment,
+            lightingLuma: detailedLight?.meanLuma ?? null,
             videoWidth: dims.width,
             videoHeight: dims.height,
           });
@@ -595,10 +612,12 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             lastReadinessUiMsRef.current = nowMs;
             setReadiness(report);
           }
-          if (!report.ready && nowMs - lastFramingSpeechMsRef.current >= 4000) {
+          if (!report.ready && nowMs - lastFramingSpeechMsRef.current >= 4500) {
             lastFramingSpeechMsRef.current = nowMs;
             const distItem = report.items.find((i) => i.id === 'framing_distance');
-            if (distItem?.status === 'fail' && report.primaryMessage.includes('farther')) {
+            if (lightAssessment && !lightAssessment.allowScoring && lightAssessment.speechCue) {
+              speakCue(lightAssessment.speechCue);
+            } else if (distItem?.status === 'fail' && report.primaryMessage.includes('farther')) {
               speakCue(UI_COPY[langRef.current].stepBack, voiceFileForCue('step_back', langRef.current));
             } else if (distItem?.status === 'fail' && report.primaryMessage.includes('closer')) {
               speakCue(UI_COPY[langRef.current].comeCloser, voiceFileForCue('come_closer', langRef.current));
@@ -621,19 +640,45 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             framingOkSinceRef.current = null;
           }
         } else if (phaseRef.current === 'calibrating') {
-          if (smoothed) drawSkeleton(smoothed, new Set(), dims);
-          const st = calibrator.add(smoothed, nowMs);
-          if (st.status === 'running') {
-            setCalibProgress(Math.round(st.progress * 100));
-          } else if (st.status === 'failed') {
-            setCalibMsg(st.reason);
+          if (lightAssessment && !lightAssessment.allowScoring) {
+            setCalibMsg(lightAssessment.guidance);
             setCalibProgress(0);
             calibrator.reset();
           } else {
-            beginRound(st.baseline);
+            if (smoothed) drawSkeleton(smoothed, new Set(), dims);
+            const st = calibrator.add(smoothed, nowMs);
+            if (st.status === 'running') {
+              setCalibProgress(Math.round(st.progress * 100));
+            } else if (st.status === 'failed') {
+              setCalibMsg(st.reason);
+              setCalibProgress(0);
+              calibrator.reset();
+            } else {
+              beginRound(st.baseline);
+            }
           }
-        } else if (smoothed && !presence.paused) {
-          processFrame(smoothed, (nowMs - roundStartMsRef.current) / 1000, dims);
+        } else {
+          // Running phase: pause scoring immediately if lighting drops, backlights, or glares mid-round!
+          if (lightGuard.paused !== lightingPausedRef.current) {
+            lightingPausedRef.current = lightGuard.paused;
+            setLightingPaused(lightGuard.paused);
+            if (lightGuard.paused) {
+              jabDetectorRef.current.reset();
+              const c = canvasRef.current;
+              c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+            }
+          }
+          if (lightAssessment && nowMs - lastReadinessUiMsRef.current >= 400) {
+            lastReadinessUiMsRef.current = nowMs;
+            setLiveLighting(lightAssessment);
+          }
+          if (lightGuard.paused && lightAssessment?.speechCue && nowMs - lastLightingSpeechMsRef.current >= 8000) {
+            lastLightingSpeechMsRef.current = nowMs;
+            speakCue(lightAssessment.speechCue);
+          }
+          if (smoothed && !presence.paused && !lightGuard.paused) {
+            processFrame(smoothed, (nowMs - roundStartMsRef.current) / 1000, dims);
+          }
         }
       }
       rafRef.current = requestAnimationFrame(loop);
@@ -666,6 +711,11 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     perfMonitorRef.current.reset();
     readinessCheckerRef.current.reset();
     lightingSamplerRef.current.reset();
+    lightingGuardRef.current.reset();
+    lightingPausedRef.current = false;
+    lastLightingSpeechMsRef.current = -Infinity;
+    setLightingPaused(false);
+    setLiveLighting(null);
     jabDetectorRef.current = new LiveJabDetector({
       stance: stanceRef.current,
       cameraAngle: cameraAngleRef.current,
@@ -816,6 +866,9 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       phaseRef.current = 'idle';
       setReadiness(null);
       setPersonPaused(false);
+      setLightingPaused(false);
+      setLiveLighting(null);
+      lightingPausedRef.current = false;
       setFaultFlash(null);
       const cv = canvasRef.current;
       cv?.getContext('2d')?.clearRect(0, 0, cv.width, cv.height);
@@ -827,6 +880,9 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     setPhase('idle');
     phaseRef.current = 'idle';
     setPersonPaused(false);
+    setLightingPaused(false);
+    setLiveLighting(null);
+    lightingPausedRef.current = false;
     setFaultFlash(null);
     stopCamera();
     const c = canvasRef.current;
@@ -884,11 +940,12 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       >
         <div
           style={{
-            background: 'linear-gradient(145deg, #1f1314 0%, #111116 100%)',
-            border: '1px solid #632222',
-            borderRadius: '16px',
+            backgroundColor: '#ffffff',
+            border: '1px solid #eceff5',
+            borderRadius: '22px',
             padding: '24px 18px',
             textAlign: 'center',
+            boxShadow: '0 10px 26px rgba(15, 23, 42, 0.05)',
           }}
         >
           <div
@@ -896,23 +953,23 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               width: '56px',
               height: '56px',
               borderRadius: '50%',
-              backgroundColor: '#2b1414',
-              border: '1px solid #632222',
+              backgroundColor: '#eef2ff',
+              border: '1px solid #c7d2fe',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               margin: '0 auto 14px auto',
             }}
           >
-            <Lock size={26} color="#ff453a" />
+            <Lock size={24} color="#2557ff" />
           </div>
-          <div style={{ fontSize: '11px', fontWeight: 800, color: '#ffb800', letterSpacing: '0.06em', marginBottom: '6px' }}>
+          <div style={{ fontSize: '11px', fontWeight: 800, color: '#2557ff', letterSpacing: '0.06em', marginBottom: '6px' }}>
             SUBSCRIPTION REQUIRED
           </div>
-          <h2 style={{ fontSize: '22px', fontWeight: 900, margin: '0 0 8px 0', color: '#fff' }}>
+          <h2 style={{ fontSize: '21px', fontWeight: 900, margin: '0 0 8px 0', color: '#111318' }}>
             Box &amp; AI Camera Locked
           </h2>
-          <p style={{ fontSize: '13px', color: '#d1d1d6', margin: '0 0 18px 0', lineHeight: 1.5 }}>
+          <p style={{ fontSize: '13px', color: '#64748b', margin: '0 0 18px 0', lineHeight: 1.5 }}>
             {SUBSCRIPTION_LOCK_MESSAGE}
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -925,17 +982,18 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
                 style={{
                   width: '100%',
                   minHeight: '48px',
-                  backgroundColor: '#ff3b30',
-                  color: '#fff',
+                  backgroundColor: '#2557ff',
+                  color: '#ffffff',
                   border: 'none',
-                  borderRadius: '12px',
+                  borderRadius: '14px',
                   fontSize: '15px',
-                  fontWeight: 900,
+                  fontWeight: 800,
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '8px',
+                  boxShadow: '0 8px 20px rgba(37, 87, 255, 0.25)',
                 }}
               >
                 <Crown size={18} />
@@ -950,10 +1008,10 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
                 style={{
                   width: '100%',
                   minHeight: '46px',
-                  backgroundColor: '#1a1a24',
-                  color: '#e4e4e7',
-                  border: '1px solid #2e2e3c',
-                  borderRadius: '12px',
+                  backgroundColor: '#f8fafc',
+                  color: '#111318',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '14px',
                   fontSize: '14px',
                   fontWeight: 700,
                   cursor: 'pointer',
@@ -973,18 +1031,31 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   return (
     <div
       data-testid="box-direct-screen"
-      style={{ padding: '16px 16px 96px 16px', maxWidth: '480px', margin: '0 auto' }}
+      style={{ padding: '12px 18px 104px 18px', maxWidth: '480px', margin: '0 auto', color: '#111318' }}
     >
       {/* Top Bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '8px' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: '12px',
+          gap: '8px',
+          backgroundColor: '#ffffff',
+          border: '1px solid #eceff5',
+          borderRadius: '18px',
+          padding: '12px 14px',
+          boxShadow: '0 6px 18px rgba(15, 23, 42, 0.04)',
+        }}
+      >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Flame size={18} color="#ff3b30" />
-            <h2 style={{ fontSize: '20px', fontWeight: 900, margin: 0, letterSpacing: '-0.01em' }}>
-              BOX <span style={{ color: '#ff3b30' }}>DIRECT</span>
+            <Flame size={17} color="#2557ff" />
+            <h2 style={{ fontSize: '18px', fontWeight: 900, margin: 0, color: '#111318', letterSpacing: '-0.01em' }}>
+              BOX <span style={{ color: '#2557ff' }}>DIRECT</span>
             </h2>
           </div>
-          <div style={{ fontSize: '11px', color: '#8e8e93', marginTop: '2px' }}>
+          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px', fontWeight: 600 }}>
             {displayName} &bull; Live AI camera scoring &amp; feedback
           </div>
         </div>
@@ -995,34 +1066,34 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             aria-label="Switch camera"
             data-testid="switch-camera"
             style={{
-              minHeight: '44px',
-              minWidth: '44px',
-              padding: '6px 10px',
-              borderRadius: '8px',
-              border: '1px solid #323242',
-              backgroundColor: '#181822',
-              color: '#fff',
+              minHeight: '38px',
+              minWidth: '38px',
+              padding: '5px 10px',
+              borderRadius: '10px',
+              border: '1px solid #e2e8f0',
+              backgroundColor: '#f8fafc',
+              color: '#111318',
               fontSize: '12px',
-              fontWeight: 700,
+              fontWeight: 800,
               display: 'flex',
               alignItems: 'center',
               gap: '4px',
               cursor: 'pointer',
             }}
           >
-            <RefreshCw size={14} />
+            <RefreshCw size={13} color="#2557ff" />
             {facingMode === 'user' ? 'Front' : 'Back'}
           </button>
           <span
             data-testid="box-camera-status"
             style={{
-              fontSize: '11px',
-              backgroundColor: cameraActive ? '#0d2818' : '#1f1915',
-              color: cameraActive ? '#34c759' : '#ff9500',
-              border: `1px solid ${cameraActive ? '#1e4a2b' : '#4a3418'}`,
-              padding: '4px 8px',
-              borderRadius: '6px',
-              fontWeight: 700,
+              fontSize: '10px',
+              backgroundColor: cameraActive ? '#dcfce7' : '#eef2ff',
+              color: cameraActive ? '#15803d' : '#2557ff',
+              border: `1px solid ${cameraActive ? '#86efac' : '#c7d2fe'}`,
+              padding: '5px 9px',
+              borderRadius: '999px',
+              fontWeight: 800,
             }}
           >
             {cameraActive ? 'LIVE' : 'READY'}
@@ -1032,16 +1103,17 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
 
       {/* Mode, Stance & Camera Angle Controls */}
       {!isRunning && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '10px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px' }}>
           {/* Training Mode Switcher */}
           <div
             style={{
               display: 'flex',
               gap: '6px',
-              backgroundColor: '#121217',
-              border: '1px solid #23232c',
-              borderRadius: '10px',
-              padding: '5px',
+              backgroundColor: '#ffffff',
+              border: '1px solid #eceff5',
+              borderRadius: '14px',
+              padding: '4px',
+              boxShadow: '0 4px 12px rgba(15, 23, 42, 0.04)',
             }}
           >
             {(
@@ -1058,10 +1130,10 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
                 style={{
                   flex: 1,
                   minHeight: '38px',
-                  borderRadius: '8px',
-                  border: sessionMode === m.id ? '1px solid #ff3b30' : '1px solid transparent',
-                  backgroundColor: sessionMode === m.id ? '#2c1414' : 'transparent',
-                  color: sessionMode === m.id ? '#fff' : '#8e8e93',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: sessionMode === m.id ? '#2557ff' : 'transparent',
+                  color: sessionMode === m.id ? '#ffffff' : '#64748b',
                   fontSize: '12px',
                   fontWeight: 800,
                   cursor: 'pointer',
@@ -1078,13 +1150,14 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              backgroundColor: '#121217',
-              border: '1px solid #23232c',
-              borderRadius: '10px',
-              padding: '6px 10px',
+              backgroundColor: '#ffffff',
+              border: '1px solid #eceff5',
+              borderRadius: '14px',
+              padding: '8px 12px',
+              boxShadow: '0 4px 12px rgba(15, 23, 42, 0.04)',
             }}
           >
-            <span style={{ fontSize: '12px', fontWeight: 700, color: '#a1a1aa' }}>STANCE</span>
+            <span style={{ fontSize: '11px', fontWeight: 900, color: '#64748b', letterSpacing: '0.04em' }}>STANCE</span>
             <div style={{ display: 'flex', gap: '6px' }}>
               {(['orthodox', 'southpaw'] as Stance[]).map((s) => (
                 <button
@@ -1093,12 +1166,12 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
                   onClick={() => handleToggleStance(s)}
                   data-testid={`stance-${s}`}
                   style={{
-                    minHeight: '40px',
+                    minHeight: '36px',
                     padding: '4px 12px',
-                    borderRadius: '8px',
-                    border: stance === s ? '1px solid #ff3b30' : '1px solid #2e2e3a',
-                    backgroundColor: stance === s ? '#2c1414' : '#181822',
-                    color: stance === s ? '#fff' : '#8e8e93',
+                    borderRadius: '10px',
+                    border: stance === s ? '1.5px solid #2557ff' : '1px solid #e2e8f0',
+                    backgroundColor: stance === s ? '#eef2ff' : '#f8fafc',
+                    color: stance === s ? '#2557ff' : '#64748b',
                     fontSize: '12px',
                     fontWeight: 800,
                     cursor: 'pointer',
@@ -1117,14 +1190,15 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              backgroundColor: '#121217',
-              border: '1px solid #23232c',
-              borderRadius: '10px',
-              padding: '6px 10px',
+              backgroundColor: '#ffffff',
+              border: '1px solid #eceff5',
+              borderRadius: '14px',
+              padding: '8px 12px',
               gap: '8px',
+              boxShadow: '0 4px 12px rgba(15, 23, 42, 0.04)',
             }}
           >
-            <span style={{ fontSize: '11px', fontWeight: 700, color: '#a1a1aa', whiteSpace: 'nowrap' }}>
+            <span style={{ fontSize: '11px', fontWeight: 900, color: '#64748b', whiteSpace: 'nowrap', letterSpacing: '0.04em' }}>
               CAMERA ANGLE
             </span>
             <div style={{ display: 'flex', gap: '5px', flex: 1, justifyContent: 'flex-end' }}>
@@ -1141,12 +1215,12 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
                   onClick={() => handleSelectCameraAngle(ang.id)}
                   data-testid={`camera-angle-${ang.id}`}
                   style={{
-                    minHeight: '36px',
-                    padding: '4px 8px',
-                    borderRadius: '8px',
-                    border: cameraAngle === ang.id ? '1px solid #ff9500' : '1px solid #2e2e3a',
-                    backgroundColor: cameraAngle === ang.id ? '#2b1e10' : '#181822',
-                    color: cameraAngle === ang.id ? '#fff' : '#8e8e93',
+                    minHeight: '34px',
+                    padding: '4px 10px',
+                    borderRadius: '10px',
+                    border: cameraAngle === ang.id ? '1.5px solid #2557ff' : '1px solid #e2e8f0',
+                    backgroundColor: cameraAngle === ang.id ? '#eef2ff' : '#f8fafc',
+                    color: cameraAngle === ang.id ? '#2557ff' : '#64748b',
                     fontSize: '11px',
                     fontWeight: 800,
                     cursor: 'pointer',
@@ -1189,10 +1263,11 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           position: 'relative',
           width: '100%',
           aspectRatio: '3/4',
-          backgroundColor: '#050508',
-          borderRadius: '16px',
+          backgroundColor: isRunning || isStarting ? '#111318' : '#ffffff',
+          borderRadius: '22px',
           overflow: 'hidden',
-          border: '1px solid #282834',
+          border: '1px solid #eceff5',
+          boxShadow: '0 10px 26px rgba(15, 23, 42, 0.05)',
           flexDirection: 'column',
           justifyContent: 'center',
           alignItems: 'center',
@@ -1331,11 +1406,25 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
         {/* Idle Camera Ready Placeholder */}
         {!isRunning && !isStarting && (
           <div style={{ textAlign: 'center', padding: '24px', zIndex: 1 }}>
-            <Camera size={48} color="#ff3b30" style={{ marginBottom: '12px' }} />
-            <h3 style={{ fontSize: '20px', fontWeight: 900, margin: '0 0 6px 0' }}>
+            <div
+              style={{
+                width: '68px',
+                height: '68px',
+                borderRadius: '50%',
+                backgroundColor: '#eef2ff',
+                border: '1.5px solid #c7d2fe',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: '14px',
+              }}
+            >
+              <Camera size={32} color="#2557ff" />
+            </div>
+            <h3 style={{ fontSize: '20px', fontWeight: 900, margin: '0 0 6px 0', color: '#111318' }}>
               Ready to Box, {displayName}
             </h3>
-            <p style={{ fontSize: '13px', color: '#a1a1aa', margin: '0 0 12px 0', maxWidth: '280px', lineHeight: 1.45 }}>
+            <p style={{ fontSize: '13px', color: '#64748b', margin: '0 0 14px 0', maxWidth: '280px', lineHeight: 1.5 }}>
               Place your phone on a stand at chest height ~1.5–2 m away, hold Guard Stance, then throw Jabs &amp; Crosses with live AI form scoring.
             </p>
             <div
@@ -1343,16 +1432,16 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '6px',
-                backgroundColor: '#101a14',
-                border: '1px solid #1e422b',
-                color: '#a7f3d0',
+                backgroundColor: '#ecfdf5',
+                border: '1px solid #a7f3d0',
+                color: '#15803d',
                 borderRadius: '999px',
-                padding: '5px 10px',
+                padding: '6px 12px',
                 fontSize: '11px',
-                fontWeight: 700,
+                fontWeight: 800,
               }}
             >
-              <ShieldCheck size={13} color="#34c759" />
+              <ShieldCheck size={14} color="#16a34a" />
               On-device only &bull; Video never leaves your phone
             </div>
           </div>
@@ -1385,8 +1474,13 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           </div>
         )}
 
+        {/* Live Lighting Guidance Overlay (pauses scoring in dark/backlit/glaring light & warns in dim light) */}
+        {isRunning && phase === 'running' && liveLighting && (
+          <LightingGuidanceOverlay assessment={liveLighting} paused={lightingPaused} />
+        )}
+
         {/* Person Lost > 1 s Pause Banner */}
-        {isRunning && phase === 'running' && personPaused && (
+        {isRunning && phase === 'running' && personPaused && !lightingPaused && (
           <div
             data-testid="person-lost-banner"
             style={{
@@ -1604,23 +1698,23 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           role="alert"
           style={{
             marginTop: '12px',
-            backgroundColor: '#2b1414',
-            border: '1px solid #632222',
-            padding: '12px',
-            borderRadius: '12px',
+            backgroundColor: '#fff1f2',
+            border: '1px solid #fecaca',
+            padding: '14px',
+            borderRadius: '16px',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-            <AlertTriangle size={18} color="#ff453a" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <AlertTriangle size={18} color="#ef4444" style={{ flexShrink: 0, marginTop: '2px' }} />
             <div style={{ flex: 1 }}>
-              <div style={{ fontSize: '13px', fontWeight: 800, color: '#ff9995' }}>
+              <div style={{ fontSize: '13px', fontWeight: 800, color: '#b91c1c' }}>
                 {cameraPermissionDenied ? 'Camera Permission Denied' : 'Camera Unavailable'}
               </div>
-              <div style={{ fontSize: '12px', color: '#e4c9c9', marginTop: '4px', lineHeight: 1.45 }}>
+              <div style={{ fontSize: '12px', color: '#7f1d1d', marginTop: '4px', lineHeight: 1.45 }}>
                 {cameraError}
               </div>
               {cameraPermissionDenied && (
-                <div style={{ fontSize: '11px', color: '#a1a1aa', marginTop: '6px', lineHeight: 1.4 }}>
+                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '6px', lineHeight: 1.4 }}>
                   Open your browser site settings for this page, set Camera to &ldquo;Allow&rdquo;, and tap Try Camera Again.
                 </div>
               )}
@@ -1632,10 +1726,10 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
                   marginTop: '10px',
                   minHeight: '38px',
                   padding: '6px 14px',
-                  borderRadius: '8px',
-                  border: '1px solid #ff453a',
-                  backgroundColor: '#3a1818',
-                  color: '#fff',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: '#2557ff',
+                  color: '#ffffff',
                   fontSize: '12px',
                   fontWeight: 800,
                   cursor: 'pointer',
@@ -1659,22 +1753,22 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             data-testid="live-start-btn"
             style={{
               flex: 1,
-              minHeight: '54px',
-              backgroundColor: isStarting ? '#3a3a44' : '#ff3b30',
-              color: '#fff',
+              minHeight: '52px',
+              backgroundColor: isStarting ? '#94a3b8' : '#2557ff',
+              color: '#ffffff',
               border: 'none',
-              borderRadius: '12px',
-              fontSize: '17px',
-              fontWeight: 900,
+              borderRadius: '16px',
+              fontSize: '15px',
+              fontWeight: 800,
               cursor: isStarting ? 'not-allowed' : 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: '8px',
-              boxShadow: isStarting ? 'none' : '0 4px 20px rgba(255, 59, 48, 0.35)',
+              boxShadow: isStarting ? 'none' : '0 10px 24px rgba(37, 87, 255, 0.28)',
             }}
           >
-            <Play size={18} fill="#fff" />
+            <Play size={18} fill="#ffffff" />
             {isStarting
               ? 'STARTING CAMERA & AI MODEL...'
               : sessionMode === 'jab_lab'
@@ -1690,12 +1784,12 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             className="touch-target"
             style={{
               flex: 1,
-              minHeight: '54px',
-              backgroundColor: '#32323e',
-              color: '#ff453a',
-              border: '1px solid #ff453a',
-              borderRadius: '12px',
-              fontSize: '16px',
+              minHeight: '52px',
+              backgroundColor: '#111318',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '16px',
+              fontSize: '15px',
               fontWeight: 800,
               cursor: 'pointer',
               display: 'flex',

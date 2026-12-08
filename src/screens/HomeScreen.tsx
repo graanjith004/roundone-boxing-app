@@ -1,131 +1,74 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Flame,
-  Play,
-  ShieldAlert,
-  Award,
-  CalendarDays,
+  Zap,
   Clock,
-  Activity,
-  Crown,
-  Lock,
-  ChevronDown,
-  ChevronUp,
-  RotateCcw,
+  CalendarDays,
+  Play,
+  Building2,
+  MapPin,
+  ChevronRight,
   Pencil,
   Check,
-  UserRound,
+  Flame,
+  Sparkles,
+  Camera,
+  Lock,
 } from 'lucide-react';
-import { RoundReview } from '../types';
-import { Language } from '../lib/i18n';
-import { ActivitySummary, loadActivitySummary, saveWorkout } from '../lib/activity';
-import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
-import { HealthDisclaimer } from '../components/HealthDisclaimer';
-import { VoiceCoach, audioQueue, loadVoiceCoach, saveVoiceCoach } from '../lib/audioQueue';
+import {
+  ActivityPeriod,
+  DailyActivityPoint,
+  PeriodActivitySummary,
+  WorkoutCategory,
+  formatTrainingDuration,
+  getLast7DaysActivity,
+  loadPeriodActivitySummary,
+} from '../lib/activity';
+import { ClubMembership } from '../lib/clubMembership';
+import { findClubById, getCurrentUserAssignedDrill } from '../lib/clubStore';
 import { PlanStatus } from '../lib/plan';
 import { getFeatureFlags } from '../lib/featureAccess';
-import {
-  PROGRAM_TOTAL_DAYS,
-  TRAINING_PROGRAM_14_DAYS,
-  canStartProgramDay,
-  getProgramDay,
-  groupWorkoutSections,
-} from '../data/program';
-import {
-  ProgramProgressState,
-  getDayProgress,
-  getProgramOverviewStats,
-  loadProgramProgress,
-  markDayCompleted,
-  markSegmentCompleted,
-  resetDayFullProgress,
-  resetDaySegmentProgress,
-  unmarkSegmentCompleted,
-} from '../lib/programProgress';
-import { formatRoundTimer } from '../live/audio';
-import { WorkoutScreen } from './WorkoutScreen';
-import {
-  DEFAULT_GEAR_MODE,
-  DEFAULT_USER_NAME,
-  GearMode,
-  formatPersonalScoreLine,
-  sanitizeUserName,
-} from '../lib/userProfile';
+import { DEFAULT_USER_NAME, sanitizeUserName } from '../lib/userProfile';
+import { UserRole } from '../lib/rbac';
 
 interface HomeScreenProps {
-  lastRound: RoundReview;
-  language?: Language;
-  voiceCoach?: VoiceCoach;
-  onChangeVoiceCoach?: (voice: VoiceCoach) => void;
-  planStatus?: PlanStatus;
   userName?: string;
   onChangeUserName?: (name: string) => void;
-  gearMode?: GearMode;
-  onChangeGearMode?: (mode: GearMode) => void;
-  healthAccepted?: boolean;
-  onAcceptHealth?: () => void;
-  onRoundScored?: (review: RoundReview) => void;
-  onViewSummary: () => void;
-  onOpenPlans?: () => void;
+  planStatus?: PlanStatus;
+  clubMembership?: ClubMembership | null;
+  effectiveRole?: UserRole;
+  activityVersion?: number;
+  onStartTraining: () => void;
+  onOpenClubs: () => void;
+  onOpenLiveBox: () => void;
+  onOpenProgress?: () => void;
 }
 
+const CATEGORY_META: Record<WorkoutCategory, { label: string; color: string; bg: string }> = {
+  guided: { label: 'Guided', color: '#2557ff', bg: '#eef2ff' },
+  club_video: { label: 'Club', color: '#16a34a', bg: '#dcfce7' },
+  live_box: { label: 'AI Box', color: '#ea580c', bg: '#ffedd5' },
+};
+
 export const HomeScreen: React.FC<HomeScreenProps> = ({
-  lastRound,
-  language = 'en',
-  voiceCoach,
-  onChangeVoiceCoach,
-  planStatus,
   userName = DEFAULT_USER_NAME,
   onChangeUserName,
-  gearMode = DEFAULT_GEAR_MODE,
-  onChangeGearMode,
-  healthAccepted,
-  onAcceptHealth,
-  onRoundScored,
-  onViewSummary,
-  onOpenPlans,
+  planStatus,
+  clubMembership = null,
+  effectiveRole,
+  activityVersion = 0,
+  onStartTraining,
+  onOpenClubs,
+  onOpenLiveBox,
+  onOpenProgress,
 }) => {
-  const [localVoiceCoach, setLocalVoiceCoach] = useState<VoiceCoach>(() => voiceCoach ?? loadVoiceCoach());
-  const activeVoiceCoach: VoiceCoach = voiceCoach ?? localVoiceCoach;
-  const handleVoiceCoachChange = (next: VoiceCoach) => {
-    setLocalVoiceCoach(next);
-    saveVoiceCoach(next);
-    audioQueue.setVoice(next);
-    onChangeVoiceCoach?.(next);
-  };
-
+  const [period, setPeriod] = useState<ActivityPeriod>('week');
+  const [summary, setSummary] = useState<PeriodActivitySummary>(() => loadPeriodActivitySummary('week'));
+  const [last7Days, setLast7Days] = useState<DailyActivityPoint[]>(() => getLast7DaysActivity());
+  const [assignedDrill, setAssignedDrill] = useState<string>(() => getCurrentUserAssignedDrill());
   const [localUserName, setLocalUserName] = useState<string>(() => sanitizeUserName(userName));
-  const activeUserName = sanitizeUserName(onChangeUserName ? userName : localUserName);
   const [editingName, setEditingName] = useState(false);
+  const activeUserName = sanitizeUserName(onChangeUserName ? userName : localUserName);
   const [nameDraft, setNameDraft] = useState(activeUserName);
-
-  const [localGearMode, setLocalGearMode] = useState<GearMode>(gearMode);
-  const activeGearMode: GearMode = onChangeGearMode ? gearMode : localGearMode;
-  const handleSelectGearMode = (next: GearMode) => {
-    setLocalGearMode(next);
-    onChangeGearMode?.(next);
-  };
-
-  const [localHealthAccepted, setLocalHealthAccepted] = useState<boolean>(false);
-  const isHealthAccepted = healthAccepted !== undefined ? healthAccepted : localHealthAccepted;
-  const [healthRequiredWarning, setHealthRequiredWarning] = useState<boolean>(false);
-  const handleAcceptHealth = () => {
-    setHealthRequiredWarning(false);
-    if (onAcceptHealth) {
-      onAcceptHealth();
-    } else {
-      setLocalHealthAccepted(true);
-    }
-  };
-
-  const [activity, setActivity] = useState<ActivitySummary>(() => loadActivitySummary());
-  const [programProgress, setProgramProgress] = useState<ProgramProgressState>(() => loadProgramProgress());
-  const [activeGuidedSession, setActiveGuidedSession] = useState<{
-    dayNumber: number;
-    startSegmentIndex: number;
-    gearMode: GearMode;
-  } | null>(null);
-  const [showFullRoadmap, setShowFullRoadmap] = useState(false);
 
   useEffect(() => {
     setNameDraft(activeUserName);
@@ -133,13 +76,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   useEffect(() => {
     const refresh = () => {
-      setActivity(loadActivitySummary());
-      setProgramProgress(loadProgramProgress());
+      setSummary(loadPeriodActivitySummary(period));
+      setLast7Days(getLast7DaysActivity());
+      setAssignedDrill(getCurrentUserAssignedDrill());
     };
     refresh();
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
-  }, []);
+  }, [period, activityVersion, clubMembership]);
 
   const handleSaveName = () => {
     const clean = sanitizeUserName(nameDraft);
@@ -149,629 +93,90 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     setEditingName(false);
   };
 
-  const overview = getProgramOverviewStats(programProgress);
-  const day1 = overview.currentDay;
-  const day2 = overview.nextDay ?? getProgramDay(2) ?? null;
-  const day1Workout = day1.workout;
-  const day1Progress = getDayProgress(programProgress, day1);
-  const sections = day1Workout ? groupWorkoutSections(day1Workout) : null;
-  const day1SegmentIds = day1Workout ? day1Workout.segments.map((s) => s.id) : [];
+  const activeClub = findClubById(clubMembership?.clubId);
+  const role: UserRole = effectiveRole ?? (activeClub ? 'student' : 'user');
   const features = getFeatureFlags(planStatus);
 
-  const warmupStartIdx = 0;
-  const roundsStartIdx = Math.max(
-    0,
-    day1Workout?.segments.findIndex((s) => s.kind === 'round') ?? 1,
+  // Build crisp 7-column capsule bars (inspired directly by the reference UI)
+  const chartBars =
+    period === 'week'
+      ? last7Days.map((d) => ({
+          key: d.date,
+          label: d.isToday ? 'Now' : d.dayLabel.slice(0, 1),
+          value: d.minutes,
+          highlight: d.isToday,
+        }))
+      : [
+          { key: 'w1', label: 'W1', value: Math.round(summary.totalMinutes * 0.2), highlight: false },
+          { key: 'w2', label: 'W2', value: Math.round(summary.totalMinutes * 0.25), highlight: false },
+          { key: 'w3', label: 'W3', value: Math.round(summary.totalMinutes * 0.2), highlight: false },
+          { key: 'w4', label: 'W4', value: Math.round(summary.totalMinutes * 0.35), highlight: true },
+        ];
+
+  const maxBar = Math.max(15, ...chartBars.map((b) => b.value));
+  const peakIdx = chartBars.reduce(
+    (bestIdx, bar, idx, arr) => (bar.value > arr[bestIdx].value ? idx : bestIdx),
+    chartBars.length - 1,
   );
-  const cooldownStartIdx = Math.max(
-    0,
-    day1Workout?.segments.findIndex((s) => s.kind === 'cooldown') ?? 6,
-  );
-
-  // Quick-jump chips for the 5 key Day 1 segments (Warm-up, Round 1, Round 2, Round 3, Cool-down)
-  const quickSegments = (day1Workout?.segments ?? [])
-    .map((seg, index) => ({ seg, index }))
-    .filter(({ seg }) => seg.kind !== 'rest');
-
-  const handleStartGuidedDay = (dayNumber: number, startSegmentIndex: number = 0) => {
-    const targetDay = getProgramDay(dayNumber);
-    if (!canStartProgramDay(targetDay)) {
-      return;
-    }
-    // Requirement: user MUST confirm the Pre-Session Health Check after every refresh before starting a workout
-    if (!isHealthAccepted) {
-      setHealthRequiredWarning(true);
-      if (typeof document !== 'undefined') {
-        document.getElementById('pre-session-health-check')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-      return;
-    }
-    setHealthRequiredWarning(false);
-    // Start with the selected gear mode; the in-session control can change it later.
-    setActiveGuidedSession({
-      dayNumber,
-      startSegmentIndex,
-      gearMode: activeGearMode,
-    });
-  };
-
-  const handleSegmentComplete = (segmentId: string) => {
-    if (!day1Workout) return;
-    const updated = markSegmentCompleted(day1.dayNumber, day1.id, segmentId, day1SegmentIds);
-    setProgramProgress(updated);
-  };
-
-  const handleWorkoutComplete = (summary: { segmentsDone: number; totalSec: number; avgFormScore?: number }) => {
-    if (!day1Workout) return;
-    const updated = markDayCompleted(day1.dayNumber, day1.id, day1SegmentIds);
-    setProgramProgress(updated);
-    saveWorkout({
-      segmentsDone: summary.segmentsDone,
-      minutes: Math.max(1, Math.round(summary.totalSec / 60)),
-      avgFormScore: summary.avgFormScore ?? null,
-    });
-    setActivity(loadActivitySummary());
-  };
-
-  const handleRestartDay1 = () => {
-    const updated = resetDaySegmentProgress(day1.id);
-    setProgramProgress(updated);
-  };
-
-  const handleResetDay1Progress = () => {
-    const updated = resetDayFullProgress(day1.dayNumber, day1.id);
-    setProgramProgress(updated);
-  };
-
-  const handleResetSingleSegment = (segmentId: string) => {
-    const updated = unmarkSegmentCompleted(day1.dayNumber, day1.id, segmentId);
-    setProgramProgress(updated);
-  };
-
-  // Unified Step 1/7 (14%) progress display so bar, percentage, count, and CTA button always agree
-  const currentStepNumber = day1Progress.isCompleted
-    ? day1Progress.totalCount
-    : Math.min(day1Progress.totalCount, day1Progress.completedCount + 1);
-  const displayProgressPercent =
-    day1Progress.totalCount > 0
-      ? Math.min(100, Math.round((currentStepNumber / day1Progress.totalCount) * 100))
-      : 0;
-
-  const displayScore = lastRound.camera ? lastRound.camera.avg_form_score : lastRound.total_score;
-
-  // Active guided training flow (Warm-up -> Boxing Rounds with Demo then AI Camera -> Cool-down)
-  if (activeGuidedSession && day1Workout) {
-    return (
-      <WorkoutScreen
-        language={language}
-        planStatus={planStatus}
-        userName={activeUserName}
-        gearMode={activeGuidedSession.gearMode}
-        onChangeGearMode={(next) => {
-          handleSelectGearMode(next);
-          setActiveGuidedSession((prev) =>
-            prev ? { ...prev, gearMode: next } : prev,
-          );
-        }}
-        initialSegmentIndex={activeGuidedSession.startSegmentIndex}
-        startImmediately
-        onSegmentComplete={handleSegmentComplete}
-        onResetSegment={handleResetSingleSegment}
-        onRoundScored={onRoundScored}
-        onWorkoutComplete={handleWorkoutComplete}
-        onRestartDay={handleRestartDay1}
-        onBackHome={() => {
-          setActiveGuidedSession(null);
-          setProgramProgress(loadProgramProgress());
-          setActivity(loadActivitySummary());
-        }}
-        onOpenPlans={onOpenPlans}
-      />
-    );
-  }
 
   return (
     <div
-      data-testid="home-guided-screen"
-      style={{ padding: '12px 16px 96px 16px', maxWidth: '480px', margin: '0 auto' }}
+      data-testid="home-simple-screen"
+      style={{ padding: '12px 18px 104px 18px', maxWidth: '480px', margin: '0 auto' }}
     >
-      {/* Brand Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span
-              style={{
-                backgroundColor: '#ff3b30',
-                color: '#fff',
-                fontWeight: 900,
-                fontSize: '12px',
-                padding: '2px 6px',
-                borderRadius: '4px',
-                letterSpacing: '0.05em',
-                flexShrink: 0,
-              }}
-            >
-              R1
-            </span>
-            <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 900, letterSpacing: '-0.02em' }}>
-              ROUNDONE <span style={{ color: '#ff3b30' }}>AI</span>
-            </h1>
-          </div>
-          <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#8e8e93' }}>
-            14-Day Guided Boxing Training
-          </p>
-        </div>
-
-        {/* Streak badge */}
-        <div
-          data-testid="home-streak-badge"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '5px',
-            backgroundColor: '#1f1915',
-            border: '1px solid #422915',
-            padding: '6px 10px',
-            borderRadius: '20px',
-            flexShrink: 0,
-          }}
-        >
-          <Flame size={16} color="#ff9500" />
-          <span style={{ fontSize: '12px', fontWeight: 800, color: '#ff9500', whiteSpace: 'nowrap' }}>
-            {activity.currentStreak} {activity.currentStreak === 1 ? 'DAY' : 'DAYS'}
-          </span>
-        </div>
-      </div>
-
-      {/* Personalized Welcome Banner with Quick Inline Name Editor */}
-      <div
-        data-testid="welcome-user-banner"
+      {/* 1. Reference-Style Greeting Header */}
+      <header
         style={{
           display: 'flex',
-          alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '8px',
-          backgroundColor: '#14141d',
-          border: '1px solid #282838',
-          borderRadius: '12px',
-          padding: '9px 12px',
-          marginBottom: '12px',
+          alignItems: 'flex-start',
+          gap: '10px',
+          marginBottom: '18px',
         }}
       >
-        {editingName ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
-            <UserRound size={16} color="#ff9500" style={{ flexShrink: 0 }} />
-            <input
-              type="text"
-              value={nameDraft}
-              onChange={(e) => setNameDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleSaveName();
-                if (e.key === 'Escape') {
-                  setNameDraft(activeUserName);
-                  setEditingName(false);
-                }
-              }}
-              aria-label="Your name"
-              data-testid="user-name-input"
-              maxLength={40}
-              autoFocus
-              placeholder="Enter your name"
-              style={{
-                flex: 1,
-                minHeight: '34px',
-                backgroundColor: '#0c0c12',
-                border: '1px solid #424258',
-                borderRadius: '8px',
-                color: '#fff',
-                padding: '4px 10px',
-                fontSize: '13px',
-                fontWeight: 700,
-              }}
-            />
-            <button
-              type="button"
-              onClick={handleSaveName}
-              data-testid="save-user-name-btn"
-              style={{
-                minHeight: '34px',
-                padding: '4px 10px',
-                borderRadius: '8px',
-                border: 'none',
-                backgroundColor: '#34c759',
-                color: '#0a0a0c',
-                fontSize: '12px',
-                fontWeight: 900,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-              }}
-            >
-              <Check size={14} /> Save
-            </button>
-          </div>
-        ) : (
-          <>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-              <div
-                style={{
-                  width: '28px',
-                  height: '28px',
-                  borderRadius: '50%',
-                  backgroundColor: '#251717',
-                  border: '1px solid #5c2525',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
+        <div style={{ minWidth: 0, flex: 1 }}>
+          {editingName ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <input
+                type="text"
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSaveName();
+                  if (e.key === 'Escape') {
+                    setNameDraft(activeUserName);
+                    setEditingName(false);
+                  }
                 }}
-              >
-                <UserRound size={15} color="#ff6b63" />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <div
-                  data-testid="welcome-user-greeting"
-                  style={{ fontSize: '14px', fontWeight: 900, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-                >
-                  Welcome, {activeUserName}!
-                </div>
-                <div style={{ fontSize: '11px', color: '#8e8e93' }}>
-                  Ready to sharpen your fundamentals today
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setEditingName(true)}
-              data-testid="edit-user-name-btn"
-              aria-label="Edit your name"
-              style={{
-                minHeight: '32px',
-                padding: '4px 9px',
-                borderRadius: '8px',
-                border: '1px solid #2e2e3e',
-                backgroundColor: '#1b1b26',
-                color: '#d1d1d6',
-                fontSize: '11px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                flexShrink: 0,
-              }}
-            >
-              <Pencil size={11} /> Edit
-            </button>
-          </>
-        )}
-      </div>
-
-      {/* Subscription / Trial Status Banner */}
-      {planStatus && onOpenPlans && (
-        <button
-          type="button"
-          onClick={onOpenPlans}
-          data-testid="home-trial-banner"
-          style={{
-            width: '100%',
-            minHeight: '42px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-            backgroundColor: planStatus.isPro
-              ? '#0d2818'
-              : planStatus.daysLeft > 0
-                ? '#1e1910'
-                : '#2b1414',
-            border: `1px solid ${
-              planStatus.isPro
-                ? '#1e4a2b'
-                : planStatus.daysLeft > 0
-                  ? '#5a4318'
-                  : '#632222'
-            }`,
-            borderRadius: '12px',
-            padding: '8px 12px',
-            marginBottom: '12px',
-            cursor: 'pointer',
-            textAlign: 'left',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-            <Crown
-              size={15}
-              color={planStatus.isPro ? '#34c759' : planStatus.daysLeft > 0 ? '#ffb800' : '#ff453a'}
-              style={{ flexShrink: 0 }}
-            />
-            <span
-              style={{
-                fontSize: '12px',
-                fontWeight: 800,
-                color: planStatus.isPro ? '#34c759' : planStatus.daysLeft > 0 ? '#ffd166' : '#ff9995',
-              }}
-            >
-              {planStatus.isPro
-                ? 'AI Coach Pro · Live AI Camera & Box Active'
-                : planStatus.daysLeft > 0
-                  ? `AI Coach trial: ${planStatus.daysLeft} days left`
-                  : 'Free Plan · Guided Drill Demo Only'}
-            </span>
-          </div>
-          <span style={{ fontSize: '12px', fontWeight: 800, color: '#fff', whiteSpace: 'nowrap', flexShrink: 0 }}>
-            {planStatus.isPro ? 'Plans →' : planStatus.daysLeft > 0 ? 'Plans →' : 'Subscribe →'}
-          </span>
-        </button>
-      )}
-
-      {/* Pre-Session Health & Safety Disclaimer (asked fresh on every page refresh & required before starting) */}
-      <HealthDisclaimer
-        userName={activeUserName}
-        accepted={isHealthAccepted}
-        highlightWarning={healthRequiredWarning}
-        onAccept={handleAcceptHealth}
-      />
-
-      {/* Clean, Interactive Day 1 Guided Program Card */}
-      <section
-        data-testid="program-progress-card"
-        style={{
-          background: 'linear-gradient(145deg, #181822 0%, #111116 100%)',
-          border: '1px solid #2a2a38',
-          borderRadius: '16px',
-          padding: '18px 16px',
-          marginBottom: '14px',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-          <span
-            data-testid="current-training-day-label"
-            style={{
-              fontSize: '11px',
-              fontWeight: 800,
-              color: day1Progress.isCompleted ? '#34c759' : '#ff9500',
-              backgroundColor: day1Progress.isCompleted ? '#0d2818' : '#221a0f',
-              border: `1px solid ${day1Progress.isCompleted ? '#1e4a2b' : '#4a3418'}`,
-              padding: '3px 8px',
-              borderRadius: '6px',
-              letterSpacing: '0.04em',
-            }}
-          >
-            {day1Progress.isCompleted ? 'DAY 1 COMPLETED' : `DAY 1 OF ${PROGRAM_TOTAL_DAYS}`}
-          </span>
-          <span data-testid="program-days-completed" style={{ fontSize: '12px', fontWeight: 700, color: '#a1a1aa' }}>
-            {overview.completedDaysCount}/{PROGRAM_TOTAL_DAYS} days &bull; {sections ? formatRoundTimer(sections.totalSec) : '13:00'}
-          </span>
-        </div>
-
-        <h2 style={{ fontSize: '22px', fontWeight: 900, margin: '6px 0 6px 0', letterSpacing: '-0.02em' }}>
-          {day1.title}
-        </h2>
-        <p data-testid="day1-introduction" style={{ fontSize: '13px', color: '#a1a1aa', margin: '0 0 12px 0', lineHeight: 1.45 }}>
-          {day1Workout?.subtitle ?? day1.focus}
-        </p>
-
-        {/* Session-Wide Hand Gear Selector (Set BEFORE starting so entire Day 1 stays consistent) */}
-        <div
-          data-testid="session-gear-selector"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-            backgroundColor: '#12121a',
-            border: '1px solid #262636',
-            borderRadius: '10px',
-            padding: '8px 10px',
-            marginBottom: '12px',
-          }}
-        >
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '12px', fontWeight: 800, color: '#e4e4e7' }}>
-              Drill Demo Style
-            </div>
-            <div style={{ fontSize: '10px', color: '#8e8e93' }}>
-              Locked for entire session &bull; Bare hands default
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: '5px', flexShrink: 0 }}>
-            <button
-              type="button"
-              onClick={() => handleSelectGearMode('bare')}
-              data-testid="gear-mode-bare"
-              aria-pressed={activeGearMode === 'bare'}
-              style={{
-                minHeight: '34px',
-                padding: '4px 10px',
-                borderRadius: '8px',
-                border: activeGearMode === 'bare' ? '1px solid #34c759' : '1px solid #2d2d3c',
-                backgroundColor: activeGearMode === 'bare' ? '#102216' : '#181822',
-                color: activeGearMode === 'bare' ? '#34c759' : '#a1a1aa',
-                fontSize: '11px',
-                fontWeight: 800,
-                cursor: 'pointer',
-              }}
-            >
-              Bare Hands
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectGearMode('gloves')}
-              data-testid="gear-mode-gloves"
-              aria-pressed={activeGearMode === 'gloves'}
-              style={{
-                minHeight: '34px',
-                padding: '4px 10px',
-                borderRadius: '8px',
-                border: activeGearMode === 'gloves' ? '1px solid #ff9500' : '1px solid #2d2d3c',
-                backgroundColor: activeGearMode === 'gloves' ? '#241a0e' : '#181822',
-                color: activeGearMode === 'gloves' ? '#ffb800' : '#a1a1aa',
-                fontSize: '11px',
-                fontWeight: 800,
-                cursor: 'pointer',
-              }}
-            >
-              Include Gloves
-            </button>
-          </div>
-        </div>
-
-        {/* Interactive 3-Stage Summary Strip (Tap any stage to open it directly!) */}
-        {sections && (
-          <div
-            data-testid="day1-stage-strip"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
-              gap: '8px',
-              marginBottom: '10px',
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => handleStartGuidedDay(day1.dayNumber, warmupStartIdx)}
-              data-testid="section-warmup"
-              style={{
-                backgroundColor: '#12121a',
-                border: '1px solid #3d2c14',
-                borderRadius: '10px',
-                padding: '9px 8px',
-                textAlign: 'center',
-                cursor: 'pointer',
-              }}
-            >
-              <div style={{ fontSize: '10px', fontWeight: 800, color: '#ff9500' }}>1. WARM-UP</div>
-              <div style={{ fontSize: '13px', fontWeight: 800, color: '#fff', marginTop: '2px' }}>
-                {formatRoundTimer(sections.warmupSec)}
-              </div>
-              <div style={{ fontSize: '10px', color: '#ffb800', marginTop: '2px', fontWeight: 700 }}>Tap to start</div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleStartGuidedDay(day1.dayNumber, roundsStartIdx)}
-              data-testid="section-main-workout"
-              style={{
-                backgroundColor: '#12121a',
-                border: '1px solid #4a1f21',
-                borderRadius: '10px',
-                padding: '9px 8px',
-                textAlign: 'center',
-                cursor: 'pointer',
-              }}
-            >
-              <div style={{ fontSize: '10px', fontWeight: 800, color: '#ff3b30' }}>2. 3 ROUNDS</div>
-              <div style={{ fontSize: '13px', fontWeight: 800, color: '#fff', marginTop: '2px' }}>
-                {formatRoundTimer(sections.mainWorkoutSec)}
-              </div>
-              <div
-                data-testid="main-workout-ai-badge"
-                style={{ fontSize: '10px', color: features.aiCameraEnabled ? '#34c759' : '#ffb340', marginTop: '2px', fontWeight: 700 }}
-              >
-                {features.aiCameraEnabled ? 'Demo + AI Cam' : 'Demo only'}
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleStartGuidedDay(day1.dayNumber, cooldownStartIdx)}
-              data-testid="section-cooldown"
-              style={{
-                backgroundColor: '#12121a',
-                border: '1px solid #1f3452',
-                borderRadius: '10px',
-                padding: '9px 8px',
-                textAlign: 'center',
-                cursor: 'pointer',
-              }}
-            >
-              <div style={{ fontSize: '10px', fontWeight: 800, color: '#5e9eff' }}>3. COOL-DOWN</div>
-              <div style={{ fontSize: '13px', fontWeight: 800, color: '#fff', marginTop: '2px' }}>
-                {formatRoundTimer(sections.cooldownSec)}
-              </div>
-              <div style={{ fontSize: '10px', color: '#5e9eff', marginTop: '2px', fontWeight: 700 }}>Tap to start</div>
-            </button>
-          </div>
-        )}
-
-        {/* Quick-Jump Segment Chips: Click Warm-up, Round 1, Round 2, Round 3, or Cool-down directly */}
-        {quickSegments.length > 0 && (
-          <div
-            data-testid="day1-segment-picker"
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: '6px',
-              marginBottom: '12px',
-            }}
-          >
-            {quickSegments.map(({ seg, index }) => {
-              const done = day1Progress.completedSegments.includes(seg.id);
-              const shortLabel =
-                seg.id === 'warmup'
-                  ? 'Warm-up'
-                  : seg.id === 'round-1'
-                    ? 'Round 1: Jab'
-                    : seg.id === 'round-2'
-                      ? 'Round 2: Cross'
-                      : seg.id === 'round-3'
-                        ? 'Round 3: Combo'
-                        : 'Cool-down';
-              return (
-                <button
-                  key={seg.id}
-                  type="button"
-                  onClick={() => handleStartGuidedDay(day1.dayNumber, index)}
-                  data-testid={`jump-segment-${seg.id}`}
-                  style={{
-                    minHeight: '30px',
-                    padding: '4px 9px',
-                    borderRadius: '999px',
-                    border: `1px solid ${done ? '#1e4a2b' : '#2e2e3e'}`,
-                    backgroundColor: done ? '#0d2416' : '#14141e',
-                    color: done ? '#34c759' : '#d1d1d6',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {done ? '✓ ' : ''}
-                  {shortLabel}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Day 1 Progress Bar + Explicit Reset Button (1/7 = 14% at Step 1: Warm-up) */}
-        <div
-          data-testid="day1-progress-tracker"
-          style={{ marginBottom: '14px' }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '5px' }}>
-            <span style={{ fontSize: '11px', fontWeight: 700, color: '#a1a1aa' }}>Day 1 Progress</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span
-                data-testid="day1-progress-count"
-                style={{ fontSize: '11px', fontWeight: 800, color: day1Progress.isCompleted ? '#34c759' : '#ff9500' }}
-              >
-                {currentStepNumber}/{day1Progress.totalCount} segments ({displayProgressPercent}%)
-              </span>
+                aria-label="Your name"
+                data-testid="user-name-input"
+                maxLength={40}
+                autoFocus
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  minHeight: '36px',
+                  backgroundColor: '#ffffff',
+                  border: '1.5px solid #2557ff',
+                  borderRadius: '10px',
+                  color: '#111318',
+                  padding: '4px 10px',
+                  fontSize: '14px',
+                  fontWeight: 700,
+                }}
+              />
               <button
                 type="button"
-                onClick={handleResetDay1Progress}
-                data-testid="day1-reset-progress-btn"
-                title="Reset Day 1 progress back to 1/7 (14% · Warm-up)"
+                onClick={handleSaveName}
+                data-testid="save-user-name-btn"
                 style={{
-                  minHeight: '26px',
-                  padding: '2px 8px',
-                  borderRadius: '6px',
-                  border: '1px solid #323244',
-                  backgroundColor: '#1a1a24',
-                  color: '#d1d1d6',
-                  fontSize: '10px',
+                  minHeight: '36px',
+                  padding: '0 12px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: '#2557ff',
+                  color: '#ffffff',
+                  fontSize: '12px',
                   fontWeight: 800,
                   cursor: 'pointer',
                   display: 'inline-flex',
@@ -779,385 +184,606 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   gap: '4px',
                 }}
               >
-                <RotateCcw size={10} />
-                Reset
+                <Check size={14} /> Save
               </button>
             </div>
-          </div>
-          <div style={{ height: '6px', backgroundColor: '#232330', borderRadius: '3px', overflow: 'hidden' }}>
-            <div
-              data-testid="day1-progress-bar-fill"
-              style={{
-                height: '100%',
-                width: `${displayProgressPercent}%`,
-                backgroundColor: day1Progress.isCompleted ? '#34c759' : '#ff3b30',
-                transition: 'width 250ms ease',
-              }}
-            />
-          </div>
+          ) : (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span
+                  data-testid="home-greeting"
+                  style={{ fontSize: '13px', fontWeight: 600, color: '#64748b' }}
+                >
+                  Hi {activeUserName}!
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditingName(true)}
+                  data-testid="edit-user-name-btn"
+                  aria-label="Edit your name"
+                  style={{
+                    width: '22px',
+                    height: '22px',
+                    borderRadius: '6px',
+                    border: '1px solid #e2e8f0',
+                    backgroundColor: '#ffffff',
+                    color: '#64748b',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Pencil size={10} />
+                </button>
+                <span
+                  data-testid="home-role-pill"
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    backgroundColor: role === 'student' ? '#dcfce7' : '#eef2ff',
+                    color: role === 'student' ? '#15803d' : '#2557ff',
+                    letterSpacing: '0.02em',
+                  }}
+                >
+                  {role === 'student' ? 'STUDENT' : 'USER'}
+                </span>
+              </div>
+              <h1
+                style={{
+                  margin: '2px 0 0 0',
+                  fontSize: '23px',
+                  fontWeight: 900,
+                  color: '#111318',
+                  letterSpacing: '-0.02em',
+                }}
+              >
+                WELCOME BACK!
+              </h1>
+            </>
+          )}
         </div>
 
-        {/* Health Check requirement prompt before starting any workout */}
-        {!isHealthAccepted && (
-          <div
-            data-testid="health-required-notice"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '7px',
-              backgroundColor: healthRequiredWarning ? '#2b1414' : '#1f1910',
-              border: `1px solid ${healthRequiredWarning ? '#ff453a' : '#5a4318'}`,
-              borderRadius: '10px',
-              padding: '8px 10px',
-              marginBottom: '10px',
-              fontSize: '11px',
-              fontWeight: 800,
-              color: healthRequiredWarning ? '#ffb3b0' : '#ffd166',
-            }}
-          >
-            <Lock size={13} style={{ flexShrink: 0 }} />
-            <span>Confirm the Pre-Session Health Check above before starting Day 1.</span>
-          </div>
-        )}
-
-        {/* Primary CTA: Always synchronized with Step count & percentage */}
-        <button
-          type="button"
-          onClick={() => handleStartGuidedDay(day1.dayNumber, day1Progress.resumeSegmentIndex)}
-          aria-disabled={!isHealthAccepted}
-          className="touch-target"
-          data-testid="home-start-day1-cta"
+        {/* Iconic Electric-Blue Lightning Streak Pill */}
+        <div
+          data-testid="home-streak-badge"
           style={{
-            width: '100%',
-            minHeight: '54px',
-            backgroundColor: isHealthAccepted ? '#ff3b30' : '#522220',
-            color: isHealthAccepted ? '#fff' : '#d4b2b0',
-            border: isHealthAccepted ? 'none' : '1px solid #78302c',
-            borderRadius: '12px',
-            fontSize: '17px',
-            fontWeight: 900,
-            cursor: isHealthAccepted ? 'pointer' : 'not-allowed',
-            display: 'flex',
+            display: 'inline-flex',
             alignItems: 'center',
-            justifyContent: 'center',
-            gap: '10px',
-            boxShadow: isHealthAccepted ? '0 4px 20px rgba(255, 59, 48, 0.35)' : 'none',
+            gap: '4px',
+            backgroundColor: '#ffffff',
+            border: '1px solid #e6ebf2',
+            boxShadow: '0 4px 12px rgba(15, 23, 42, 0.05)',
+            padding: '7px 12px',
+            borderRadius: '999px',
+            flexShrink: 0,
           }}
         >
-          {isHealthAccepted ? <Play size={20} fill="#fff" /> : <Lock size={18} />}
-          {day1Progress.isCompleted
-            ? 'Repeat Day 1 (Step 1/7 · Warm-up)'
-            : day1Progress.isInProgress
-              ? `Continue Day 1 (Step ${currentStepNumber}/${day1Progress.totalCount})`
-              : `Start Day 1 (Step ${currentStepNumber}/${day1Progress.totalCount} · Warm-up)`}
-        </button>
-      </section>
+          <Zap size={14} color="#2557ff" fill="#2557ff" />
+          <span style={{ fontSize: '13px', fontWeight: 900, color: '#2557ff', whiteSpace: 'nowrap' }}>
+            {summary.currentStreak}
+          </span>
+        </div>
+      </header>
 
-      {/* Compact Upcoming Day 2 Card + Expandable 14-Day Schedule */}
-      {day2 && (
-        <section
-          data-testid="program-day-2-card"
-          aria-disabled="true"
-          style={{
-            backgroundColor: '#131317',
-            border: '1px solid #252532',
-            borderRadius: '14px',
-            padding: '14px',
-            marginBottom: '14px',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-            <span style={{ fontSize: '11px', fontWeight: 800, color: '#8e8e93', letterSpacing: '0.04em' }}>
-              UPCOMING &bull; DAY 2 OF {PROGRAM_TOTAL_DAYS}
-            </span>
-            <span
-              data-testid="day2-status-badge"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontSize: '11px',
-                fontWeight: 800,
-                color: '#ffb800',
-                backgroundColor: '#221b10',
-                border: '1px solid #4a3418',
-                borderRadius: '999px',
-                padding: '2px 8px',
-              }}
-            >
-              <Lock size={11} />
-              {day2.availabilityLabel}
-            </span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#e4e4e7' }}>{day2.title}</div>
-              <div style={{ fontSize: '12px', color: '#71717a', marginTop: '2px' }}>
-                Not completed yet &bull; Est. {day2.estimatedMinutes} min
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled
-              data-testid="day2-locked-btn"
-              style={{
-                minHeight: '34px',
-                padding: '4px 10px',
-                borderRadius: '8px',
-                border: '1px solid #2b2b3a',
-                backgroundColor: '#191922',
-                color: '#71717a',
-                fontSize: '11px',
-                fontWeight: 800,
-                cursor: 'not-allowed',
-                flexShrink: 0,
-              }}
-            >
-              Locked
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowFullRoadmap((v) => !v)}
-            data-testid="program-roadmap-toggle"
-            style={{
-              width: '100%',
-              marginTop: '10px',
-              paddingTop: '10px',
-              borderTop: '1px solid #22222e',
-              background: 'none',
-              borderLeft: 'none',
-              borderRight: 'none',
-              borderBottom: 'none',
-              color: '#a1a1aa',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            <span>View 14-Day Program (Days 1–{PROGRAM_TOTAL_DAYS})</span>
-            {showFullRoadmap ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-          </button>
-
-          {showFullRoadmap && (
-            <div
-              data-testid="program-roadmap-list"
-              style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px' }}
-            >
-              {TRAINING_PROGRAM_14_DAYS.map((day) => {
-                const available = canStartProgramDay(day);
-                const done = programProgress.completedDays.includes(day.dayNumber);
-                return (
-                  <div
-                    key={day.id}
-                    data-testid={`roadmap-day-${day.dayNumber}`}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '10px',
-                      padding: '7px 10px',
-                      borderRadius: '8px',
-                      backgroundColor: available ? '#171722' : '#0f0f15',
-                      border: `1px solid ${done ? '#1e4a2b' : available ? '#353548' : '#20202b'}`,
-                      opacity: available ? 1 : 0.72,
-                    }}
-                  >
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#fff' }}>
-                      Day {day.dayNumber}: {day.shortTitle}
-                    </div>
-                    <span
-                      style={{
-                        fontSize: '10px',
-                        fontWeight: 800,
-                        padding: '2px 7px',
-                        borderRadius: '999px',
-                        whiteSpace: 'nowrap',
-                        backgroundColor: done ? '#0d2818' : available ? '#2b1414' : '#1b1b24',
-                        color: done ? '#34c759' : available ? '#ff6b63' : '#8e8e93',
-                      }}
-                    >
-                      {done ? 'Completed' : available ? 'Available' : 'Coming Soon'}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Voice Coach Setting */}
-      <VoiceCoachSetting
-        voiceCoach={activeVoiceCoach}
-        language={language}
-        onChangeVoiceCoach={handleVoiceCoachChange}
-      />
-
-      {/* Training Activity Summary Card */}
-      <div
-        data-testid="activity-card"
+      {/* 2. Reference-Style Activity Bar Chart Card (This Week / This Month) */}
+      <section
+        data-testid="home-activity-card"
         style={{
-          backgroundColor: '#131317',
-          border: '1px solid #23232c',
-          borderRadius: '14px',
-          padding: '14px',
+          backgroundColor: '#ffffff',
+          border: '1px solid #eceff5',
+          borderRadius: '22px',
+          padding: '18px',
           marginBottom: '14px',
+          boxShadow: '0 10px 26px rgba(15, 23, 42, 0.05)',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Activity size={16} color="#ff3b30" />
-            <span style={{ fontSize: '12px', fontWeight: 800, color: '#e4e4e7', letterSpacing: '0.03em' }}>
-              TRAINING ACTIVITY
-            </span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', marginBottom: '16px' }}>
+          <div>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#8a94a6' }}>
+              {period === 'week' ? 'Weekly Activity' : 'Monthly Activity'}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginTop: '2px' }}>
+              <span
+                data-testid="home-stat-time"
+                style={{ fontSize: '26px', fontWeight: 900, color: '#111318', letterSpacing: '-0.03em' }}
+              >
+                {formatTrainingDuration(summary.totalMinutes)}
+              </span>
+              <span
+                style={{
+                  width: '22px',
+                  height: '22px',
+                  borderRadius: '50%',
+                  backgroundColor: '#eef2ff',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Zap size={12} color="#2557ff" fill="#2557ff" />
+              </span>
+            </div>
           </div>
+
+          {/* Dark Pill Period Switcher (Reference-style) */}
           <div
-            data-testid="activity-streak-pill"
+            role="tablist"
+            aria-label="Activity Timeframe"
             style={{
               display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              backgroundColor: '#1f1915',
-              border: '1px solid #422915',
+              backgroundColor: '#f1f4f9',
               borderRadius: '999px',
-              padding: '3px 9px',
-              fontSize: '11px',
-              fontWeight: 800,
-              color: '#ff9500',
+              padding: '3px',
+              gap: '2px',
             }}
           >
-            <Flame size={12} color="#ff9500" />
-            {activity.currentStreak}-day streak
+            <button
+              type="button"
+              role="tab"
+              aria-selected={period === 'week'}
+              data-testid="period-toggle-week"
+              onClick={() => setPeriod('week')}
+              style={{
+                minHeight: '28px',
+                padding: '3px 11px',
+                borderRadius: '999px',
+                border: 'none',
+                backgroundColor: period === 'week' ? '#111318' : 'transparent',
+                color: period === 'week' ? '#ffffff' : '#64748b',
+                fontSize: '11px',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              This Week
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={period === 'month'}
+              data-testid="period-toggle-month"
+              onClick={() => setPeriod('month')}
+              style={{
+                minHeight: '28px',
+                padding: '3px 11px',
+                borderRadius: '999px',
+                border: 'none',
+                backgroundColor: period === 'month' ? '#111318' : 'transparent',
+                color: period === 'month' ? '#ffffff' : '#64748b',
+                fontSize: '11px',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              This Month
+            </button>
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-          <div style={{ backgroundColor: '#181820', border: '1px solid #262634', borderRadius: '10px', padding: '10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: '#8e8e93', fontWeight: 700 }}>
-              <CalendarDays size={13} color="#ff9500" /> Days Trained
+        {/* Capsule Vertical Bar Chart */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-end',
+            justifyContent: 'space-between',
+            height: '92px',
+            gap: '8px',
+            paddingTop: '20px',
+            marginBottom: '6px',
+          }}
+        >
+          {chartBars.map((bar, idx) => {
+            const isBlue = idx === peakIdx || bar.highlight;
+            const barH = bar.value > 0 ? Math.max(18, Math.round((bar.value / maxBar) * 62)) : 14;
+            return (
+              <div
+                key={bar.key}
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'flex-end',
+                  height: '100%',
+                  position: 'relative',
+                }}
+              >
+                {idx === peakIdx && bar.value > 0 && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      backgroundColor: '#2557ff',
+                      color: '#ffffff',
+                      fontSize: '9px',
+                      fontWeight: 800,
+                      padding: '2px 7px',
+                      borderRadius: '999px',
+                      whiteSpace: 'nowrap',
+                      boxShadow: '0 4px 10px rgba(37, 87, 255, 0.28)',
+                    }}
+                  >
+                    {bar.value}m
+                  </span>
+                )}
+                <div
+                  style={{
+                    width: '8px',
+                    height: `${barH}px`,
+                    borderRadius: '999px',
+                    backgroundColor: isBlue && bar.value > 0 ? '#2557ff' : isBlue ? '#93c5fd' : '#e2e8f0',
+                    transition: 'height 0.25s ease',
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+          {chartBars.map((bar, idx) => (
+            <div
+              key={`${bar.key}-lbl`}
+              style={{
+                flex: 1,
+                textAlign: 'center',
+                fontSize: '10px',
+                fontWeight: idx === peakIdx || bar.highlight ? 800 : 600,
+                color: idx === peakIdx || bar.highlight ? '#111318' : '#94a3b8',
+              }}
+            >
+              {bar.label}
             </div>
-            <div data-testid="stat-days-trained" style={{ fontSize: '22px', fontWeight: 900, color: '#fff', marginTop: '2px' }}>
-              {activity.daysTrained}
+          ))}
+        </div>
+      </section>
+
+      {/* 3. Reference-Style "Best Record 🔥" 2-Tile Stat Row */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px', paddingLeft: '2px' }}>
+        <span style={{ fontSize: '13px', fontWeight: 800, color: '#111318' }}>Your Streak</span>
+        <Flame size={14} color="#f59e0b" fill="#f59e0b" />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
+        <div
+          style={{
+            backgroundColor: '#ffffff',
+            border: '1px solid #eceff5',
+            borderRadius: '18px',
+            padding: '14px',
+            boxShadow: '0 6px 18px rgba(15, 23, 42, 0.04)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+          }}
+        >
+          <div
+            style={{
+              width: '36px',
+              height: '36px',
+              borderRadius: '50%',
+              backgroundColor: '#eef2ff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <Zap size={17} color="#2557ff" fill="#2557ff" />
+          </div>
+          <div>
+            <div data-testid="home-stat-streak" style={{ fontSize: '20px', fontWeight: 900, color: '#111318', lineHeight: 1.1 }}>
+              {summary.currentStreak} {summary.currentStreak === 1 ? 'Day' : 'Days'}
+            </div>
+            <div style={{ fontSize: '11px', fontWeight: 600, color: '#8a94a6', marginTop: '2px' }}>
+              Current Streak
             </div>
           </div>
+        </div>
 
-          <div style={{ backgroundColor: '#181820', border: '1px solid #262634', borderRadius: '10px', padding: '10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: '#8e8e93', fontWeight: 700 }}>
-              <Award size={13} color="#ff3b30" /> Total Workouts
-            </div>
-            <div data-testid="stat-total-workouts" style={{ fontSize: '22px', fontWeight: 900, color: '#fff', marginTop: '2px' }}>
-              {activity.totalWorkouts}
-            </div>
+        <div
+          style={{
+            backgroundColor: '#ffffff',
+            border: '1px solid #eceff5',
+            borderRadius: '18px',
+            padding: '14px',
+            boxShadow: '0 6px 18px rgba(15, 23, 42, 0.04)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+          }}
+        >
+          <div
+            style={{
+              width: '36px',
+              height: '36px',
+              borderRadius: '50%',
+              backgroundColor: '#111318',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <CalendarDays size={16} color="#ffffff" />
           </div>
-
-          <div style={{ backgroundColor: '#181820', border: '1px solid #262634', borderRadius: '10px', padding: '10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: '#8e8e93', fontWeight: 700 }}>
-              <Clock size={13} color="#34c759" /> Total Minutes
+          <div>
+            <div data-testid="home-stat-days" style={{ fontSize: '20px', fontWeight: 900, color: '#111318', lineHeight: 1.1 }}>
+              {summary.daysTrained} {summary.daysTrained === 1 ? 'Day' : 'Days'}
             </div>
-            <div data-testid="stat-total-minutes" style={{ fontSize: '22px', fontWeight: 900, color: '#fff', marginTop: '2px' }}>
-              {activity.totalMinutes}
-            </div>
-          </div>
-
-          <div style={{ backgroundColor: '#181820', border: '1px solid #262634', borderRadius: '10px', padding: '10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: '#8e8e93', fontWeight: 700 }}>
-              <Clock size={13} color="#38bdf8" /> This Week
-            </div>
-            <div data-testid="stat-week-minutes" style={{ fontSize: '22px', fontWeight: 900, color: '#38bdf8', marginTop: '2px' }}>
-              {activity.thisWeekMinutes} <span style={{ fontSize: '12px', fontWeight: 700, color: '#8e8e93' }}>min</span>
+            <div style={{ fontSize: '11px', fontWeight: 600, color: '#8a94a6', marginTop: '2px' }}>
+              Active {period === 'week' ? 'Week' : 'Month'}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Personalized Last Round Score & Analysis Teaser */}
-      <div
-        onClick={onViewSummary}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') onViewSummary();
-        }}
-        data-testid="home-last-round-card"
+      {/* 4. Club Card (Student "Your Club" OR User "Find Nearby Clubs") */}
+      <button
+        type="button"
+        onClick={onOpenClubs}
+        data-testid="home-club-card"
         style={{
-          backgroundColor: '#131317',
-          border: '1px solid #23232a',
-          borderRadius: '14px',
-          padding: '14px',
+          width: '100%',
+          textAlign: 'left',
+          backgroundColor: '#ffffff',
+          border: activeClub ? '1.5px solid #2557ff' : '1px solid #eceff5',
+          borderRadius: '20px',
+          padding: '14px 16px',
+          marginBottom: '14px',
+          boxShadow: '0 8px 22px rgba(15, 23, 42, 0.05)',
           cursor: 'pointer',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Award size={17} color="#ff3b30" />
-            <span style={{ fontSize: '12px', fontWeight: 800, color: '#e4e4e7' }}>
-              {activeUserName.toUpperCase()}&apos;S LAST ROUND SCORE
-            </span>
-          </div>
-          <span style={{ fontSize: '12px', color: '#a1a1aa' }}>Tap for summary &rarr;</span>
-        </div>
-
-        <div
-          data-testid="home-personal-analysis-line"
-          style={{
-            fontSize: '13px',
-            fontWeight: 700,
-            color: '#a7f3d0',
-            backgroundColor: '#101a14',
-            border: '1px solid #1e3d29',
-            borderRadius: '8px',
-            padding: '6px 10px',
-            marginBottom: '10px',
-          }}
-        >
-          {formatPersonalScoreLine(activeUserName, displayScore)} ({lastRound.level})
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
-          <span style={{ fontSize: '42px', fontWeight: 900, color: '#fff', lineHeight: 1 }}>
-            {displayScore}
-          </span>
-          <span style={{ fontSize: '16px', color: '#71717a', fontWeight: 600 }}>/ 100</span>
-          <span
-            style={{
-              marginLeft: 'auto',
-              backgroundColor: '#1c1c24',
-              border: '1px solid #323242',
-              color: '#ffb800',
-              padding: '4px 10px',
-              borderRadius: '8px',
-              fontSize: '12px',
-              fontWeight: 700,
-            }}
-          >
-            {lastRound.level}
-          </span>
-        </div>
-
-        {lastRound.top_fixes[0] && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
           <div
             style={{
-              marginTop: '10px',
-              padding: '8px 10px',
-              backgroundColor: '#1f1516',
-              border: '1px solid #3d1b1c',
-              borderRadius: '8px',
+              width: '42px',
+              height: '42px',
+              borderRadius: '14px',
+              backgroundColor: activeClub ? '#2557ff' : '#eef2ff',
               display: 'flex',
               alignItems: 'center',
-              gap: '8px',
+              justifyContent: 'center',
+              flexShrink: 0,
             }}
           >
-            <ShieldAlert size={15} color="#ff453a" style={{ flexShrink: 0 }} />
-            <span style={{ fontSize: '12px', color: '#ff9995', fontWeight: 500 }}>
-              Top Fix: <strong>{lastRound.top_fixes[0].title}</strong>
-            </span>
+            {activeClub ? <Building2 size={19} color="#ffffff" /> : <MapPin size={19} color="#2557ff" />}
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: '10px', fontWeight: 800, color: activeClub ? '#2557ff' : '#64748b', letterSpacing: '0.04em' }}>
+              {activeClub ? 'YOUR CLUB · STUDENT' : 'EXPLORE NEARBY CLUBS'}
+            </div>
+            <div
+              style={{
+                fontSize: '15px',
+                fontWeight: 900,
+                color: '#111318',
+                marginTop: '2px',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {activeClub ? activeClub.name : 'Find a club in your area'}
+            </div>
+            <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+              {activeClub
+                ? `${activeClub.trainingVideos.length} club videos · ${activeClub.area}`
+                : 'Join a club to unlock student videos & coaching'}
+            </div>
+          </div>
+        </div>
+        <ChevronRight size={18} color="#94a3b8" style={{ flexShrink: 0 }} />
+      </button>
+
+      {/* Coach-assigned focus drill banner when student */}
+      {activeClub && assignedDrill && (
+        <div
+          data-testid="student-assigned-drill-banner"
+          style={{
+            backgroundColor: '#eef2ff',
+            border: '1px solid #c7d2fe',
+            borderRadius: '14px',
+            padding: '10px 14px',
+            marginBottom: '14px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            <Sparkles size={15} color="#2557ff" style={{ flexShrink: 0 }} />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '10px', fontWeight: 800, color: '#2557ff' }}>COACH ASSIGNED DRILL</div>
+              <div style={{ fontSize: '12px', fontWeight: 800, color: '#111318', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {assignedDrill}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenClubs}
+            style={{
+              minHeight: '30px',
+              padding: '4px 10px',
+              borderRadius: '999px',
+              border: 'none',
+              backgroundColor: '#2557ff',
+              color: '#ffffff',
+              fontSize: '11px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            Open
+          </button>
+        </div>
+      )}
+
+      {/* 5. What You Trained (Clean White Rows) */}
+      <section
+        data-testid="home-what-trained"
+        style={{
+          backgroundColor: '#ffffff',
+          border: '1px solid #eceff5',
+          borderRadius: '20px',
+          padding: '16px',
+          marginBottom: '14px',
+          boxShadow: '0 8px 22px rgba(15, 23, 42, 0.04)',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+          <span style={{ fontSize: '13px', fontWeight: 800, color: '#111318' }}>
+            What You Trained
+          </span>
+          {onOpenProgress && (
+            <button
+              type="button"
+              onClick={onOpenProgress}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#2557ff',
+                fontSize: '11px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                padding: 0,
+              }}
+            >
+              History →
+            </button>
+          )}
+        </div>
+
+        {summary.trainedItems.length === 0 ? (
+          <p
+            data-testid="home-what-trained-empty"
+            style={{ margin: 0, fontSize: '12px', color: '#64748b', lineHeight: 1.45 }}
+          >
+            No workouts logged {period === 'week' ? 'this week' : 'this month'} yet. Tap Start Training below to begin your streak.
+          </p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {summary.trainedItems.slice(0, 4).map((item) => {
+              const meta = CATEGORY_META[item.category];
+              return (
+                <div
+                  key={`${item.category}-${item.title}`}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    backgroundColor: '#f8fafc',
+                    border: '1px solid #eef2f6',
+                    borderRadius: '14px',
+                    padding: '10px 12px',
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontSize: '13px',
+                        fontWeight: 800,
+                        color: '#111318',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {item.title}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px' }}>
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          color: meta.color,
+                          backgroundColor: meta.bg,
+                          padding: '1px 7px',
+                          borderRadius: '999px',
+                        }}
+                      >
+                        {meta.label}
+                      </span>
+                      <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
+                        {item.sessions} {item.sessions === 1 ? 'session' : 'sessions'}
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                    <Clock size={12} color="#64748b" />
+                    <span style={{ fontSize: '13px', fontWeight: 900, color: '#2557ff' }}>
+                      {formatTrainingDuration(item.totalMinutes)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
+      </section>
+
+      {/* 6. Simple Primary Action Strip */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '10px' }}>
+        <button
+          type="button"
+          onClick={onStartTraining}
+          data-testid="home-start-training-btn"
+          className="touch-target"
+          style={{
+            minHeight: '50px',
+            borderRadius: '16px',
+            border: 'none',
+            backgroundColor: '#2557ff',
+            color: '#ffffff',
+            fontSize: '15px',
+            fontWeight: 800,
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '8px',
+            boxShadow: '0 10px 24px rgba(37, 87, 255, 0.28)',
+          }}
+        >
+          <Play size={16} fill="#ffffff" />
+          Start Training
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenLiveBox}
+          data-testid="home-live-box-btn"
+          style={{
+            minHeight: '50px',
+            padding: '0 16px',
+            borderRadius: '16px',
+            border: '1px solid #e2e8f0',
+            backgroundColor: '#111318',
+            color: '#ffffff',
+            fontSize: '13px',
+            fontWeight: 800,
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {features.boxDirectTrainingEnabled ? <Camera size={15} /> : <Lock size={14} />}
+          AI Box
+        </button>
       </div>
     </div>
   );

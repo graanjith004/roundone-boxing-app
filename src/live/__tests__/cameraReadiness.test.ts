@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { CameraReadinessChecker, estimateCameraAngle } from '../cameraReadiness';
+import {
+  CameraReadinessChecker,
+  LightingGuard,
+  assessLighting,
+  estimateCameraAngle,
+} from '../cameraReadiness';
 import { LandmarkList, POSE_INDEX as P } from '../types';
 
 type Pt = [number, number, number?, number?];
@@ -187,5 +192,52 @@ describe('Phase 7 & 18: Camera Readiness Preflight System', () => {
     }
     expect(last.ready).toBe(true);
     expect(last.items.find((i) => i.id === 'stability')?.status).toBe('pass');
+  });
+
+  it('classifies dark rooms, strong backlighting, direct glare, dim rooms, and good lighting accurately', () => {
+    const dark = assessLighting({ meanLuma: 22, subjectLuma: 18, backgroundLuma: 26, darkPct: 0.9, clippedBrightPct: 0 });
+    expect(dark.condition).toBe('too_dark');
+    expect(dark.allowScoring).toBe(false);
+    expect(dark.tips.length).toBeGreaterThanOrEqual(2);
+    expect(dark.speechCue).toContain('Not enough light');
+
+    // Backlight: bright window behind boxer (bg 215 vs boxer 58) even though mean looks normal!
+    const backlit = assessLighting({ meanLuma: 128, subjectLuma: 58, backgroundLuma: 215, darkPct: 0.25, clippedBrightPct: 0.1 });
+    expect(backlit.condition).toBe('backlight');
+    expect(backlit.allowScoring).toBe(false);
+    expect(backlit.guidance).toContain('Turn around');
+    expect(backlit.speechCue).toContain('face the light');
+
+    // Glare / overexposure
+    const glare = assessLighting({ meanLuma: 246, subjectLuma: 244, backgroundLuma: 248, darkPct: 0, clippedBrightPct: 0.62 });
+    expect(glare.condition).toBe('overexposed');
+    expect(glare.allowScoring).toBe(false);
+    expect(glare.guidance).toContain('glare');
+
+    // Dim room: usable with warning + honest confidence penalty
+    const dim = assessLighting({ meanLuma: 54, subjectLuma: 52, backgroundLuma: 56, darkPct: 0.3, clippedBrightPct: 0 });
+    expect(dim.condition).toBe('dim');
+    expect(dim.allowScoring).toBe(true);
+    expect(dim.confidencePenalty).toBe(15);
+
+    // Good lighting
+    const good = assessLighting({ meanLuma: 132, subjectLuma: 126, backgroundLuma: 138, darkPct: 0.04, clippedBrightPct: 0.01 });
+    expect(good.condition).toBe('good');
+    expect(good.allowScoring).toBe(true);
+    expect(good.confidencePenalty).toBe(0);
+  });
+
+  it('LightingGuard pauses scoring after sustained bad lighting and auto-resumes once lighting clears', () => {
+    const guard = new LightingGuard(2, 2);
+    const dark = assessLighting({ meanLuma: 20, subjectLuma: 18, backgroundLuma: 22, darkPct: 0.92, clippedBrightPct: 0 });
+    const good = assessLighting({ meanLuma: 130, subjectLuma: 128, backgroundLuma: 132, darkPct: 0.02, clippedBrightPct: 0 });
+
+    // Single brief shadow frame should not flicker-pause immediately
+    expect(guard.update(dark).paused).toBe(false);
+    // Second consecutive dark reading pauses live scoring
+    expect(guard.update(dark).paused).toBe(true);
+    // One good frame isn't enough yet; two consecutive good frames auto-resume cleanly
+    expect(guard.update(good).paused).toBe(true);
+    expect(guard.update(good).paused).toBe(false);
   });
 });

@@ -14,8 +14,9 @@ import {
   PosePerformanceMonitor,
 } from '../performanceMonitor';
 import { evaluateJabSequence } from '../jabAnalyzer';
-import { CameraReadinessChecker } from '../cameraReadiness';
+import { CameraReadinessChecker, assessLighting } from '../cameraReadiness';
 import { CameraReadinessPanel } from '../../components/CameraReadinessPanel';
+import { LightingGuidanceOverlay } from '../../components/LightingGuidanceOverlay';
 import { JabScorePanel } from '../../components/JabScorePanel';
 import { LandmarkList, POSE_INDEX as P } from '../types';
 import type { StorageLike } from '../../lib/activity';
@@ -187,5 +188,20 @@ describe('UI Smoke: CameraReadinessPanel & JabScorePanel', () => {
     expect(scoredHtml).toContain('data-testid="jab-assessment-card"');
     expect(scoredHtml).toContain('Not assessable from this camera angle');
     expect(scoredHtml).toContain('MOVEMENT PHASE COMPARISON');
+
+    // LightingGuidanceOverlay renders clear boxing instructions when dark or dim
+    const darkLight = assessLighting({ meanLuma: 20, subjectLuma: 18, backgroundLuma: 22, darkPct: 0.9, clippedBrightPct: 0 });
+    const pausedLightHtml = renderToStaticMarkup(
+      <LightingGuidanceOverlay assessment={darkLight} paused />,
+    );
+    expect(pausedLightHtml).toContain('data-testid="lighting-paused-overlay"');
+    expect(pausedLightHtml).toContain('LOW LIGHT · SCORING PAUSED');
+    expect(pausedLightHtml).toContain('HOW TO FIX LIGHTING');
+
+    const dimLight = assessLighting({ meanLuma: 54, subjectLuma: 52, backgroundLuma: 56, darkPct: 0.2, clippedBrightPct: 0 });
+    const dimHtml = renderToStaticMarkup(
+      <LightingGuidanceOverlay assessment={dimLight} paused={false} />,
+    );
+    expect(dimHtml).toContain('data-testid="lighting-dim-banner"');
   });
 });

@@ -10,6 +10,7 @@ import {
   getReferenceProfile,
   normalizePoseToBodyFrame,
 } from './referenceLibrary';
+import type { LightingAssessment } from './cameraReadiness';
 import type { Stance } from './reference';
 
 /**
@@ -78,6 +79,7 @@ export type RejectionReason =
   | 'incomplete_movement'
   | 'random_movement'
   | 'tracking_lost'
+  | 'poor_lighting'
   | 'low_confidence';
 
 export interface JabAssessment {
@@ -123,6 +125,8 @@ export interface JabScorerConfig {
   weights?: Partial<Record<JabCriterionId, number>>;
   /** Minimum confidence score (0..100) required to emit a numeric technique score. */
   minConfidenceToScore?: number;
+  /** Live lighting assessment from LightingSampler so poor light never produces unpredictable scores. */
+  lighting?: LightingAssessment | null;
 }
 
 interface FrameSample {
@@ -354,6 +358,19 @@ export function evaluateJabSequence(
   config: JabScorerConfig,
 ): JabAssessment {
   const minConfToScore = config.minConfidenceToScore ?? 55;
+
+  // Hard lighting gate: never produce unpredictable scores in dark, backlit, or glaring rooms.
+  if (config.lighting && !config.lighting.allowScoring) {
+    return buildRejectedAssessment(
+      config,
+      'poor_lighting',
+      config.lighting.headline,
+      config.lighting.guidance,
+      20,
+      frames.length,
+    );
+  }
+
   if (frames.length < 4) {
     return buildRejectedAssessment(
       config,
@@ -616,6 +633,10 @@ export function evaluateJabSequence(
       0.06 * referenceQualityFactor +
       0.10 * detectionCertaintyFactor,
   );
+  // Apply honest confidence deduction if room lighting is dim
+  if (config.lighting && config.lighting.confidencePenalty > 0) {
+    confidenceScore = Math.max(0, confidenceScore - config.lighting.confidencePenalty);
+  }
   // Hard safety cap: if critical lead-arm landmarks drop below 0.50 visibility
   // or overall upper-body visibility is below 0.55, never report Medium/High confidence.
   if (minCriticalVis < 0.50 || meanVisAll < 0.55) {
@@ -626,11 +647,13 @@ export function evaluateJabSequence(
 
   if (confidenceLevel === 'Low') {
     const lowReason =
-      minCriticalVis < 0.52
-        ? 'Your lead arm or hands were partially hidden during the jab.'
-        : trackingStabilityFactor < 60
-          ? 'Tracking was unstable or too many frames were missed.'
-          : 'Camera angle and lighting reduced landmark precision.';
+      config.lighting?.condition === 'dim'
+        ? 'Room lighting is too dim for reliable joint tracking.'
+        : minCriticalVis < 0.52
+          ? 'Your lead arm or hands were partially hidden during the jab.'
+          : trackingStabilityFactor < 60
+            ? 'Tracking was unstable or too many frames were missed.'
+            : 'Camera angle and lighting reduced landmark precision.';
     return {
       ...buildRejectedAssessment(
         config,

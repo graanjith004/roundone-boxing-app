@@ -37,6 +37,34 @@ export interface ReadinessCheckItem {
   required: boolean;
 }
 
+export type LightingCondition = 'good' | 'dim' | 'too_dark' | 'backlight' | 'overexposed';
+
+export interface LightingSample {
+  /** Average luminance across the whole frame (0..255). */
+  meanLuma: number;
+  /** Average luminance across the center subject area where the boxer stands (0..255). */
+  subjectLuma: number;
+  /** Average luminance across the outer border / background (0..255). */
+  backgroundLuma: number;
+  /** Fraction of pixels <= 35 luma (0..1). */
+  darkPct: number;
+  /** Fraction of pixels >= 248 luma (0..1). */
+  clippedBrightPct: number;
+}
+
+export interface LightingAssessment {
+  condition: LightingCondition;
+  /** False when lighting is too dark, severely backlit, or glaring — scoring MUST pause! */
+  allowScoring: boolean;
+  /** Points deducted from analysis confidence (0 for good, 15 for dim, 60 for unusable). */
+  confidencePenalty: number;
+  headline: string;
+  guidance: string;
+  tips: string[];
+  speechCue: string | null;
+  sample: LightingSample;
+}
+
 export interface CameraReadinessReport {
   ready: boolean;
   readinessScore: number; // 0..100
@@ -46,6 +74,7 @@ export interface CameraReadinessReport {
   estimatedAngle: CameraAngle | null;
   recommendedAngles: CameraAngle[];
   lightingLuma: number | null; // 0..255
+  lightingAssessment: LightingAssessment | null;
   stabilityJitter: number; // normalized torso jitter
   meanConfidence: number; // 0..1 across required joints
   items: ReadinessCheckItem[];
@@ -63,14 +92,123 @@ export interface ReadinessInput {
   selectedAngle?: CameraAngle;
   /** Average frame luminance (0..255). If null/undefined, lighting check is marked pass with advisory. */
   lightingLuma?: number | null;
+  /** Detailed subject/background lighting assessment (preferred over scalar lightingLuma when available). */
+  lighting?: LightingAssessment | null;
   videoWidth?: number;
   videoHeight?: number;
 }
 
 const MIN_REQUIRED_CONF = 0.55;
-const MIN_LIGHTING_LUMA = 48; // 0..255 scale: below 48 is dim/dark room
-const MAX_LIGHTING_LUMA = 242; // severe backlight/overexposure
+const MIN_LIGHTING_LUMA = 48; // 0..255 scale: below 48 is dark/unreliable for pose tracking
+const DIM_LIGHTING_LUMA = 62; // 48..61 is dim: usable with warning + confidence penalty
+const MAX_LIGHTING_LUMA = 240; // severe glare/overexposure
+const BACKLIGHT_CONTRAST_DELTA = 75; // background significantly brighter than boxer
 const MAX_STABILITY_JITTER = 0.032; // normalized coordinate std/span for stable camera
+
+/**
+ * Classifies frame lighting into actionable boxing guidance so poor light
+ * NEVER produces erratic, unpredictable scores.
+ */
+export function assessLighting(sample: LightingSample): LightingAssessment {
+  const { meanLuma, subjectLuma, backgroundLuma, darkPct, clippedBrightPct } = sample;
+
+  // 1. Pitch dark or severely underlit boxer
+  if (subjectLuma < MIN_LIGHTING_LUMA || meanLuma < MIN_LIGHTING_LUMA || darkPct > 0.74) {
+    return {
+      condition: 'too_dark',
+      allowScoring: false,
+      confidencePenalty: 60,
+      headline: 'Not enough light to track your boxing form',
+      guidance:
+        'Lighting is insufficient. Move to a brighter location or turn on a room light facing you so your shoulders, elbows, and fists stay clearly visible.',
+      tips: [
+        'Turn on an overhead or front room light.',
+        'Face a bright window or lamp rather than standing in shadow.',
+        'Scoring is paused and resumes automatically once lighting is clear.',
+      ],
+      speechCue: 'Not enough light. Turn on a light or move to a brighter spot.',
+      sample,
+    };
+  }
+
+  // 2. Strong backlight (bright window/lamp behind boxer putting body in silhouette)
+  if (backgroundLuma - subjectLuma >= BACKLIGHT_CONTRAST_DELTA && subjectLuma < 78) {
+    return {
+      condition: 'backlight',
+      allowScoring: false,
+      confidencePenalty: 55,
+      headline: 'Strong light behind you is hiding your posture',
+      guidance:
+        'Strong backlight detected. Turn around so the window or lamp lights your face and gloves from the front instead of behind you.',
+      tips: [
+        'Move away from standing directly in front of a bright window or lamp.',
+        'Position the light source in front of you or slightly to the side.',
+        'Scoring resumes automatically once your silhouette clears.',
+      ],
+      speechCue: 'Bright light behind you. Turn to face the light.',
+      sample,
+    };
+  }
+
+  // 3. Direct glare / overexposure washing out joints
+  if (meanLuma > MAX_LIGHTING_LUMA || clippedBrightPct > 0.45) {
+    return {
+      condition: 'overexposed',
+      allowScoring: false,
+      confidencePenalty: 50,
+      headline: 'Too much camera glare',
+      guidance:
+        'Reduce direct glare on the lens. Angle your phone away from bright lamps or direct sunlight so your punches track cleanly.',
+      tips: [
+        'Tilt or move the phone so direct light does not hit the camera lens.',
+        'Step slightly out of direct harsh sunlight.',
+        'Scoring resumes automatically once glare clears.',
+      ],
+      speechCue: 'Too much glare. Angle your phone away from direct light.',
+      sample,
+    };
+  }
+
+  // 4. Dim room (still trackable, but warn user and lower confidence honestly)
+  if (subjectLuma < DIM_LIGHTING_LUMA || meanLuma < DIM_LIGHTING_LUMA) {
+    return {
+      condition: 'dim',
+      allowScoring: true,
+      confidencePenalty: 15,
+      headline: 'Lighting is slightly dim',
+      guidance:
+        'Room lighting is a bit dim. Turn on a front light for steadier tracking and higher scoring confidence.',
+      tips: [
+        'Add a front light for best accuracy.',
+        'Avoid fast transitions into dark corners.',
+      ],
+      speechCue: null,
+      sample,
+    };
+  }
+
+  // 5. Clean, even lighting
+  return {
+    condition: 'good',
+    allowScoring: true,
+    confidencePenalty: 0,
+    headline: 'Lighting looks great',
+    guidance: `Clear, even lighting (${Math.round(subjectLuma)}/255).`,
+    tips: [],
+    speechCue: null,
+    sample,
+  };
+}
+
+export function assessLightingFromLuma(luma: number): LightingAssessment {
+  return assessLighting({
+    meanLuma: luma,
+    subjectLuma: luma,
+    backgroundLuma: luma,
+    darkPct: luma < MIN_LIGHTING_LUMA ? 0.8 : 0.1,
+    clippedBrightPct: luma > MAX_LIGHTING_LUMA ? 0.5 : 0.02,
+  });
+}
 
 const JOINT_LABELS: Record<number, string> = {
   [P.NOSE]: 'head',
@@ -106,52 +244,140 @@ export function estimateCameraAngle(landmarks: LandmarkList | null): CameraAngle
 }
 
 /**
- * Fast on-device average brightness sampler from an HTMLVideoElement using a tiny 24x18 canvas.
- * Takes < 0.3 ms on mobile devices and never leaves the device.
+ * Fast on-device lighting sampler from an HTMLVideoElement using a tiny 24x18 canvas.
+ * Computes overall luminance, center boxer-region luminance, background luminance (for
+ * backlight detection), and dark/clipped pixel ratios. Takes < 0.3 ms on mobile devices
+ * and never leaves the device.
  */
 export class LightingSampler {
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
   private lastSampleMs = -Infinity;
-  private cachedLuma: number | null = null;
+  private cachedSample: LightingSample | null = null;
 
-  sample(video: HTMLVideoElement | null, nowMs: number, intervalMs = 450): number | null {
+  sampleDetailed(video: HTMLVideoElement | null, nowMs: number, intervalMs = 450): LightingSample | null {
     if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
-      return this.cachedLuma;
+      return this.cachedSample;
     }
-    if (nowMs - this.lastSampleMs < intervalMs && this.cachedLuma !== null) {
-      return this.cachedLuma;
+    if (nowMs - this.lastSampleMs < intervalMs && this.cachedSample !== null) {
+      return this.cachedSample;
     }
     if (typeof document === 'undefined') return null;
 
+    const W = 24;
+    const H = 18;
     if (!this.canvas) {
       this.canvas = document.createElement('canvas');
-      this.canvas.width = 24;
-      this.canvas.height = 18;
+      this.canvas.width = W;
+      this.canvas.height = H;
       this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
     }
     if (!this.ctx) return null;
 
     try {
-      this.ctx.drawImage(video, 0, 0, 24, 18);
-      const data = this.ctx.getImageData(0, 0, 24, 18).data;
-      let sum = 0;
-      const pixels = data.length / 4;
-      for (let i = 0; i < data.length; i += 4) {
-        // Rec. 709 relative luminance
-        sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      this.ctx.drawImage(video, 0, 0, W, H);
+      const data = this.ctx.getImageData(0, 0, W, H).data;
+      let totalSum = 0;
+      let subjectSum = 0;
+      let subjectCount = 0;
+      let bgSum = 0;
+      let bgCount = 0;
+      let darkCount = 0;
+      let brightCount = 0;
+      const pixels = W * H;
+
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const idx = (y * W + x) * 4;
+          const luma = 0.2126 * data[idx] + 0.7152 * data[idx + 1] + 0.0722 * data[idx + 2];
+          totalSum += luma;
+          if (luma <= 35) darkCount++;
+          if (luma >= 248) brightCount++;
+
+          // Center subject region (middle 50% width, upper/mid 78% height where boxer stands)
+          const isSubject = x >= 6 && x < 18 && y >= 2 && y < 16;
+          if (isSubject) {
+            subjectSum += luma;
+            subjectCount++;
+          } else {
+            bgSum += luma;
+            bgCount++;
+          }
+        }
       }
-      this.cachedLuma = Math.round(sum / Math.max(1, pixels));
+
+      this.cachedSample = {
+        meanLuma: Math.round(totalSum / Math.max(1, pixels)),
+        subjectLuma: Math.round(subjectSum / Math.max(1, subjectCount)),
+        backgroundLuma: Math.round(bgSum / Math.max(1, bgCount)),
+        darkPct: Number((darkCount / Math.max(1, pixels)).toFixed(3)),
+        clippedBrightPct: Number((brightCount / Math.max(1, pixels)).toFixed(3)),
+      };
       this.lastSampleMs = nowMs;
-      return this.cachedLuma;
+      return this.cachedSample;
     } catch {
-      return this.cachedLuma;
+      return this.cachedSample;
     }
+  }
+
+  sample(video: HTMLVideoElement | null, nowMs: number, intervalMs = 450): number | null {
+    const detailed = this.sampleDetailed(video, nowMs, intervalMs);
+    return detailed ? detailed.meanLuma : null;
   }
 
   reset(): void {
     this.lastSampleMs = -Infinity;
-    this.cachedLuma = null;
+    this.cachedSample = null;
+  }
+}
+
+/**
+ * Hysteresis guard for live boxing rounds: pauses scoring after `badFramesToPause`
+ * consecutive unusable lighting readings (~900 ms) and auto-resumes after `goodFramesToResume`
+ * consecutive clean readings so brief shadows never cause jarring UI flicker.
+ */
+export class LightingGuard {
+  private badStreak = 0;
+  private goodStreak = 0;
+  private paused = false;
+  private latest: LightingAssessment | null = null;
+
+  constructor(
+    private readonly badFramesToPause = 2,
+    private readonly goodFramesToResume = 2,
+  ) {}
+
+  update(assessment: LightingAssessment | null): {
+    paused: boolean;
+    assessment: LightingAssessment | null;
+  } {
+    if (!assessment) {
+      return { paused: this.paused, assessment: this.latest };
+    }
+    this.latest = assessment;
+
+    if (!assessment.allowScoring) {
+      this.badStreak++;
+      this.goodStreak = 0;
+      if (this.badStreak >= this.badFramesToPause) {
+        this.paused = true;
+      }
+    } else {
+      this.goodStreak++;
+      this.badStreak = 0;
+      if (this.paused && this.goodStreak >= this.goodFramesToResume) {
+        this.paused = false;
+      }
+    }
+
+    return { paused: this.paused, assessment: this.latest };
+  }
+
+  reset(): void {
+    this.badStreak = 0;
+    this.goodStreak = 0;
+    this.paused = false;
+    this.latest = null;
   }
 }
 
@@ -179,13 +405,18 @@ export class CameraReadinessChecker {
     const profile = getReferenceProfile(techniqueId);
     const recommendedAngles = profile.recommendedCameraAngles;
     const lm = input.landmarks;
-    const lightingLuma = input.lightingLuma ?? null;
+    const lightingAssessment: LightingAssessment | null =
+      input.lighting ??
+      (input.lightingLuma !== null && input.lightingLuma !== undefined
+        ? assessLightingFromLuma(input.lightingLuma)
+        : null);
+    const lightingLuma = lightingAssessment ? lightingAssessment.sample.subjectLuma : (input.lightingLuma ?? null);
 
     const items: ReadinessCheckItem[] = [];
     const instructions: string[] = [];
 
-    // 1. Lighting check
-    if (lightingLuma === null) {
+    // 1. Lighting check (detects too dark, strong backlight, glare, and dim rooms!)
+    if (!lightingAssessment) {
       items.push({
         id: 'lighting',
         label: 'Lighting sufficient',
@@ -193,30 +424,30 @@ export class CameraReadinessChecker {
         detail: 'Lighting check active once camera stream starts.',
         required: true,
       });
-    } else if (lightingLuma < MIN_LIGHTING_LUMA) {
+    } else if (!lightingAssessment.allowScoring) {
       items.push({
         id: 'lighting',
         label: 'Lighting sufficient',
         status: 'fail',
-        detail: `Too dark (brightness ${lightingLuma}/255).`,
+        detail: lightingAssessment.headline,
         required: true,
       });
-      instructions.push('Lighting is insufficient. Move to a brighter location.');
-    } else if (lightingLuma > MAX_LIGHTING_LUMA) {
+      instructions.push(lightingAssessment.guidance);
+    } else if (lightingAssessment.condition === 'dim') {
       items.push({
         id: 'lighting',
         label: 'Lighting sufficient',
         status: 'warn',
-        detail: 'Strong backlight detected — avoid facing away from bright windows.',
+        detail: lightingAssessment.headline,
         required: false,
       });
-      instructions.push('Reduce bright backlight behind you for clearer tracking.');
+      instructions.push(lightingAssessment.guidance);
     } else {
       items.push({
         id: 'lighting',
         label: 'Lighting sufficient',
         status: 'pass',
-        detail: `Good room brightness (${lightingLuma}/255).`,
+        detail: lightingAssessment.guidance,
         required: true,
       });
     }
@@ -232,16 +463,19 @@ export class CameraReadinessChecker {
         { id: 'stability', label: 'Camera stable', status: 'warn', detail: 'Waiting for subject.', required: true },
         this.buildAngleCheck(selectedAngle, recommendedAngles, null),
       );
-      instructions.unshift('Step into the camera view so your upper body and fists are clearly visible.');
+      if (!lightingAssessment || lightingAssessment.allowScoring) {
+        instructions.unshift('Step into the camera view so your upper body and fists are clearly visible.');
+      }
       return {
         ready: false,
-        readinessScore: lightingLuma !== null && lightingLuma >= MIN_LIGHTING_LUMA ? 15 : 0,
+        readinessScore: lightingAssessment && lightingAssessment.allowScoring ? 15 : 0,
         techniqueId,
         stance,
         selectedAngle,
         estimatedAngle: null,
         recommendedAngles,
         lightingLuma,
+        lightingAssessment,
         stabilityJitter: 1,
         meanConfidence: 0,
         items,
@@ -456,6 +690,7 @@ export class CameraReadinessChecker {
       estimatedAngle,
       recommendedAngles,
       lightingLuma,
+      lightingAssessment,
       stabilityJitter: Number(jitter.toFixed(4)),
       meanConfidence: Number(meanConfidence.toFixed(2)),
       items,

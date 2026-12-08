@@ -49,11 +49,12 @@ export const VoiceCoachSetting: React.FC<VoiceCoachSettingProps> = ({
     <div
       data-testid="voice-coach-setting"
       style={{
-        backgroundColor: '#121217',
-        border: '1px solid #23232c',
-        borderRadius: '12px',
-        padding: '10px 12px',
+        backgroundColor: '#ffffff',
+        border: '1px solid #eceff5',
+        borderRadius: '18px',
+        padding: '12px 14px',
         marginBottom: '12px',
+        boxShadow: '0 6px 18px rgba(15, 23, 42, 0.04)',
       }}
     >
       <div
@@ -67,9 +68,9 @@ export const VoiceCoachSetting: React.FC<VoiceCoachSettingProps> = ({
       >
         <span
           style={{
-            fontSize: '12px',
-            fontWeight: 800,
-            color: '#a1a1aa',
+            fontSize: '11px',
+            fontWeight: 900,
+            color: '#64748b',
             letterSpacing: '0.04em',
             whiteSpace: 'nowrap',
           }}
@@ -78,7 +79,7 @@ export const VoiceCoachSetting: React.FC<VoiceCoachSettingProps> = ({
         </span>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          <div role="group" aria-label="Voice coach" style={{ display: 'flex', gap: '6px' }}>
+          <div role="group" aria-label="Voice coach" style={{ display: 'flex', gap: '5px' }}>
             {OPTIONS.map((opt) => {
               const active = voiceCoach === opt.value;
               return (
@@ -89,12 +90,12 @@ export const VoiceCoachSetting: React.FC<VoiceCoachSettingProps> = ({
                   aria-pressed={active}
                   data-testid={`voice-coach-${opt.value}`}
                   style={{
-                    minHeight: '44px',
+                    minHeight: '38px',
                     padding: '4px 12px',
-                    borderRadius: '8px',
-                    border: active ? '1px solid #ff3b30' : '1px solid #2e2e3a',
-                    backgroundColor: active ? '#2c1414' : '#181822',
-                    color: active ? '#fff' : '#8e8e93',
+                    borderRadius: '10px',
+                    border: active ? '1.5px solid #2557ff' : '1px solid #e2e8f0',
+                    backgroundColor: active ? '#eef2ff' : '#f8fafc',
+                    color: active ? '#2557ff' : '#64748b',
                     fontSize: '12px',
                     fontWeight: 800,
                     cursor: 'pointer',
@@ -112,14 +113,14 @@ export const VoiceCoachSetting: React.FC<VoiceCoachSettingProps> = ({
             data-testid="voice-play-sample"
             aria-label={`Play ${voiceCoach} voice sample`}
             style={{
-              minHeight: '44px',
+              minHeight: '38px',
               padding: '4px 12px',
-              borderRadius: '8px',
-              border: playingSample ? '1px solid #ff9500' : '1px solid #323242',
-              backgroundColor: playingSample ? '#2a1f0d' : '#1c1c26',
-              color: playingSample ? '#ffb800' : '#e4e4e7',
+              borderRadius: '10px',
+              border: playingSample ? '1.5px solid #2557ff' : '1px solid #e2e8f0',
+              backgroundColor: playingSample ? '#2557ff' : '#111318',
+              color: '#ffffff',
               fontSize: '12px',
-              fontWeight: 700,
+              fontWeight: 800,
               cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',

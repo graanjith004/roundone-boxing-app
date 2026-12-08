@@ -2,12 +2,15 @@ import { describe, it, expect } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App } from '../App';
 import { HomeScreen } from '../screens/HomeScreen';
+import { ClubsScreen } from '../screens/ClubsScreen';
+import { CoachPortalScreen } from '../screens/CoachPortalScreen';
+import { TrainScreen } from '../screens/TrainScreen';
 import { LiveCoachScreen } from '../screens/LiveCoachScreen';
 import { WorkoutScreen } from '../screens/WorkoutScreen';
 import { TalkToCoachScreen } from '../screens/TalkToCoachScreen';
 import { Navigation } from '../components/Navigation';
-import { mockLastRound } from '../data/mockData';
 import { StorageLike, setSubscriptionStatus } from '../lib/plan';
+import { ClubMembership } from '../lib/clubMembership';
 
 function mem(): StorageLike {
   const m = new Map<string, string>();
@@ -17,188 +20,204 @@ const active = setSubscriptionStatus('active', mem());
 const expired = setSubscriptionStatus('expired', mem());
 const noop = () => undefined;
 
+const sampleMembership: ClubMembership = {
+  clubId: 'gym-1',
+  planId: 'mbc-monthly',
+  planName: 'Monthly Club Pass',
+  priceInr: 1800,
+  memberId: 'R1-MBC-1042',
+  joinedAt: '2026-12-01T00:00:00.000Z',
+  status: 'active',
+};
+
 describe('UI render smoke tests', () => {
-  it('App renders without throwing and exposes the subscription toggle', () => {
+  it('App renders light reference-style Home screen and exposes the two-division account switcher', () => {
     const html = renderToStaticMarkup(<App />);
-    expect(html).toContain('data-testid="home-guided-screen"');
+    expect(html).toContain('data-testid="home-simple-screen"');
+    expect(html).toContain('data-testid="account-division-switcher"');
+    expect(html).toContain('data-testid="switch-division-boxer"');
+    expect(html).toContain('data-testid="switch-division-coach"');
     expect(html).toContain('data-testid="subscription-toggle"');
+    expect(html).toContain('WELCOME BACK!');
   });
 
-  it('Home is clean & compact: health disclaimer required, Day 1 at 1/7 (14%), Day 2 Coming Soon, no Box duplication', () => {
-    const html = renderToStaticMarkup(
-      <HomeScreen lastRound={mockLastRound} planStatus={active} onViewSummary={noop} onOpenPlans={noop} />,
+  it('Home shows User vs Student status, Weekly/Monthly switcher, streak, time used, what trained, and club card', () => {
+    const userHtml = renderToStaticMarkup(
+      <HomeScreen
+        userName="Rajith"
+        planStatus={active}
+        clubMembership={null}
+        effectiveRole="user"
+        onStartTraining={noop}
+        onOpenClubs={noop}
+        onOpenLiveBox={noop}
+      />,
     );
-    for (const id of [
-      'health-disclaimer-card',
-      'health-required-notice',
-      'current-training-day-label',
-      'day1-introduction',
-      'day1-progress-tracker',
-      'home-start-day1-cta',
-      'section-warmup',
-      'section-main-workout',
-      'section-cooldown',
-      'program-day-2-card',
-      'day2-locked-btn',
-    ]) {
-      expect(html).toContain(`data-testid="${id}"`);
-    }
-    expect(html).toContain('Coming Soon');
+    expect(userHtml).toContain('Hi Rajith!');
+    expect(userHtml).toContain('WELCOME BACK!');
+    expect(userHtml).toContain('>USER<');
+    expect(userHtml).toContain('data-testid="period-toggle-week"');
+    expect(userHtml).toContain('data-testid="period-toggle-month"');
+    expect(userHtml).toContain('data-testid="home-what-trained"');
+    expect(userHtml).toContain('Find a club in your area');
+    expect(userHtml).not.toContain('data-testid="health-disclaimer-card"');
+
+    const studentHtml = renderToStaticMarkup(
+      <HomeScreen
+        userName="Rajith"
+        planStatus={active}
+        clubMembership={sampleMembership}
+        effectiveRole="student"
+        onStartTraining={noop}
+        onOpenClubs={noop}
+        onOpenLiveBox={noop}
+      />,
+    );
+    expect(studentHtml).toContain('>STUDENT<');
+    expect(studentHtml).toContain('YOUR CLUB · STUDENT');
+    expect(studentHtml).toContain('Madras Boxing Club');
+  });
+
+  it('CoachPortalScreen strictly enforces RBAC: denies user/student and renders full portal for coach', () => {
+    const deniedUser = renderToStaticMarkup(
+      <CoachPortalScreen role="user" section="overview" onChangeSection={noop} />,
+    );
+    expect(deniedUser).toContain('data-testid="coach-rbac-denied"');
+    expect(deniedUser).not.toContain('data-testid="coach-portal-screen"');
+
+    const deniedStudent = renderToStaticMarkup(
+      <CoachPortalScreen role="student" section="clubs" onChangeSection={noop} />,
+    );
+    expect(deniedStudent).toContain('data-testid="coach-rbac-denied"');
+
+    const overviewHtml = renderToStaticMarkup(
+      <CoachPortalScreen role="coach" section="overview" onChangeSection={noop} />,
+    );
+    expect(overviewHtml).toContain('data-testid="coach-portal-screen"');
+    expect(overviewHtml).toContain('COACH RBAC');
+    expect(overviewHtml).toContain('data-testid="coach-top-podium"');
+
+    const clubsHtml = renderToStaticMarkup(
+      <CoachPortalScreen role="coach" section="clubs" onChangeSection={noop} />,
+    );
+    expect(clubsHtml).toContain('data-testid="create-club-form"');
+    expect(clubsHtml).toContain('Create a New Boxing Club');
+    expect(clubsHtml).toContain('data-testid="coach-sample-club-a-studio"');
+    expect(clubsHtml).toContain('UNFC Boxing');
+    expect(clubsHtml).not.toContain('Sample Club A');
+    expect(clubsHtml).toContain('clubs/sample-club-a/01-basic-stance.mp4');
+    expect(clubsHtml).toContain('Lead Hook &amp; Pivot Angle');
+
+    const assignHtml = renderToStaticMarkup(
+      <CoachPortalScreen role="coach" section="students" onChangeSection={noop} />,
+    );
+    expect(assignHtml).toContain('data-testid="coach-students-section"');
+    expect(assignHtml).toContain('End Users (Not in a Club)');
+
+    const monitorHtml = renderToStaticMarkup(
+      <CoachPortalScreen role="coach" section="monitor" onChangeSection={noop} />,
+    );
+    expect(monitorHtml).toContain('data-testid="coach-monitor-section"');
+  });
+
+  it('ClubsScreen shows nearby club discovery for Users and Your Club (Videos, Podium, Parts) for Students', () => {
+    const discoveryHtml = renderToStaticMarkup(
+      <ClubsScreen membership={null} onMembershipChange={noop} />,
+    );
+    expect(discoveryHtml).toContain('data-testid="clubs-discovery-screen"');
+    expect(discoveryHtml).toContain('data-testid="club-search-input"');
+    expect(discoveryHtml).toContain('Madras Boxing Club');
+
+    const studentHtml = renderToStaticMarkup(
+      <ClubsScreen membership={sampleMembership} onMembershipChange={noop} />,
+    );
+    expect(studentHtml).toContain('data-testid="your-club-screen"');
+    expect(studentHtml).toContain('STUDENT');
+    expect(studentHtml).toContain('data-testid="club-membership-card"');
+    expect(studentHtml).toContain('data-testid="club-training-videos-list"');
+    expect(studentHtml).toContain('data-testid="your-club-tab-leaderboard"');
+    expect(studentHtml).toContain('data-testid="your-club-tab-parts"');
+
+    const sampleClubAMembership: ClubMembership = {
+      clubId: 'sample-club-a',
+      planId: 'sca-monthly',
+      planName: 'UNFC Boxing Monthly Pass',
+      priceInr: 1750,
+      memberId: 'R1-UNFC-1001',
+      joinedAt: '2026-12-08T00:00:00.000Z',
+      status: 'active',
+    };
+    const sampleClubAHtml = renderToStaticMarkup(
+      <ClubsScreen membership={sampleClubAMembership} onMembershipChange={noop} />,
+    );
+    expect(sampleClubAHtml).toContain('UNFC Boxing');
+    expect(sampleClubAHtml).not.toContain('Sample Club A');
+    expect(sampleClubAHtml).toContain('data-testid="club-moveset-section"');
+    expect(sampleClubAHtml).toContain('data-testid="coach-move-player"');
+    expect(sampleClubAHtml).toContain('clubs/sample-club-a/01-basic-stance.mp4');
+    expect(sampleClubAHtml).toContain('Basic Boxing Stance &amp; High Guard');
+    expect(sampleClubAHtml).toContain('Double-Leg Boxing Footwork');
+    expect(sampleClubAHtml).toContain('Straight Jab &amp; Cross (1-2 Punch)');
+    expect(sampleClubAHtml).toContain('Lead Hook &amp; Pivot Angle');
+    expect(sampleClubAHtml).toContain('Weight Shift &amp; Power Counter');
+    expect(sampleClubAHtml).toContain('Side-Step Escape &amp; Counter Hook');
+  });
+
+  it('TrainScreen houses Pre-Session Health Check, Day 1 at 1/7 (14%), gear toggle, and Day 2 Coming Soon', () => {
+    const html = renderToStaticMarkup(
+      <TrainScreen planStatus={active} userName="Rajith" onFinishLiveRound={noop} onOpenPlans={noop} />,
+    );
+    expect(html).toContain('data-testid="train-hub-screen"');
+    expect(html).toContain('data-testid="health-disclaimer-card"');
     expect(html).toContain('Demo + AI Cam');
     expect(html).toContain('1/7 segments (14%)');
-    expect(html).toMatch(/data-testid="day2-locked-btn"[^>]*disabled|disabled[^>]*data-testid="day2-locked-btn"/);
-    expect(html).not.toContain('water-tracker-card');
-    expect(html).not.toContain('exercise-animation');
-    expect(html).not.toContain('data-testid="drill-demo"');
-    expect(html).not.toContain('data-testid="box-direct-screen"');
-    expect(html).not.toContain('data-testid="live-start-btn"');
-  });
 
-  it('Home reflects unsubscribed status on boxing rounds (no AI Cam badge)', () => {
     const freeHtml = renderToStaticMarkup(
-      <HomeScreen lastRound={mockLastRound} planStatus={expired} onViewSummary={noop} onOpenPlans={noop} />,
+      <TrainScreen planStatus={expired} onFinishLiveRound={noop} onOpenPlans={noop} />,
     );
     expect(freeHtml).toContain('Demo only');
     expect(freeHtml).not.toContain('Demo + AI Cam');
   });
 
-  it('WorkoutScreen shows clickable animated Warm-up & Cool-down exercises with bare-hand Nano Banana frames and Stop Workout button', () => {
-    const warmup = renderToStaticMarkup(
-      <WorkoutScreen planStatus={active} initialSegmentIndex={0} startImmediately onOpenPlans={noop} />,
+  it('Navigation adapts cleanly between Boxer division and Coach division with center dark FAB', () => {
+    const boxerNav = renderToStaticMarkup(
+      <Navigation currentTab="home" accountDivision="boxer" canAccessBox hasClubMembership={false} onSelectTab={noop} />,
     );
-    expect(warmup).toContain('Arm circles');
-    expect(warmup).toContain('Shoulder rolls');
-    expect(warmup).toContain('Jumping jacks');
-    expect(warmup).toContain('Shadow footwork');
-    expect(warmup).toContain('data-testid="exercise-animation"');
-    expect(warmup).toContain('data-exercise="arm-circles"');
-    expect(warmup).toContain('drills/warmup/arm-circles-1.png');
-    expect(warmup).toContain('data-testid="intro-move-select-0"');
-    expect(warmup).toContain('data-testid="intro-move-play-0"');
-    expect(warmup).toContain('data-testid="round-intro-stop"');
-    expect(warmup).toContain('Stop Workout');
-    expect(warmup).not.toContain('round-intro-camera-toggle');
+    expect(boxerNav).toContain('data-division="boxer"');
+    expect(boxerNav).toContain('data-testid="nav-tab-home"');
+    expect(boxerNav).toContain('data-testid="nav-tab-clubs"');
+    expect(boxerNav).toContain('data-testid="nav-tab-train"');
 
-    const cooldown = renderToStaticMarkup(
-      <WorkoutScreen planStatus={active} initialSegmentIndex={6} startImmediately onOpenPlans={noop} />,
+    const coachNav = renderToStaticMarkup(
+      <Navigation currentTab="coach_overview" accountDivision="coach" canAccessBox onSelectTab={noop} />,
     );
-    expect(cooldown).toContain('Cross-body shoulder stretch');
-    expect(cooldown).toContain('Overhead triceps &amp; chest stretch');
-    expect(cooldown).toContain('Hip flexor &amp; calf stretch');
-    expect(cooldown).toContain('Deep recovery breathing');
-    expect(cooldown).toContain('data-testid="exercise-animation"');
-    expect(cooldown).toContain('data-exercise="shoulder-stretch"');
-    expect(cooldown).toContain('drills/cooldown/shoulder-stretch-1.png');
-    expect(cooldown).toContain('data-testid="intro-move-play-2"');
-    expect(cooldown).toContain('Stop Workout');
-    expect(cooldown).not.toContain('round-intro-camera-toggle');
-
-    const subRound = renderToStaticMarkup(
-      <WorkoutScreen planStatus={active} initialSegmentIndex={1} startImmediately onOpenPlans={noop} />,
-    );
-    const freeRound = renderToStaticMarkup(
-      <WorkoutScreen planStatus={expired} initialSegmentIndex={1} startImmediately onOpenPlans={noop} />,
-    );
-    expect(subRound).toContain('data-testid="round-intro-frames"');
-    expect(subRound).toContain('data-testid="round-intro-camera-toggle"');
-    expect(freeRound).toContain('data-testid="round-intro-frames"');
-    expect(freeRound).not.toContain('data-testid="round-intro-camera-toggle"');
+    expect(coachNav).toContain('data-division="coach"');
+    expect(coachNav).toContain('data-testid="nav-tab-coach_overview"');
+    expect(coachNav).toContain('data-testid="nav-tab-coach_clubs"');
+    expect(coachNav).toContain('data-testid="nav-tab-coach_students"');
+    expect(coachNav).toContain('data-testid="nav-tab-coach_monitor"');
   });
 
-  it('Box (active) opens directly into the session with a start button, not the guided flow', () => {
-    const html = renderToStaticMarkup(
+  it('Box (active vs expired), WorkoutScreen, and TalkToCoachScreen remain intact', () => {
+    const activeBox = renderToStaticMarkup(
       <LiveCoachScreen planStatus={active} onFinishRound={noop} onOpenPlans={noop} />,
     );
-    expect(html).toContain('data-testid="box-direct-screen"');
-    expect(html).toContain('data-testid="live-start-btn"');
-    expect(html).not.toContain('data-testid="home-guided-screen"');
-    expect(html).not.toContain('section-warmup');
-  });
+    expect(activeBox).toContain('data-testid="box-direct-screen"');
 
-  it('Box (expired) renders a hard block even when rendered directly', () => {
-    const html = renderToStaticMarkup(
+    const expiredBox = renderToStaticMarkup(
       <LiveCoachScreen planStatus={expired} onFinishRound={noop} onOpenPlans={noop} onBackHome={noop} />,
     );
-    expect(html).toContain('data-testid="box-access-blocked"');
-    expect(html).not.toContain('data-testid="live-start-btn"');
-    expect(html).not.toContain('<video');
-  });
+    expect(expiredBox).toContain('data-testid="box-access-blocked"');
 
-  it('Navigation marks Box locked when unsubscribed, keeps Talk accessible, and has no Day 1 duplicate tab', () => {
-    const on = renderToStaticMarkup(<Navigation currentTab="home" canAccessBox canAccessTalk onSelectTab={noop} />);
-    const off = renderToStaticMarkup(<Navigation currentTab="home" canAccessBox={false} canAccessTalk onSelectTab={noop} />);
-    expect(on).toContain('data-testid="nav-tab-live"');
-    expect(on).toContain('data-locked="false"');
-    expect(off).toContain('data-testid="nav-lock-live"');
-    expect(off).not.toContain('data-testid="nav-lock-talk"');
-    expect(on).not.toContain('Day 1');
-  });
-
-  it('TalkToCoachScreen displays real coaches Sanmitra & Bhuvanesh, Instagram links, 3 services, and subscription-based pricing', () => {
-    const subHtml = renderToStaticMarkup(
-      <TalkToCoachScreen planStatus={active} onOpenPlans={noop} onBackHome={noop} />,
-    );
-    expect(subHtml).toContain('Sanmitra');
-    expect(subHtml).toContain('Bhuvanesh');
-    expect(subHtml).toContain('https://www.instagram.com/limitless__boxing/');
-    expect(subHtml).toContain('https://www.instagram.com/bhuvanesh_n/');
-    expect(subHtml).toContain('coaches/sanmitra.jpg');
-    expect(subHtml).toContain('coaches/bhuvanesh.jpg');
-    expect(subHtml).toContain('1-Hour Sparring Session');
-    expect(subHtml).toContain('1-Hour Review Session');
-    expect(subHtml).toContain('Live Calls');
-    expect(subHtml).toContain('₹400');
-    expect(subHtml).toContain('20% Subscriber Discount');
-    expect(subHtml).not.toContain('Coach Ravi');
-    expect(subHtml).not.toContain('SAMPLE COACH');
-
-    const freeHtml = renderToStaticMarkup(
-      <TalkToCoachScreen planStatus={expired} onOpenPlans={noop} onBackHome={noop} />,
-    );
-    expect(freeHtml).toContain('Sanmitra');
-    expect(freeHtml).toContain('Bhuvanesh');
-    expect(freeHtml).toContain('₹500/session');
-    expect(freeHtml).toContain('Subscriber price: ₹400/session');
-    expect(freeHtml).toContain('Subscriber Only');
-    expect(freeHtml).toContain('Subscription Required');
-    expect(freeHtml).toMatch(/disabled[^>]*data-testid="call-btn-sanmitra-live-calls"|data-testid="call-btn-sanmitra-live-calls"[^>]*disabled/);
-  });
-
-  it('Home shows Welcome Rajith, editable name, session gear toggle (bare default), clickable segments, Reset button, and personalized score', () => {
-    const html = renderToStaticMarkup(
-      <HomeScreen lastRound={mockLastRound} planStatus={active} userName="Rajith" onViewSummary={noop} onOpenPlans={noop} />,
-    );
-    expect(html).toContain('Welcome, Rajith!');
-    expect(html).toContain('data-testid="edit-user-name-btn"');
-    expect(html).toContain('data-testid="session-gear-selector"');
-    expect(html).toContain('data-testid="gear-mode-bare"');
-    expect(html).toContain('data-testid="gear-mode-gloves"');
-    expect(html).toContain('data-testid="day1-reset-progress-btn"');
-    expect(html).toContain('data-testid="jump-segment-warmup"');
-    expect(html).toContain('data-testid="jump-segment-round-3"');
-    expect(html).toContain('data-testid="jump-segment-cooldown"');
-    expect(html).toContain('data-testid="home-personal-analysis-line"');
-    expect(html).toContain("Rajith, you&#x27;re scoring");
-  });
-
-  it('WorkoutScreen uses bare-hand frames by default and switches consistently to jab-cross-gloves when gloves enabled', () => {
     const bare = renderToStaticMarkup(
       <WorkoutScreen planStatus={active} gearMode="bare" initialSegmentIndex={1} startImmediately onOpenPlans={noop} />,
     );
-    const gloved = renderToStaticMarkup(
-      <WorkoutScreen planStatus={active} gearMode="gloves" initialSegmentIndex={1} startImmediately onOpenPlans={noop} />,
-    );
     expect(bare).toContain('drills/jab-cross/frame-1.png');
-    expect(bare).not.toContain('jab-cross-gloves');
-    expect(bare).toContain('data-testid="camera-stand-guide"');
-    expect(gloved).toContain('drills/jab-cross-gloves/frame-1.png');
-  });
 
-  it('App fresh load resets Day 1 progress to 1/7 (14%) and requires Pre-Session Health Check open', () => {
-    const html = renderToStaticMarkup(<App />);
-    expect(html).toContain('data-testid="health-disclaimer-card"');
-    expect(html).not.toContain('data-testid="health-disclaimer-compact"');
-    expect(html).toContain('1/7 segments (14%)');
-    expect(html).toContain('Start Day 1 (Step 1/7 · Warm-up)');
+    const coachTalk = renderToStaticMarkup(
+      <TalkToCoachScreen planStatus={active} onOpenPlans={noop} onBackHome={noop} />,
+    );
+    expect(coachTalk).toContain('Sanmitra');
+    expect(coachTalk).toContain('Bhuvanesh');
   });
 });

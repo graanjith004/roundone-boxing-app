@@ -31,10 +31,17 @@ import { RoundIntro } from '../components/RoundIntro';
 import { DrillDemo } from '../components/DrillDemo';
 import { ExerciseAnimation } from '../components/ExerciseAnimation';
 import { FormBars } from '../components/FormBars';
+import { LightingGuidanceOverlay } from '../components/LightingGuidanceOverlay';
 import { formatRoundTimer, playRoundBell, playWarningBeep } from '../live/audio';
 import { Calibrator, FixCoach, FormEngine, FormSnapshot } from '../live/formScore';
 import { PoseTracker } from '../live/poseTracker';
 import { Stance, loadStance, saveStance } from '../live/reference';
+import {
+  LightingAssessment,
+  LightingGuard,
+  LightingSampler,
+  assessLighting,
+} from '../live/cameraReadiness';
 import {
   FramingResult,
   LandmarkSmoother,
@@ -197,6 +204,8 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
   const [calibProgress, setCalibProgress] = useState(0);
   const [calibMsg, setCalibMsg] = useState<string | null>(null);
   const [trackingLost, setTrackingLost] = useState(false);
+  const [lightingPaused, setLightingPaused] = useState(false);
+  const [liveLighting, setLiveLighting] = useState<LightingAssessment | null>(null);
   const [snapshot, setSnapshot] = useState<FormSnapshot | null>(null);
   const [punchCount, setPunchCount] = useState(0);
   const [roundScores, setRoundScores] = useState<RoundScoreSummary[]>([]);
@@ -219,6 +228,11 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
   const poseTrackerRef = useRef<PoseTracker>(new PoseTracker());
   const smootherRef = useRef<LandmarkSmoother>(new LandmarkSmoother(4));
   const presenceRef = useRef<PersonPresenceTracker>(new PersonPresenceTracker(1200));
+  const lightingSamplerRef = useRef<LightingSampler>(new LightingSampler());
+  const lightingGuardRef = useRef<LightingGuard>(new LightingGuard(2, 2));
+  const lightingPausedRef = useRef(false);
+  const lastLightingUiMsRef = useRef(-Infinity);
+  const lastLightingCueMsRef = useRef(-Infinity);
   const calibratorRef = useRef<Calibrator>(new Calibrator(2000));
   const engineRef = useRef<FormEngine | null>(null);
   const coachRef = useRef<FixCoach>(new FixCoach());
@@ -287,6 +301,11 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
     setCalibProgress(0);
     setCalibMsg(null);
     setTrackingLost(false);
+    setLightingPaused(false);
+    setLiveLighting(null);
+    lightingPausedRef.current = false;
+    lightingSamplerRef.current.reset();
+    lightingGuardRef.current.reset();
   }, []);
 
   const drawSkeleton = useCallback(
@@ -379,6 +398,13 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
 
       smootherRef.current.reset();
       presenceRef.current.reset();
+      lightingSamplerRef.current.reset();
+      lightingGuardRef.current.reset();
+      lightingPausedRef.current = false;
+      lastLightingUiMsRef.current = -Infinity;
+      lastLightingCueMsRef.current = -Infinity;
+      setLightingPaused(false);
+      setLiveLighting(null);
       calibratorRef.current = new Calibrator(2000);
       framingOkSinceRef.current = null;
       engineRef.current = null;
@@ -398,41 +424,88 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
           const raw = poseTrackerRef.current.detect(video, nowMs);
           const dims = { width: video.videoWidth || 640, height: video.videoHeight || 480 };
           const smoothed = raw ? smootherRef.current.smooth(raw) : null;
+          const detailedLight = lightingSamplerRef.current.sampleDetailed(video, nowMs);
+          const lightAssessment = detailedLight ? assessLighting(detailedLight) : null;
+          const lightGuard = lightingGuardRef.current.update(lightAssessment);
 
-          if (smoothed) {
+          if (lightAssessment && nowMs - lastLightingUiMsRef.current >= 350) {
+            lastLightingUiMsRef.current = nowMs;
+            setLiveLighting(lightAssessment);
+          }
+
+          if (smoothed && !lightGuard.paused) {
             drawSkeleton(smoothed, dims);
           }
 
           if (cameraStepRef.current === 'setup') {
             const f = checkFraming(smoothed, dims.width, dims.height);
-            setFraming(f);
-            if (f.green) {
-              framingOkSinceRef.current ??= nowMs;
-              if (nowMs - framingOkSinceRef.current >= 700) {
-                cameraStepRef.current = 'guard';
-                setCameraStep('guard');
-                calibratorRef.current = new Calibrator(2000);
-                setCalibProgress(0);
-                setCalibMsg(null);
+            if (lightAssessment && !lightAssessment.allowScoring) {
+              setFraming({
+                ...f,
+                green: false,
+                message: lightAssessment.guidance,
+              });
+              framingOkSinceRef.current = null;
+              if (lightAssessment.speechCue && nowMs - lastLightingCueMsRef.current >= 8000) {
+                lastLightingCueMsRef.current = nowMs;
+                audioQueueRef.current?.enqueue({
+                  text: lightAssessment.speechCue,
+                  kind: 'fault',
+                  locale: speechLocale(langRef.current),
+                });
               }
             } else {
-              framingOkSinceRef.current = null;
+              setFraming(f);
+              if (f.green) {
+                framingOkSinceRef.current ??= nowMs;
+                if (nowMs - framingOkSinceRef.current >= 700) {
+                  cameraStepRef.current = 'guard';
+                  setCameraStep('guard');
+                  calibratorRef.current = new Calibrator(2000);
+                  setCalibProgress(0);
+                  setCalibMsg(null);
+                }
+              } else {
+                framingOkSinceRef.current = null;
+              }
             }
           } else if (cameraStepRef.current === 'guard') {
-            const st = calibratorRef.current.add(smoothed, nowMs);
-            if (st.status === 'running') {
-              setCalibProgress(Math.round(st.progress * 100));
-            } else if (st.status === 'failed') {
-              setCalibMsg(st.reason);
+            if (lightAssessment && !lightAssessment.allowScoring) {
+              setCalibMsg(lightAssessment.guidance);
               setCalibProgress(0);
               calibratorRef.current = new Calibrator(2000);
             } else {
-              enterDrillingPhase(st.baseline);
+              const st = calibratorRef.current.add(smoothed, nowMs);
+              if (st.status === 'running') {
+                setCalibProgress(Math.round(st.progress * 100));
+              } else if (st.status === 'failed') {
+                setCalibMsg(st.reason);
+                setCalibProgress(0);
+                calibratorRef.current = new Calibrator(2000);
+              } else {
+                enterDrillingPhase(st.baseline);
+              }
             }
           } else {
+            if (lightGuard.paused !== lightingPausedRef.current) {
+              lightingPausedRef.current = lightGuard.paused;
+              setLightingPaused(lightGuard.paused);
+              if (lightGuard.paused) {
+                const cv = canvasRef.current;
+                cv?.getContext('2d')?.clearRect(0, 0, cv.width, cv.height);
+              }
+            }
+            if (lightGuard.paused && lightAssessment?.speechCue && nowMs - lastLightingCueMsRef.current >= 8000) {
+              lastLightingCueMsRef.current = nowMs;
+              audioQueueRef.current?.enqueue({
+                text: lightAssessment.speechCue,
+                kind: 'fault',
+                locale: speechLocale(langRef.current),
+              });
+            }
             const presence = presenceRef.current.update(!!smoothed, nowMs);
             setTrackingLost(presence.paused);
-            if (smoothed) {
+            if (smoothed && !lightGuard.paused) {
               const elapsedMs = nowMs - roundStartMsRef.current;
               const snap = engineRef.current?.update(smoothed, elapsedMs) ?? null;
               if (snap) {
@@ -667,7 +740,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
     cameraStep !== 'drilling';
 
   useEffect(() => {
-    if (phase !== 'active' || isPaused || waitingForCameraReady) return;
+    if (phase !== 'active' || isPaused || waitingForCameraReady || lightingPaused) return;
 
     const id = setInterval(() => {
       setTimeLeft((prev) => {
@@ -694,7 +767,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
     }, 1000);
 
     return () => clearInterval(id);
-  }, [phase, isPaused, waitingForCameraReady, segmentIndex, advanceAfterSegment]);
+  }, [phase, isPaused, waitingForCameraReady, lightingPaused, segmentIndex, advanceAfterSegment]);
 
   // Tap handlers (unlock audio queue strictly on user gesture)
   const handleStartDay1 = () => {
@@ -1564,14 +1637,16 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
                           display: 'inline-block',
                         }}
                       />
-                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#34c759', letterSpacing: '0.04em' }}>
-                        {cameraStep === 'setup'
-                          ? 'STEP 1: STAND & FRAME'
-                          : cameraStep === 'guard'
-                            ? 'STEP 2: HOLD GUARD'
-                            : trackingLost
-                              ? 'STEP BACK INTO VIEW'
-                              : 'AI TRACKING ACTIVE'}
+                      <span style={{ fontSize: '12px', fontWeight: 800, color: lightingPaused ? '#ffb800' : '#34c759', letterSpacing: '0.04em' }}>
+                        {lightingPaused
+                          ? 'LOW LIGHT · SCORING PAUSED'
+                          : cameraStep === 'setup'
+                            ? 'STEP 1: STAND & FRAME'
+                            : cameraStep === 'guard'
+                              ? 'STEP 2: HOLD GUARD'
+                              : trackingLost
+                                ? 'STEP BACK INTO VIEW'
+                                : 'AI TRACKING ACTIVE'}
                       </span>
                     </div>
                     <button
@@ -1768,6 +1843,12 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
                           Video never leaves your device.
                         </div>
                       </div>
+                    )}
+                    {cameraActive && liveLighting && (
+                      <LightingGuidanceOverlay
+                        assessment={liveLighting}
+                        paused={lightingPaused || (!liveLighting.allowScoring && cameraStep !== 'drilling')}
+                      />
                     )}
                     {!cameraActive && !cameraLoading && (
                       <div

@@ -1,20 +1,36 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Crown } from 'lucide-react';
+import { Crown, Shield, UserRound } from 'lucide-react';
 import { Navigation, TabType } from './components/Navigation';
 import { HomeScreen } from './screens/HomeScreen';
+import { ClubsScreen } from './screens/ClubsScreen';
+import { TrainScreen } from './screens/TrainScreen';
+import { CoachPortalScreen, CoachPortalSection } from './screens/CoachPortalScreen';
 import { LiveCoachScreen } from './screens/LiveCoachScreen';
 import { RoundSummaryScreen } from './screens/RoundSummaryScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
-import { CoachViewScreen } from './screens/CoachViewScreen';
 import { TalkToCoachScreen } from './screens/TalkToCoachScreen';
 import { PlansScreen } from './screens/PlansScreen';
 import { RoundReview } from './types';
 import { mockLastRound } from './data/mockData';
-import { detectMode } from './data/mode';
 import { Language, loadLanguage, saveLanguage } from './lib/i18n';
 import { VoiceCoach, audioQueue, loadVoiceCoach, saveVoiceCoach } from './lib/audioQueue';
 import { recordFinishedRound } from './lib/activity';
 import { resetDayFullProgress } from './lib/programProgress';
+import {
+  CLUB_MEMBERSHIP_CHANGED_EVENT,
+  CLUB_MEMBERSHIP_STORAGE_KEY,
+  ClubMembership,
+  loadClubMembership,
+} from './lib/clubMembership';
+import { CLUB_STORE_CHANGED_EVENT } from './lib/clubStore';
+import {
+  AccountDivision,
+  canRoleAccessTab,
+  isCoachPortalTab,
+  loadAccountDivision,
+  resolveEffectiveRole,
+  saveAccountDivision,
+} from './lib/rbac';
 import {
   GearMode,
   loadGearMode,
@@ -39,15 +55,49 @@ import {
   resolveAuthorizedTab,
 } from './lib/featureAccess';
 
-type DataMode = 'local' | 'cloud' | 'static' | 'unknown';
+function coachTabToSection(tab: TabType): CoachPortalSection {
+  switch (tab) {
+    case 'coach_clubs':
+      return 'clubs';
+    case 'coach_students':
+      return 'students';
+    case 'coach_monitor':
+    case 'coach':
+      return 'monitor';
+    default:
+      return 'overview';
+  }
+}
 
-function resolveInitialNavigation(plan: PlanStatus): { tab: TabType; blockedReason: string | null } {
+function sectionToCoachTab(section: CoachPortalSection): TabType {
+  switch (section) {
+    case 'clubs':
+      return 'coach_clubs';
+    case 'students':
+      return 'coach_students';
+    case 'monitor':
+      return 'coach_monitor';
+    default:
+      return 'coach_overview';
+  }
+}
+
+function resolveInitialNavigation(
+  plan: PlanStatus,
+  division: AccountDivision,
+  hasClub: boolean,
+): { tab: TabType; blockedReason: string | null } {
+  const defaultTab: TabType = division === 'coach' ? 'coach_overview' : 'home';
   if (typeof window === 'undefined') {
-    return { tab: 'home', blockedReason: null };
+    return { tab: defaultTab, blockedReason: null };
   }
   const requested = parseRequestedTabFromLocation(window.location.search, window.location.hash);
   if (!requested) {
-    return { tab: 'home', blockedReason: null };
+    return { tab: defaultTab, blockedReason: null };
+  }
+  const role = resolveEffectiveRole(division, hasClub);
+  if (!canRoleAccessTab(role, requested)) {
+    return { tab: requested, blockedReason: null };
   }
   const result = resolveAuthorizedTab(plan, requested);
   return {
@@ -58,8 +108,6 @@ function resolveInitialNavigation(plan: PlanStatus): { tab: TabType; blockedReas
 
 export const App: React.FC = () => {
   // Synchronously reset stale Day 1 progress & legacy persisted health flag
-  // BEFORE child screens initialize, so every browser refresh starts cleanly at
-  // Step 1/7 (14% · Warm-up) with the Pre-Session Health Check shown fresh.
   useState(() => {
     resetDayFullProgress(1, 'day-1');
     try {
@@ -73,23 +121,32 @@ export const App: React.FC = () => {
   });
 
   const [planStatus, setPlanStatus] = useState<PlanStatus>(() => loadOrInitPlan());
-  const [initialNav] = useState(() => resolveInitialNavigation(planStatus));
+  const [clubMembership, setClubMembership] = useState<ClubMembership | null>(() => loadClubMembership());
+  const [accountDivision, setAccountDivision] = useState<AccountDivision>(() => loadAccountDivision());
+  const [initialNav] = useState(() =>
+    resolveInitialNavigation(planStatus, accountDivision, Boolean(clubMembership)),
+  );
   const [currentTab, setCurrentTab] = useState<TabType>(initialNav.tab);
   const [accessBlockedNotice, setAccessBlockedNotice] = useState<string | null>(initialNav.blockedReason);
   const [currentReview, setCurrentReview] = useState<RoundReview>(mockLastRound);
-  const [dataMode, setDataMode] = useState<DataMode>('unknown');
   const [language, setLanguage] = useState<Language>(() => loadLanguage());
   const [voiceCoach, setVoiceCoach] = useState<VoiceCoach>(() => loadVoiceCoach());
   const [userName, setUserName] = useState<string>(() => loadUserName());
   const [gearMode, setGearMode] = useState<GearMode>(() => loadGearMode());
-  // Kept in React state (NOT localStorage) so every browser refresh asks the health check fresh
+  const [activityVersion, setActivityVersion] = useState<number>(0);
   const [healthAccepted, setHealthAccepted] = useState<boolean>(false);
   const debugMode = isDebugUrl();
 
+  const effectiveRole = resolveEffectiveRole(accountDivision, Boolean(clubMembership));
   const features = getFeatureFlags(planStatus);
 
   const handleSelectTab = useCallback(
     (requestedTab: TabType) => {
+      if (!canRoleAccessTab(effectiveRole, requestedTab)) {
+        // Show Coach RBAC denial cleanly if a non-coach tries to enter Coach Portal
+        setCurrentTab(requestedTab);
+        return;
+      }
       const resolution = resolveAuthorizedTab(planStatus, requestedTab);
       if (resolution.blocked) {
         setAccessBlockedNotice(resolution.reason ?? null);
@@ -99,30 +156,42 @@ export const App: React.FC = () => {
       setAccessBlockedNotice(null);
       setCurrentTab(resolution.tab);
     },
-    [planStatus],
+    [effectiveRole, planStatus],
   );
 
-  // Reflect subscription status changes immediately without reinstalling or reloading.
+  const handleSwitchDivision = (nextDivision: AccountDivision) => {
+    const saved = saveAccountDivision(nextDivision);
+    setAccountDivision(saved);
+    setClubMembership(loadClubMembership());
+    setActivityVersion((v) => v + 1);
+    setAccessBlockedNotice(null);
+    setCurrentTab(saved === 'coach' ? 'coach_overview' : 'home');
+  };
+
   useEffect(() => {
-    const syncPlan = () => {
-      setPlanStatus(loadOrInitPlan());
+    const syncPlan = () => setPlanStatus(loadOrInitPlan());
+    const syncClub = () => {
+      setClubMembership(loadClubMembership());
+      setActivityVersion((v) => v + 1);
     };
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === null || e.key === PLAN_STORAGE_KEY) {
-        syncPlan();
-      }
+      if (e.key === null || e.key === PLAN_STORAGE_KEY) syncPlan();
+      if (e.key === null || e.key === CLUB_MEMBERSHIP_STORAGE_KEY) syncClub();
     };
     window.addEventListener(PLAN_CHANGED_EVENT, syncPlan);
+    window.addEventListener(CLUB_MEMBERSHIP_CHANGED_EVENT, syncClub);
+    window.addEventListener(CLUB_STORE_CHANGED_EVENT, syncClub);
     window.addEventListener('storage', handleStorage);
     window.addEventListener('focus', syncPlan);
     return () => {
       window.removeEventListener(PLAN_CHANGED_EVENT, syncPlan);
+      window.removeEventListener(CLUB_MEMBERSHIP_CHANGED_EVENT, syncClub);
+      window.removeEventListener(CLUB_STORE_CHANGED_EVENT, syncClub);
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('focus', syncPlan);
     };
   }, []);
 
-  // Guard direct URL hash navigation (#box / #live) against subscription status.
   useEffect(() => {
     const handleHashChange = () => {
       const requested = parseRequestedTabFromLocation(window.location.search, window.location.hash);
@@ -134,8 +203,6 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, [handleSelectTab]);
 
-  // If subscription turns OFF while the user is currently on Box direct live camera, block immediately.
-  // Talk to Coach remains viewable so non-subscribers see standard pricing & subscriber-only locks.
   useEffect(() => {
     if (currentTab === 'live' && !features.boxDirectTrainingEnabled) {
       const resolution = resolveAuthorizedTab(planStatus, 'live');
@@ -165,27 +232,38 @@ export const App: React.FC = () => {
   };
 
   const handleRoundScoredInWorkout = (review: RoundReview) => {
-    recordFinishedRound(review);
+    recordFinishedRound(review, {
+      title: 'Day 1: Guided Boxing Round',
+      category: 'guided',
+    });
     setCurrentReview(review);
+    setActivityVersion((v) => v + 1);
+  };
+
+  const handleFinishRound = (review: RoundReview) => {
+    recordFinishedRound(review, {
+      title: review.camera ? 'Live AI Boxing Round' : 'Boxing Round',
+      category: 'live_box',
+    });
+    setCurrentReview(review);
+    setActivityVersion((v) => v + 1);
+    setCurrentTab('summary');
   };
 
   const handleUnlockPro = () => {
-    const updated = unlockProPlan();
-    setPlanStatus(updated);
+    setPlanStatus(unlockProPlan());
     setAccessBlockedNotice(null);
   };
 
   const handleDeactivatePro = () => {
-    const updated = setSubscriptionStatus('expired');
-    setPlanStatus(updated);
+    setPlanStatus(setSubscriptionStatus('expired'));
   };
 
   const handleToggleSubscription = () => {
     if (features.aiCameraEnabled) {
       setPlanStatus(setSubscriptionStatus('expired'));
     } else {
-      const updated = setSubscriptionStatus('active');
-      setPlanStatus(updated);
+      setPlanStatus(setSubscriptionStatus('active'));
       setAccessBlockedNotice(null);
     }
   };
@@ -198,98 +276,53 @@ export const App: React.FC = () => {
     setPlanStatus(setProPlan(false));
   };
 
-  // Detect the backend on mount (local server, cloud server, or static Firebase Hosting)
-  useEffect(() => {
-    detectMode().then(setDataMode);
-  }, []);
-
-  const handleFinishRound = (review: RoundReview) => {
-    recordFinishedRound(review);
-    setCurrentReview(review);
-    setCurrentTab('summary');
-  };
+  const renderDarkWrapper = (node: React.ReactNode) => (
+    <div style={{ backgroundColor: '#0a0a0c', color: '#ffffff', minHeight: 'calc(100vh - 56px)' }}>
+      {node}
+    </div>
+  );
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#0a0a0c', color: '#ffffff', overflowX: 'hidden' }}>
-      {/* Top status bar: EN/தமிழ் toggle + Plans button + Data source badge */}
+    <div style={{ minHeight: '100vh', backgroundColor: '#f5f7fb', color: '#111318', overflowX: 'hidden' }}>
+      {/* Clean Light-Theme Top Bar with Two-Division Account Switcher */}
       <div
         style={{
           maxWidth: '480px',
           margin: '0 auto',
-          padding: '8px 16px 0 16px',
+          padding: '10px 18px 4px 18px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           gap: '8px',
         }}
       >
-        <button
-          type="button"
-          onClick={handleToggleLanguage}
-          data-testid="lang-toggle"
-          aria-label="Switch language between English and Tamil"
+        {/* Account Division Switcher: Boxer (User/Student) vs Coach (RBAC Portal) */}
+        <div
+          role="group"
+          aria-label="Account Division Switcher"
+          data-testid="account-division-switcher"
           style={{
-            minHeight: '32px',
-            padding: '4px 10px',
-            borderRadius: '14px',
-            border: '1px solid #2e2e3c',
-            backgroundColor: '#14141c',
-            color: '#e4e4e7',
-            fontSize: '11px',
-            fontWeight: 800,
-            cursor: 'pointer',
+            display: 'inline-flex',
+            backgroundColor: '#ffffff',
+            border: '1px solid #e2e8f0',
+            borderRadius: '999px',
+            padding: '3px',
+            gap: '2px',
+            boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)',
           }}
         >
-          {language === 'en' ? 'EN · தமிழ்' : 'தமிழ் · EN'}
-        </button>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          {/* Subscription Toggle: switches between Premium ON (Box, AI Camera & Coach Discounts) and OFF (locked) */}
           <button
             type="button"
-            role="switch"
-            aria-checked={features.aiCameraEnabled}
-            onClick={handleToggleSubscription}
-            data-testid="subscription-toggle"
-            title="Toggle Subscription ON/OFF to switch between Premium and Free plans"
+            onClick={() => handleSwitchDivision('boxer')}
+            data-testid="switch-division-boxer"
+            aria-pressed={accountDivision === 'boxer'}
             style={{
-              minHeight: '32px',
-              padding: '4px 10px',
-              borderRadius: '14px',
-              border: `1px solid ${features.aiCameraEnabled ? '#1e4a2b' : '#632222'}`,
-              backgroundColor: features.aiCameraEnabled ? '#0d2818' : '#2b1414',
-              color: features.aiCameraEnabled ? '#34c759' : '#ff9995',
-              fontSize: '11px',
-              fontWeight: 800,
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px',
-            }}
-          >
-            <span
-              style={{
-                width: '7px',
-                height: '7px',
-                borderRadius: '50%',
-                backgroundColor: features.aiCameraEnabled ? '#34c759' : '#ff453a',
-                display: 'inline-block',
-              }}
-            />
-            {features.aiCameraEnabled ? 'Subscription: ON' : 'Subscription: OFF'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelectTab('plans')}
-            data-testid="top-plans-btn"
-            style={{
-              minHeight: '32px',
-              padding: '4px 10px',
-              borderRadius: '14px',
-              border: currentTab === 'plans' ? '1px solid #ff3b30' : '1px solid #4a3418',
-              backgroundColor: currentTab === 'plans' ? '#2c1414' : '#1f1915',
-              color: currentTab === 'plans' ? '#fff' : '#ffb800',
+              minHeight: '28px',
+              padding: '3px 10px',
+              borderRadius: '999px',
+              border: 'none',
+              backgroundColor: accountDivision === 'boxer' ? '#2557ff' : 'transparent',
+              color: accountDivision === 'boxer' ? '#ffffff' : '#64748b',
               fontSize: '11px',
               fontWeight: 800,
               cursor: 'pointer',
@@ -298,51 +331,121 @@ export const App: React.FC = () => {
               gap: '4px',
             }}
           >
-            <Crown size={12} />
-            {planStatus.isPro ? 'Pro' : 'Plans'}
+            <UserRound size={12} />
+            {clubMembership ? 'Student' : 'User'}
           </button>
 
-          {dataMode !== 'unknown' && (
-            <div
-              data-testid="mode-badge"
+          <button
+            type="button"
+            onClick={() => handleSwitchDivision('coach')}
+            data-testid="switch-division-coach"
+            aria-pressed={accountDivision === 'coach'}
+            style={{
+              minHeight: '28px',
+              padding: '3px 10px',
+              borderRadius: '999px',
+              border: 'none',
+              backgroundColor: accountDivision === 'coach' ? '#111318' : 'transparent',
+              color: accountDivision === 'coach' ? '#ffffff' : '#64748b',
+              fontSize: '11px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+            }}
+          >
+            <Shield size={12} />
+            Coach
+          </button>
+        </div>
+
+        {/* Right Controls */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+          <button
+            type="button"
+            onClick={handleToggleLanguage}
+            data-testid="lang-toggle"
+            aria-label="Switch language between English and Tamil"
+            style={{
+              minHeight: '30px',
+              padding: '3px 8px',
+              borderRadius: '999px',
+              border: '1px solid #e2e8f0',
+              backgroundColor: '#ffffff',
+              color: '#475569',
+              fontSize: '10px',
+              fontWeight: 800,
+              cursor: 'pointer',
+            }}
+          >
+            {language === 'en' ? 'EN · த' : 'த · EN'}
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={features.aiCameraEnabled}
+            onClick={handleToggleSubscription}
+            data-testid="subscription-toggle"
+            title="Toggle Subscription ON/OFF to switch between Premium and Free plans"
+            style={{
+              minHeight: '30px',
+              padding: '3px 9px',
+              borderRadius: '999px',
+              border: `1px solid ${features.aiCameraEnabled ? '#bbf7d0' : '#fecaca'}`,
+              backgroundColor: features.aiCameraEnabled ? '#ecfdf5' : '#fff1f2',
+              color: features.aiCameraEnabled ? '#15803d' : '#dc2626',
+              fontSize: '10px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+            }}
+          >
+            <span
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                backgroundColor: dataMode === 'cloud' ? '#0d2818' : dataMode === 'static' ? '#2a1f0d' : '#1a1a2e',
-                border: `1px solid ${dataMode === 'cloud' ? '#1e4a2b' : dataMode === 'static' ? '#5a4318' : '#3a3a5e'}`,
-                borderRadius: '14px',
-                padding: '4px 10px',
-                fontSize: '11px',
-                fontWeight: 700,
-                color: dataMode === 'cloud' ? '#34c759' : dataMode === 'static' ? '#ffb340' : '#8b8bff',
-                letterSpacing: '0.03em',
+                width: '6px',
+                height: '6px',
+                borderRadius: '50%',
+                backgroundColor: features.aiCameraEnabled ? '#16a34a' : '#ef4444',
+                display: 'inline-block',
               }}
-            >
-              <span
-                style={{
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '50%',
-                  backgroundColor: dataMode === 'cloud' ? '#34c759' : dataMode === 'static' ? '#ffb340' : '#8b8bff',
-                  display: 'inline-block',
-                }}
-              />
-              {dataMode === 'cloud' ? 'Cloud data' : dataMode === 'static' ? 'Sample data' : 'Local data'}
-            </div>
-          )}
+            />
+            {features.aiCameraEnabled ? 'Pro' : 'Free'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectTab('plans')}
+            data-testid="top-plans-btn"
+            style={{
+              minHeight: '30px',
+              padding: '3px 9px',
+              borderRadius: '999px',
+              border: currentTab === 'plans' ? '1px solid #2557ff' : '1px solid #e2e8f0',
+              backgroundColor: currentTab === 'plans' ? '#2557ff' : '#ffffff',
+              color: currentTab === 'plans' ? '#ffffff' : '#111318',
+              fontSize: '10px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '3px',
+            }}
+          >
+            <Crown size={11} color={currentTab === 'plans' ? '#ffffff' : '#f59e0b'} />
+            Plans
+          </button>
         </div>
       </div>
 
-      {/* Hidden QA Debug Bar (?debug=1) to test Day 31 subscription expiration */}
+      {/* Hidden QA Debug Bar (?debug=1) */}
       {debugMode && (
         <div
           data-testid="debug-plan-bar"
-          style={{
-            maxWidth: '480px',
-            margin: '8px auto 0 auto',
-            padding: '0 16px',
-          }}
+          style={{ maxWidth: '480px', margin: '6px auto 0 auto', padding: '0 18px' }}
         >
           <div
             style={{
@@ -350,16 +453,16 @@ export const App: React.FC = () => {
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '8px',
-              backgroundColor: '#1a1624',
-              border: '1px dashed #6e56cf',
+              backgroundColor: '#eef2ff',
+              border: '1px dashed #2557ff',
               borderRadius: '10px',
               padding: '6px 10px',
               fontSize: '11px',
-              color: '#d4c4ff',
+              color: '#1e3a8a',
             }}
           >
             <span style={{ fontWeight: 800 }}>
-              DEBUG · {planStatus.isPro ? 'Pro' : `${planStatus.daysLeft}d left`}
+              DEBUG · {effectiveRole.toUpperCase()} · {planStatus.isPro ? 'Pro' : `${planStatus.daysLeft}d left`}
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <button
@@ -367,13 +470,13 @@ export const App: React.FC = () => {
                 onClick={handleToggleDay31}
                 data-testid="debug-day31-toggle"
                 style={{
-                  minHeight: '32px',
-                  padding: '4px 8px',
+                  minHeight: '28px',
+                  padding: '3px 8px',
                   borderRadius: '6px',
-                  border: '1px solid #6e56cf',
-                  backgroundColor: planStatus.simulateDay31 ? '#ff3b30' : '#282138',
-                  color: '#fff',
-                  fontSize: '11px',
+                  border: 'none',
+                  backgroundColor: planStatus.simulateDay31 ? '#ef4444' : '#2557ff',
+                  color: '#ffffff',
+                  fontSize: '10px',
                   fontWeight: 800,
                   cursor: 'pointer',
                 }}
@@ -386,13 +489,13 @@ export const App: React.FC = () => {
                   onClick={handleResetPro}
                   data-testid="debug-reset-pro"
                   style={{
-                    minHeight: '32px',
-                    padding: '4px 8px',
+                    minHeight: '28px',
+                    padding: '3px 8px',
                     borderRadius: '6px',
-                    border: '1px solid #52526b',
-                    backgroundColor: '#1f1f2b',
-                    color: '#e4e4e7',
-                    fontSize: '11px',
+                    border: '1px solid #cbd5e1',
+                    backgroundColor: '#ffffff',
+                    color: '#111318',
+                    fontSize: '10px',
                     fontWeight: 700,
                     cursor: 'pointer',
                   }}
@@ -406,24 +509,64 @@ export const App: React.FC = () => {
       )}
 
       <main>
+        {isCoachPortalTab(currentTab) && (
+          <CoachPortalScreen
+            role={effectiveRole}
+            section={coachTabToSection(currentTab)}
+            onChangeSection={(sec) => handleSelectTab(sectionToCoachTab(sec))}
+            onStoreChanged={() => {
+              setClubMembership(loadClubMembership());
+              setActivityVersion((v) => v + 1);
+            }}
+            onSwitchToBoxer={() => handleSwitchDivision('boxer')}
+          />
+        )}
+
         {currentTab === 'home' && (
           <HomeScreen
-            lastRound={currentReview}
+            userName={userName}
+            onChangeUserName={handleChangeUserName}
+            planStatus={planStatus}
+            clubMembership={clubMembership}
+            effectiveRole={effectiveRole}
+            activityVersion={activityVersion}
+            onStartTraining={() => handleSelectTab('train')}
+            onOpenClubs={() => handleSelectTab('clubs')}
+            onOpenLiveBox={() => handleSelectTab('live')}
+            onOpenProgress={() => handleSelectTab('progress')}
+          />
+        )}
+
+        {currentTab === 'clubs' && (
+          <ClubsScreen
+            membership={clubMembership}
+            onMembershipChange={(next) => {
+              setClubMembership(next);
+              setActivityVersion((v) => v + 1);
+            }}
+            onActivityLogged={() => setActivityVersion((v) => v + 1)}
+          />
+        )}
+
+        {currentTab === 'train' && (
+          <TrainScreen
+            initialMode="guided"
             language={language}
             voiceCoach={voiceCoach}
             onChangeVoiceCoach={handleChangeVoiceCoach}
             planStatus={planStatus}
             userName={userName}
-            onChangeUserName={handleChangeUserName}
             gearMode={gearMode}
             onChangeGearMode={handleChangeGearMode}
             healthAccepted={healthAccepted}
             onAcceptHealth={() => setHealthAccepted(true)}
             onRoundScored={handleRoundScoredInWorkout}
-            onViewSummary={() => handleSelectTab('summary')}
+            onFinishLiveRound={handleFinishRound}
             onOpenPlans={() => handleSelectTab('plans')}
+            onBackHome={() => handleSelectTab('home')}
           />
         )}
+
         {currentTab === 'live' && (
           <LiveCoachScreen
             language={language}
@@ -438,21 +581,26 @@ export const App: React.FC = () => {
             onBackHome={() => handleSelectTab('home')}
           />
         )}
-        {currentTab === 'summary' && (
-          <RoundSummaryScreen
-            review={currentReview}
-            language={language}
-            voiceCoach={voiceCoach}
-            userName={userName}
-            gearMode={gearMode}
-            canAccessBox={features.boxDirectTrainingEnabled}
-            onStartNextRound={() => handleSelectTab('live')}
-            onViewProgress={() => handleSelectTab('progress')}
-            onOpenPlans={() => handleSelectTab('plans')}
-          />
+
+        {currentTab === 'summary' &&
+          renderDarkWrapper(
+            <RoundSummaryScreen
+              review={currentReview}
+              language={language}
+              voiceCoach={voiceCoach}
+              userName={userName}
+              gearMode={gearMode}
+              canAccessBox={features.boxDirectTrainingEnabled}
+              onStartNextRound={() => handleSelectTab('live')}
+              onViewProgress={() => handleSelectTab('progress')}
+              onOpenPlans={() => handleSelectTab('plans')}
+            />,
+          )}
+
+        {currentTab === 'progress' && (
+          <ProgressScreen onViewSummary={() => handleSelectTab('summary')} />
         )}
-        {currentTab === 'progress' && <ProgressScreen />}
-        {currentTab === 'coach' && <CoachViewScreen />}
+
         {currentTab === 'talk' && (
           <TalkToCoachScreen
             lastRound={currentReview}
@@ -461,21 +609,25 @@ export const App: React.FC = () => {
             onBackHome={() => handleSelectTab('home')}
           />
         )}
-        {currentTab === 'plans' && (
-          <PlansScreen
-            planStatus={planStatus}
-            accessBlockedMessage={accessBlockedNotice}
-            onUnlockPro={handleUnlockPro}
-            onDeactivatePro={handleDeactivatePro}
-            onOpenCoachReview={() => handleSelectTab('talk')}
-          />
-        )}
+
+        {currentTab === 'plans' &&
+          renderDarkWrapper(
+            <PlansScreen
+              planStatus={planStatus}
+              accessBlockedMessage={accessBlockedNotice}
+              onUnlockPro={handleUnlockPro}
+              onDeactivatePro={handleDeactivatePro}
+              onOpenCoachReview={() => handleSelectTab('talk')}
+            />,
+          )}
       </main>
 
       <Navigation
         currentTab={currentTab}
+        accountDivision={accountDivision}
         canAccessBox={features.boxDirectTrainingEnabled}
         canAccessTalk
+        hasClubMembership={Boolean(clubMembership)}
         onSelectTab={handleSelectTab}
       />
     </div>

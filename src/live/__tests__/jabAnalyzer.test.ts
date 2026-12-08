@@ -5,6 +5,7 @@ import {
   evaluateCalibrationAlignment,
   evaluateJabSequence,
 } from '../jabAnalyzer';
+import { assessLighting } from '../cameraReadiness';
 import { LandmarkList, POSE_INDEX as P } from '../types';
 import type { CameraAngle } from '../referenceLibrary';
 import type { Stance } from '../reference';
@@ -414,5 +415,37 @@ describe('Phase 8-13 & 18: Realistic Jab Detection, Camera-Aware Scoring & Confi
     expect(report.falsePositivesOnIncorrect).toBe(0);
     expect(report.bandAgreementRate).toBeGreaterThanOrEqual(0.8);
     expect(report.meanAbsoluteError).toBeLessThanOrEqual(6);
+  });
+
+  it('refuses to generate unpredictable scores in dark or backlit conditions and lowers confidence in dim light', () => {
+    const cleanFrames = makeJabSequence({ stance: 'orthodox', angle: '45-degree' });
+    const darkLight = assessLighting({ meanLuma: 24, subjectLuma: 20, backgroundLuma: 28, darkPct: 0.88, clippedBrightPct: 0 });
+    const darkRes = evaluateJabSequence(cleanFrames, {
+      stance: 'orthodox',
+      cameraAngle: '45-degree',
+      lighting: darkLight,
+    });
+    expect(darkRes.scored).toBe(false);
+    expect(darkRes.score).toBeNull();
+    expect(darkRes.rejectionReason).toBe('poor_lighting');
+    expect(darkRes.actionableInstruction).toContain('brighter location');
+
+    const backlit = assessLighting({ meanLuma: 130, subjectLuma: 55, backgroundLuma: 220, darkPct: 0.2, clippedBrightPct: 0.1 });
+    const backlitRes = evaluateJabSequence(cleanFrames, {
+      stance: 'orthodox',
+      cameraAngle: '45-degree',
+      lighting: backlit,
+    });
+    expect(backlitRes.scored).toBe(false);
+    expect(backlitRes.score).toBeNull();
+    expect(backlitRes.rejectionReason).toBe('poor_lighting');
+
+    const goodLight = assessLighting({ meanLuma: 135, subjectLuma: 130, backgroundLuma: 140, darkPct: 0.02, clippedBrightPct: 0 });
+    const dimLight = assessLighting({ meanLuma: 54, subjectLuma: 52, backgroundLuma: 56, darkPct: 0.25, clippedBrightPct: 0 });
+    const goodRes = evaluateJabSequence(cleanFrames, { stance: 'orthodox', cameraAngle: '45-degree', lighting: goodLight });
+    const dimRes = evaluateJabSequence(cleanFrames, { stance: 'orthodox', cameraAngle: '45-degree', lighting: dimLight });
+    expect(goodRes.scored).toBe(true);
+    expect(dimRes.scored).toBe(true);
+    expect(dimRes.confidence.score).toBeLessThan(goodRes.confidence.score);
   });
 });

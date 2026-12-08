@@ -21,11 +21,12 @@ interface TalkToCoachScreenProps {
 }
 
 const cardStyle: React.CSSProperties = {
-  backgroundColor: '#131317',
-  border: '1px solid #242430',
-  borderRadius: '16px',
-  padding: '16px',
+  backgroundColor: '#ffffff',
+  border: '1px solid #eceff5',
+  borderRadius: '22px',
+  padding: '18px',
   marginBottom: '16px',
+  boxShadow: '0 10px 26px rgba(15, 23, 42, 0.05)',
 };
 
 export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
@@ -39,10 +40,11 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
   return (
     <div
       data-testid="talk-to-coach-screen"
-      style={{ padding: '14px 16px 96px 16px', maxWidth: '480px', margin: '0 auto' }}
+      style={{ padding: '12px 18px 104px 18px', maxWidth: '480px', margin: '0 auto', color: '#111318' }}
     >
       {/* Header */}
-      <div style={{ marginBottom: '12px' }}>
+      <div style={{ marginBottom: '14px' }}>
+        <span style={{ fontSize: '12px', fontWeight: 700, color: '#64748b' }}>1-on-1 Coaching</span>
         <div
           style={{
             display: 'flex',
@@ -50,20 +52,21 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
             alignItems: 'center',
             gap: '8px',
             flexWrap: 'wrap',
-            marginBottom: '4px',
+            marginTop: '2px',
+            marginBottom: '6px',
           }}
         >
-          <h1 style={{ fontSize: '24px', fontWeight: 900, margin: 0, letterSpacing: '-0.02em' }}>
-            COACH <span style={{ color: '#ff3b30' }}>TALK</span>
+          <h1 style={{ fontSize: '23px', fontWeight: 900, margin: 0, color: '#111318', letterSpacing: '-0.02em' }}>
+            COACH <span style={{ color: '#2557ff' }}>TALK</span>
           </h1>
           <span
             data-testid="coach-pricing-tier-badge"
             style={{
               fontSize: '11px',
               fontWeight: 800,
-              color: isSubscribed ? '#34c759' : '#ffb800',
-              backgroundColor: isSubscribed ? '#0d2818' : '#221a0f',
-              border: `1px solid ${isSubscribed ? '#1e4a2b' : '#5a4318'}`,
+              color: isSubscribed ? '#15803d' : '#b45309',
+              backgroundColor: isSubscribed ? '#dcfce7' : '#fef3c7',
+              border: `1px solid ${isSubscribed ? '#86efac' : '#fde68a'}`,
               borderRadius: '999px',
               padding: '4px 10px',
               display: 'inline-flex',
@@ -75,7 +78,7 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
             {isSubscribed ? 'Subscriber · 20% Off' : 'Standard Rate'}
           </span>
         </div>
-        <p style={{ fontSize: '13px', color: '#a1a1aa', margin: 0, lineHeight: 1.45 }}>
+        <p style={{ fontSize: '13px', color: '#64748b', margin: 0, lineHeight: 1.45 }}>
           Connect with our boxing coaches for sparring, form reviews, and live calls. Use each coach&apos;s Instagram profile to arrange a session.
         </p>
       </div>
@@ -84,10 +87,10 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
       <div
         data-testid="coach-subscription-banner"
         style={{
-          backgroundColor: isSubscribed ? '#0d2216' : '#1b1610',
-          border: `1px solid ${isSubscribed ? '#1f4d30' : '#5a4318'}`,
-          borderRadius: '12px',
-          padding: '12px',
+          backgroundColor: isSubscribed ? '#ecfdf5' : '#eef2ff',
+          border: `1px solid ${isSubscribed ? '#a7f3d0' : '#c7d2fe'}`,
+          borderRadius: '16px',
+          padding: '14px',
           marginBottom: '16px',
           display: 'flex',
           alignItems: 'center',
@@ -100,7 +103,7 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
             style={{
               fontSize: '12px',
               fontWeight: 900,
-              color: isSubscribed ? '#34c759' : '#ffd166',
+              color: isSubscribed ? '#15803d' : '#2557ff',
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
@@ -112,7 +115,7 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
               ? 'Active Subscription · 20% Discount Applied'
               : 'Subscribe for 20% Off Coaching + Live Calls'}
           </div>
-          <div style={{ fontSize: '12px', color: '#d1d1d6', lineHeight: 1.4 }}>
+          <div style={{ fontSize: '12px', color: '#334155', lineHeight: 1.45 }}>
             {isSubscribed
               ? 'You pay ₹400/session (Save ₹100 off ₹500/session) and have full access to Live Calls.'
               : 'Non-subscribers pay standard ₹500/session. Active subscribers pay ₹400/session (20% off) and unlock Live Calls.'}
@@ -125,13 +128,13 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
             data-testid="coach-banner-subscribe-btn"
             style={{
               minHeight: '36px',
-              padding: '6px 12px',
-              borderRadius: '8px',
+              padding: '6px 14px',
+              borderRadius: '999px',
               border: 'none',
-              backgroundColor: '#ff3b30',
-              color: '#fff',
+              backgroundColor: '#2557ff',
+              color: '#ffffff',
               fontSize: '12px',
-              fontWeight: 900,
+              fontWeight: 800,
               cursor: 'pointer',
               flexShrink: 0,
               whiteSpace: 'nowrap',
@@ -163,25 +166,26 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                 gap: '14px',
                 marginBottom: '14px',
                 paddingBottom: '14px',
-                borderBottom: '1px solid #22222d',
+                borderBottom: '1px solid #f1f5f9',
               }}
             >
               <div
                 style={{
-                  width: '68px',
-                  height: '68px',
+                  width: '66px',
+                  height: '66px',
                   borderRadius: '50%',
                   overflow: 'hidden',
-                  border: '2px solid #ff3b30',
-                  backgroundColor: '#1f1f2a',
+                  border: '2.5px solid #2557ff',
+                  backgroundColor: '#eef2ff',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   flexShrink: 0,
+                  boxShadow: '0 6px 16px rgba(37, 87, 255, 0.16)',
                 }}
               >
                 {photoFailed ? (
-                  <span style={{ fontSize: '20px', fontWeight: 900, color: '#fff' }}>{initials}</span>
+                  <span style={{ fontSize: '20px', fontWeight: 900, color: '#2557ff' }}>{initials}</span>
                 ) : (
                   <img
                     src={photoUrl}
@@ -197,7 +201,7 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                   <h2
                     data-testid={`coach-name-${coach.id}`}
-                    style={{ fontSize: '20px', fontWeight: 900, margin: 0, color: '#fff' }}
+                    style={{ fontSize: '19px', fontWeight: 900, margin: 0, color: '#111318' }}
                   >
                     {coach.name}
                   </h2>
@@ -205,11 +209,10 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                     style={{
                       fontSize: '10px',
                       fontWeight: 800,
-                      color: '#34c759',
-                      backgroundColor: '#0d2818',
-                      border: '1px solid #1e4a2b',
+                      color: '#2557ff',
+                      backgroundColor: '#eef2ff',
                       borderRadius: '999px',
-                      padding: '2px 7px',
+                      padding: '2px 8px',
                       letterSpacing: '0.04em',
                     }}
                   >
@@ -230,11 +233,11 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                     gap: '6px',
                     fontSize: '12px',
                     fontWeight: 800,
-                    color: '#f472b6',
-                    backgroundColor: '#261422',
-                    border: '1px solid #592448',
-                    borderRadius: '8px',
-                    padding: '4px 10px',
+                    color: '#2557ff',
+                    backgroundColor: '#f8fafc',
+                    border: '1px solid #dce3ee',
+                    borderRadius: '999px',
+                    padding: '4px 11px',
                     textDecoration: 'none',
                   }}
                 >
@@ -248,8 +251,8 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
             <div
               style={{
                 fontSize: '11px',
-                fontWeight: 800,
-                color: '#8e8e93',
+                fontWeight: 900,
+                color: '#8a94a6',
                 letterSpacing: '0.05em',
                 marginBottom: '10px',
               }}
@@ -267,11 +270,10 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                     key={service.id}
                     data-testid={`coach-service-${coach.id}-${service.id}`}
                     style={{
-                      backgroundColor: locked ? '#121116' : '#0f0f15',
-                      border: `1px solid ${locked ? '#3d2224' : '#252534'}`,
-                      borderRadius: '12px',
-                      padding: '12px',
-                      opacity: locked ? 0.92 : 1,
+                      backgroundColor: locked ? '#f8fafc' : '#f8fafc',
+                      border: `1px solid ${locked ? '#fecaca' : '#e2e8f0'}`,
+                      borderRadius: '16px',
+                      padding: '13px',
                     }}
                   >
                     <div
@@ -280,14 +282,14 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                         justifyContent: 'space-between',
                         alignItems: 'flex-start',
                         gap: '8px',
-                        marginBottom: '6px',
+                        marginBottom: '8px',
                       }}
                     >
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: '15px', fontWeight: 900, color: '#fff' }}>
+                        <div style={{ fontSize: '15px', fontWeight: 900, color: '#111318' }}>
                           {service.name}
                         </div>
-                        <div style={{ fontSize: '12px', color: '#a1a1aa', marginTop: '2px', lineHeight: 1.4 }}>
+                        <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px', lineHeight: 1.4 }}>
                           {service.description}
                         </div>
                       </div>
@@ -298,11 +300,10 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                         style={{
                           fontSize: '10px',
                           fontWeight: 800,
-                          color: locked ? '#ff9995' : isSubscribed ? '#34c759' : '#e4e4e7',
-                          backgroundColor: locked ? '#2b1414' : isSubscribed ? '#0d2818' : '#1c1c28',
-                          border: `1px solid ${locked ? '#632222' : isSubscribed ? '#1e4a2b' : '#323244'}`,
+                          color: locked ? '#dc2626' : '#15803d',
+                          backgroundColor: locked ? '#fee2e2' : '#dcfce7',
                           borderRadius: '999px',
-                          padding: '3px 8px',
+                          padding: '3px 9px',
                           whiteSpace: 'nowrap',
                           flexShrink: 0,
                         }}
@@ -315,10 +316,10 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                     <div
                       data-testid={`service-pricing-${coach.id}-${service.id}`}
                       style={{
-                        backgroundColor: '#151520',
-                        border: '1px solid #242434',
-                        borderRadius: '8px',
-                        padding: '8px 10px',
+                        backgroundColor: '#ffffff',
+                        border: '1px solid #e6ebf2',
+                        borderRadius: '12px',
+                        padding: '9px 12px',
                         marginBottom: '10px',
                         display: 'flex',
                         justifyContent: 'space-between',
@@ -330,9 +331,9 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                       {isSubscribed ? (
                         <>
                           <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-                            <span style={{ fontSize: '17px', fontWeight: 900, color: '#34c759' }}>
+                            <span style={{ fontSize: '17px', fontWeight: 900, color: '#2557ff' }}>
                               ₹{pricing.subscriberPriceInr}
-                              <span style={{ fontSize: '11px', fontWeight: 700, color: '#a7f3d0' }}>
+                              <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748b' }}>
                                 /{service.unitLabel}
                               </span>
                             </span>
@@ -340,7 +341,7 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                               style={{
                                 fontSize: '12px',
                                 fontWeight: 700,
-                                color: '#71717a',
+                                color: '#94a3b8',
                                 textDecoration: 'line-through',
                               }}
                             >
@@ -351,45 +352,42 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                             style={{
                               fontSize: '10px',
                               fontWeight: 800,
-                              color: '#34c759',
-                              backgroundColor: '#0d2818',
-                              border: '1px solid #1e4a2b',
-                              borderRadius: '6px',
-                              padding: '2px 7px',
+                              color: '#15803d',
+                              backgroundColor: '#dcfce7',
+                              borderRadius: '999px',
+                              padding: '3px 8px',
                             }}
                           >
                             {pricing.discountPercent}% Subscriber Discount · Save ₹{pricing.savingsInr}
                           </span>
                         </>
                       ) : (
-                        <>
-                          <div>
-                            <div style={{ fontSize: '16px', fontWeight: 900, color: locked ? '#a1a1aa' : '#fff' }}>
-                              {locked
-                                ? `₹${pricing.subscriberPriceInr}/${service.unitLabel}`
-                                : `₹${pricing.standardPriceInr}/${service.unitLabel}`}
-                              <span
-                                style={{
-                                  fontSize: '11px',
-                                  fontWeight: 700,
-                                  color: '#8e8e93',
-                                  marginLeft: '6px',
-                                }}
-                              >
-                                {locked ? 'Subscriber price' : 'Standard price'}
-                              </span>
-                            </div>
-                            <div style={{ fontSize: '11px', color: '#ffd166', fontWeight: 700, marginTop: '2px' }}>
-                              {locked
-                                ? `Active subscription required (${pricing.discountPercent}% off ₹${pricing.standardPriceInr})`
-                                : `Subscriber price: ₹${pricing.subscriberPriceInr}/${service.unitLabel} (${pricing.discountPercent}% off · Save ₹${pricing.savingsInr})`}
-                            </div>
+                        <div>
+                          <div style={{ fontSize: '16px', fontWeight: 900, color: locked ? '#64748b' : '#111318' }}>
+                            {locked
+                              ? `₹${pricing.subscriberPriceInr}/${service.unitLabel}`
+                              : `₹${pricing.standardPriceInr}/${service.unitLabel}`}
+                            <span
+                              style={{
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                color: '#8a94a6',
+                                marginLeft: '6px',
+                              }}
+                            >
+                              {locked ? 'Subscriber price' : 'Standard price'}
+                            </span>
                           </div>
-                        </>
+                          <div style={{ fontSize: '11px', color: '#2557ff', fontWeight: 700, marginTop: '2px' }}>
+                            {locked
+                              ? `Active subscription required (${pricing.discountPercent}% off ₹${pricing.standardPriceInr})`
+                              : `Subscriber price: ₹${pricing.subscriberPriceInr}/${service.unitLabel} (${pricing.discountPercent}% off · Save ₹${pricing.savingsInr})`}
+                          </div>
+                        </div>
                       )}
                     </div>
 
-                    {/* Direct Call Button or Locked Subscription Requirement */}
+                    {/* Direct Action Button or Locked Subscription Requirement */}
                     {locked ? (
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <button
@@ -400,11 +398,11 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                           style={{
                             flex: 1,
                             minHeight: '42px',
-                            borderRadius: '10px',
-                            border: '1px dashed #52292b',
-                            backgroundColor: '#1b1315',
-                            color: '#8e8e93',
-                            fontSize: '13px',
+                            borderRadius: '12px',
+                            border: '1px dashed #fca5a5',
+                            backgroundColor: '#fff1f2',
+                            color: '#b91c1c',
+                            fontSize: '12px',
                             fontWeight: 800,
                             cursor: 'not-allowed',
                             display: 'flex',
@@ -423,13 +421,13 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                             data-testid={`unlock-service-btn-${coach.id}-${service.id}`}
                             style={{
                               minHeight: '42px',
-                              padding: '0 12px',
-                              borderRadius: '10px',
+                              padding: '0 14px',
+                              borderRadius: '12px',
                               border: 'none',
-                              backgroundColor: '#ff3b30',
-                              color: '#fff',
+                              backgroundColor: '#2557ff',
+                              color: '#ffffff',
                               fontSize: '12px',
-                              fontWeight: 900,
+                              fontWeight: 800,
                               cursor: 'pointer',
                               display: 'inline-flex',
                               alignItems: 'center',
@@ -452,18 +450,19 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                         style={{
                           width: '100%',
                           minHeight: '44px',
-                          borderRadius: '10px',
+                          borderRadius: '12px',
                           border: 'none',
-                          backgroundColor: '#16a34a',
-                          color: '#fff',
+                          backgroundColor: '#2557ff',
+                          color: '#ffffff',
                           fontSize: '14px',
-                          fontWeight: 900,
+                          fontWeight: 800,
                           cursor: 'pointer',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           gap: '8px',
                           textDecoration: 'none',
+                          boxShadow: '0 8px 18px rgba(37, 87, 255, 0.22)',
                         }}
                       >
                         <ExternalLink size={15} />
@@ -484,18 +483,18 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
           display: 'flex',
           alignItems: 'center',
           gap: '8px',
-          backgroundColor: '#101a14',
-          border: '1px solid #1e422b',
-          borderRadius: '10px',
-          padding: '10px 12px',
+          backgroundColor: '#ecfdf5',
+          border: '1px solid #a7f3d0',
+          borderRadius: '14px',
+          padding: '12px 14px',
           fontSize: '12px',
-          color: '#a7f3d0',
+          fontWeight: 700,
+          color: '#15803d',
         }}
       >
-        <ShieldCheck size={16} color="#34c759" style={{ flexShrink: 0 }} />
+        <ShieldCheck size={16} color="#16a34a" style={{ flexShrink: 0 }} />
         <span>Privacy first: your camera video stays on your device and is never shared.</span>
       </div>
-
     </div>
   );
 };

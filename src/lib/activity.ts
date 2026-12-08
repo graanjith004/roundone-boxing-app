@@ -6,6 +6,10 @@ export interface StorageLike {
   removeItem?(key: string): void;
 }
 
+export type WorkoutCategory = 'guided' | 'live_box' | 'club_video';
+
+export type ActivityPeriod = 'week' | 'month';
+
 export interface WorkoutRecord {
   id: string;
   /** Local calendar date in YYYY-MM-DD format */
@@ -18,6 +22,12 @@ export interface WorkoutRecord {
   minutes: number;
   /** Average live camera form score (0-100), only set if the camera was used */
   avgFormScore?: number;
+  /** Human-readable name of what was trained (e.g. "Day 1: Boxing Foundations") */
+  title?: string;
+  /** Type of training activity */
+  category?: WorkoutCategory;
+  /** Optional club ID when training a club video/drill */
+  clubId?: string;
 }
 
 export interface SaveWorkoutInput {
@@ -26,6 +36,9 @@ export interface SaveWorkoutInput {
   segmentsDone: number;
   minutes: number;
   avgFormScore?: number | null;
+  title?: string;
+  category?: WorkoutCategory;
+  clubId?: string;
 }
 
 export interface ActivitySummary {
@@ -34,6 +47,24 @@ export interface ActivitySummary {
   totalWorkouts: number;
   totalMinutes: number;
   thisWeekMinutes: number;
+}
+
+export interface TrainedItemSummary {
+  title: string;
+  category: WorkoutCategory;
+  sessions: number;
+  totalMinutes: number;
+  lastDate: string;
+}
+
+export interface PeriodActivitySummary {
+  period: ActivityPeriod;
+  periodLabel: string;
+  currentStreak: number;
+  daysTrained: number;
+  sessionsCount: number;
+  totalMinutes: number;
+  trainedItems: TrainedItemSummary[];
 }
 
 export interface DailyActivityPoint {
@@ -141,6 +172,22 @@ export function getWeekStartKey(now: Date = new Date()): string {
   return addDaysToDateKey(todayKey, -daysSinceMonday);
 }
 
+export function getMonthStartKey(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}-01`;
+}
+
+export function formatTrainingDuration(minutes: number): string {
+  const rounded = Math.max(0, Math.round(minutes));
+  if (rounded < 60) {
+    return `${rounded} min`;
+  }
+  const hrs = Math.floor(rounded / 60);
+  const rem = rounded % 60;
+  return rem === 0 ? `${hrs}h` : `${hrs}h ${rem}m`;
+}
+
 export function msUntilNextMidnight(now: Date = new Date()): number {
   const nextMidnight = new Date(
     now.getFullYear(),
@@ -187,6 +234,18 @@ function sanitizeWorkout(item: unknown): WorkoutRecord | null {
 
   if (typeof obj.avgFormScore === 'number' && Number.isFinite(obj.avgFormScore)) {
     record.avgFormScore = Math.max(0, Math.min(100, Math.round(obj.avgFormScore)));
+  }
+
+  if (typeof obj.title === 'string' && obj.title.trim().length > 0) {
+    record.title = obj.title.trim().slice(0, 80);
+  }
+
+  if (obj.category === 'guided' || obj.category === 'live_box' || obj.category === 'club_video') {
+    record.category = obj.category;
+  }
+
+  if (typeof obj.clubId === 'string' && obj.clubId.trim().length > 0) {
+    record.clubId = obj.clubId.trim().slice(0, 40);
   }
 
   return record;
@@ -236,6 +295,18 @@ export function saveWorkout(
     record.avgFormScore = Math.max(0, Math.min(100, Math.round(input.avgFormScore)));
   }
 
+  if (typeof input.title === 'string' && input.title.trim().length > 0) {
+    record.title = input.title.trim().slice(0, 80);
+  }
+
+  if (input.category === 'guided' || input.category === 'live_box' || input.category === 'club_video') {
+    record.category = input.category;
+  }
+
+  if (typeof input.clubId === 'string' && input.clubId.trim().length > 0) {
+    record.clubId = input.clubId.trim().slice(0, 40);
+  }
+
   const existing = loadWorkouts(options.storage);
   const updated = [...existing, record];
   writeRaw(WORKOUTS_STORAGE_KEY, JSON.stringify(updated), options.storage);
@@ -244,7 +315,11 @@ export function saveWorkout(
 
 export function recordFinishedRound(
   review: RoundReview,
-  options: ActivityOptions & { segmentsDone?: number } = {},
+  options: ActivityOptions & {
+    segmentsDone?: number;
+    title?: string;
+    category?: WorkoutCategory;
+  } = {},
 ): WorkoutRecord {
   const minutes = Math.max(1, Math.round(Math.max(1, review.duration_sec) / 60));
   const avgFormScore =
@@ -257,6 +332,8 @@ export function recordFinishedRound(
       segmentsDone: options.segmentsDone ?? 1,
       minutes,
       avgFormScore,
+      title: options.title ?? (review.camera ? 'Live AI Boxing Round' : 'Boxing Round'),
+      category: options.category ?? 'live_box',
     },
     options,
   );
@@ -326,6 +403,70 @@ export function getActivitySummary(
 export function loadActivitySummary(options: ActivityOptions = {}): ActivitySummary {
   const workouts = loadWorkouts(options.storage);
   return getActivitySummary(workouts, options.now);
+}
+
+export function getPeriodActivitySummary(
+  workouts: ReadonlyArray<WorkoutRecord>,
+  period: ActivityPeriod,
+  now: Date = new Date(),
+): PeriodActivitySummary {
+  const todayKey = toLocalDateKey(now);
+  const startKey = period === 'month' ? getMonthStartKey(now) : getWeekStartKey(now);
+
+  const uniqueDays = new Set<string>();
+  const itemMap = new Map<string, TrainedItemSummary>();
+  let totalMinutes = 0;
+  let sessionsCount = 0;
+
+  for (const w of workouts) {
+    if (!isValidDateKey(w.date) || w.date < startKey || w.date > todayKey) {
+      continue;
+    }
+    uniqueDays.add(w.date);
+    totalMinutes += w.minutes;
+    sessionsCount += 1;
+
+    const category: WorkoutCategory = w.category ?? (w.avgFormScore !== undefined ? 'live_box' : 'guided');
+    const title = w.title?.trim() || (category === 'live_box' ? 'Live AI Boxing Round' : 'Boxing Training');
+    const key = `${category}::${title.toLowerCase()}`;
+    const existing = itemMap.get(key);
+    if (existing) {
+      existing.sessions += 1;
+      existing.totalMinutes = roundMinutes(existing.totalMinutes + w.minutes);
+      if (w.date > existing.lastDate) existing.lastDate = w.date;
+    } else {
+      itemMap.set(key, {
+        title,
+        category,
+        sessions: 1,
+        totalMinutes: roundMinutes(w.minutes),
+        lastDate: w.date,
+      });
+    }
+  }
+
+  const trainedItems = Array.from(itemMap.values()).sort((a, b) => {
+    if (b.lastDate !== a.lastDate) return b.lastDate.localeCompare(a.lastDate);
+    return b.totalMinutes - a.totalMinutes;
+  });
+
+  return {
+    period,
+    periodLabel: period === 'month' ? 'This Month' : 'This Week',
+    currentStreak: computeCurrentStreak(workouts, now),
+    daysTrained: uniqueDays.size,
+    sessionsCount,
+    totalMinutes: roundMinutes(totalMinutes),
+    trainedItems,
+  };
+}
+
+export function loadPeriodActivitySummary(
+  period: ActivityPeriod,
+  options: ActivityOptions = {},
+): PeriodActivitySummary {
+  const workouts = loadWorkouts(options.storage);
+  return getPeriodActivitySummary(workouts, period, options.now);
 }
 
 export function getLast7DaysActivity(

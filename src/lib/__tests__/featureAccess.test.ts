@@ -46,9 +46,12 @@ describe('Subscription-based feature access', () => {
     expect(resolveAuthorizedTab(s, 'home')).toEqual({ tab: 'home', blocked: false });
   });
 
-  it('parses deep-links (?tab=box, #live) so they go through the same guard', () => {
+  it('parses deep-links (?tab=box, #live, ?tab=clubs, #train) so they go through the same guard', () => {
     expect(parseRequestedTabFromLocation('?tab=box', '')).toBe('live');
     expect(parseRequestedTabFromLocation('', '#live')).toBe('live');
+    expect(parseRequestedTabFromLocation('?tab=clubs', '')).toBe('clubs');
+    expect(parseRequestedTabFromLocation('', '#club')).toBe('clubs');
+    expect(parseRequestedTabFromLocation('?tab=train', '')).toBe('train');
     expect(parseRequestedTabFromLocation('', '#home')).toBe('home');
     expect(parseRequestedTabFromLocation('', '')).toBeNull();
     expect(parseRequestedTabFromLocation('?tab=workout', '')).toBeNull();
