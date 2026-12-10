@@ -43,7 +43,7 @@ import {
 import {
   ClubSpecialty,
   ClubVideoCategory,
-  SAMPLE_CLUB_A_ID,
+  LIMITLESS_BOXING_CLUB_ID,
   getClubMoveSetDurationSec,
   resolveClubFrameUrl,
 } from '../data/clubs';
@@ -175,9 +175,9 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
   const [drillDraft, setDrillDraft] = useState('');
   const [showBigQueryHQ, setShowBigQueryHQ] = useState(false);
 
-  // Sample Club A Move Set studio state
-  const [sampleMoveIdx, setSampleMoveIdx] = useState<number>(0);
-  const [samplePlayAll, setSamplePlayAll] = useState<boolean>(false);
+  // Limitless Boxing Move Set studio state
+  const [partnerMoveIdx, setPartnerMoveIdx] = useState<number>(0);
+  const [partnerPlayAll, setPartnerPlayAll] = useState<boolean>(false);
   const [moveSetVersion, setMoveSetVersion] = useState<number>(0);
 
   const reloadStore = () => {
@@ -191,41 +191,41 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
     reloadStore();
   }, [section]);
 
-  const sampleClubA = useMemo(
-    () => clubs.find((c) => c.id === SAMPLE_CLUB_A_ID) ?? null,
+  const partnerClub = useMemo(
+    () => clubs.find((c) => c.id === LIMITLESS_BOXING_CLUB_ID) ?? null,
     [clubs],
   );
 
-  const sampleClubMoves: EffectiveClubMove[] = useMemo(
-    () => getEffectiveClubMoves(sampleClubA, { includeHidden: true }),
-    [sampleClubA, moveSetVersion],
+  const partnerClubMoves: EffectiveClubMove[] = useMemo(
+    () => getEffectiveClubMoves(partnerClub, { includeHidden: true }),
+    [partnerClub, moveSetVersion],
   );
 
-  const publishedSampleMoves = useMemo(
-    () => sampleClubMoves.filter((m) => m.enabled),
-    [sampleClubMoves],
+  const publishedPartnerMoves = useMemo(
+    () => partnerClubMoves.filter((m) => m.enabled),
+    [partnerClubMoves],
   );
 
-  const handleToggleSampleMove = (moveId: string) => {
-    if (!sampleClubA) return;
-    toggleClubMoveEnabledAsCoach(role, sampleClubA.id, moveId);
+  const handleTogglePartnerMove = (moveId: string) => {
+    if (!partnerClub) return;
+    toggleClubMoveEnabledAsCoach(role, partnerClub.id, moveId);
     reloadStore();
-    setToast('Updated UNFC Boxing move visibility for club students.');
+    setToast('Updated Limitless Boxing move visibility for club students.');
   };
 
-  const handleReorderSampleMove = (moveId: string, dir: 'up' | 'down') => {
-    if (!sampleClubA) return;
-    reorderClubMoveAsCoach(role, sampleClubA.id, moveId, dir);
+  const handleReorderPartnerMove = (moveId: string, dir: 'up' | 'down') => {
+    if (!partnerClub) return;
+    reorderClubMoveAsCoach(role, partnerClub.id, moveId, dir);
     reloadStore();
   };
 
-  const handleResetSampleMoveSet = () => {
-    if (!sampleClubA) return;
-    resetClubMoveSetAsCoach(role, sampleClubA.id);
-    setSampleMoveIdx(0);
-    setSamplePlayAll(false);
+  const handleResetPartnerMoveSet = () => {
+    if (!partnerClub) return;
+    resetClubMoveSetAsCoach(role, partnerClub.id);
+    setPartnerMoveIdx(0);
+    setPartnerPlayAll(false);
     reloadStore();
-    setToast('Reset UNFC Boxing move set to default 6 moves (30s).');
+    setToast('Reset Limitless Boxing move set to default 6 moves (30s).');
   };
 
   const students = useMemo(() => boxers.filter((b) => b.role === 'student'), [boxers]);
@@ -560,10 +560,10 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
             )}
           </section>
 
-          {/* Sample Club A Coach Move Set Spotlight */}
-          {sampleClubA && sampleClubMoves.length > 0 && (
+          {/* Limitless Boxing Coach Move Set Spotlight */}
+          {partnerClub && partnerClubMoves.length > 0 && (
             <section
-              data-testid="coach-overview-sample-club-a"
+              data-testid="coach-overview-limitless-boxing"
               style={{
                 backgroundColor: '#ffffff',
                 border: '1px solid #dbe4ff',
@@ -587,13 +587,13 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                       marginBottom: '4px',
                     }}
                   >
-                    UNFC BOXING &bull; {publishedSampleMoves.length} MOVES ({getClubMoveSetDurationSec(publishedSampleMoves)}s)
+                    LIMITLESS BOXING &bull; {publishedPartnerMoves.length} MOVES ({getClubMoveSetDurationSec(publishedPartnerMoves)}s)
                   </span>
                   <div style={{ fontSize: '15px', fontWeight: 900, color: '#111318' }}>
-                    {sampleClubA.name}
+                    {partnerClub.name}
                   </div>
                   <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-                    Cut from UNFC Boxing Footwork Bible &bull; Ready for club students
+                    {partnerClub.area}, {partnerClub.city} &bull; Ready for club students
                   </div>
                 </div>
                 <button
@@ -617,12 +617,12 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                 </button>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
-                {sampleClubMoves.slice(0, 6).map((mv) => (
+                {partnerClubMoves.slice(0, 6).map((mv) => (
                   <button
                     key={mv.id}
                     type="button"
                     onClick={() => {
-                      setSampleMoveIdx(mv.order - 1);
+                      setPartnerMoveIdx(mv.order - 1);
                       onChangeSection('clubs');
                     }}
                     style={{
@@ -720,10 +720,10 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
       {/* ================================================================= */}
       {section === 'clubs' && (
         <div data-testid="coach-clubs-section" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {/* Sample Club A — Coach Account Move Set Studio */}
-          {sampleClubA && sampleClubA.moveSet && sampleClubMoves.length > 0 && (
+          {/* Limitless Boxing — Coach Account Move Set Studio */}
+          {partnerClub && partnerClub.moveSet && partnerClubMoves.length > 0 && (
             <section
-              data-testid="coach-sample-club-a-studio"
+              data-testid="coach-limitless-boxing-studio"
               style={{
                 backgroundColor: '#ffffff',
                 border: '1.5px solid #c7d2fe',
@@ -748,17 +748,17 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                         borderRadius: '999px',
                       }}
                     >
-                      UNFC BOXING STUDIO
+                      LIMITLESS BOXING STUDIO
                     </span>
                     <span style={{ fontSize: '10px', fontWeight: 800, color: '#15803d', backgroundColor: '#dcfce7', padding: '2px 8px', borderRadius: '999px' }}>
-                      {publishedSampleMoves.length}/{sampleClubMoves.length} LIVE &bull; {getClubMoveSetDurationSec(publishedSampleMoves)}s
+                      {publishedPartnerMoves.length}/{partnerClubMoves.length} LIVE &bull; {getClubMoveSetDurationSec(publishedPartnerMoves)}s
                     </span>
                   </div>
                   <h2 style={{ margin: 0, fontSize: '17px', fontWeight: 900, color: '#111318' }}>
-                    {sampleClubA.name}
+                    {partnerClub.name}
                   </h2>
                   <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-                    {sampleClubA.moveSet.coachName} &bull; {sampleClubA.area}, {sampleClubA.city}
+                    {partnerClub.moveSet.coachName} &bull; {partnerClub.area}, {partnerClub.city}
                   </div>
                 </div>
 
@@ -766,8 +766,8 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setSampleMoveIdx(0);
-                      setSamplePlayAll((prev) => !prev);
+                      setPartnerMoveIdx(0);
+                      setPartnerPlayAll((prev) => !prev);
                     }}
                     data-testid="coach-play-all-30s-btn"
                     style={{
@@ -775,7 +775,7 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                       padding: '4px 10px',
                       borderRadius: '999px',
                       border: 'none',
-                      backgroundColor: samplePlayAll ? '#16a34a' : '#111318',
+                      backgroundColor: partnerPlayAll ? '#16a34a' : '#111318',
                       color: '#ffffff',
                       fontSize: '11px',
                       fontWeight: 800,
@@ -786,11 +786,11 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                     }}
                   >
                     <Play size={11} fill="#ffffff" />
-                    {samplePlayAll ? 'Playing 30s' : 'Play 30s'}
+                    {partnerPlayAll ? 'Playing 30s' : 'Play 30s'}
                   </button>
                   <button
                     type="button"
-                    onClick={handleResetSampleMoveSet}
+                    onClick={handleResetPartnerMoveSet}
                     title="Reset move order and visibility to default 30s set"
                     aria-label="Reset move set"
                     style={{
@@ -813,22 +813,22 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
 
               {/* Live Looping Video Move Preview */}
               <CoachMovePlayer
-                moves={sampleClubMoves}
-                activeIndex={sampleMoveIdx}
-                onChangeIndex={setSampleMoveIdx}
-                playAllMode={samplePlayAll}
-                onTogglePlayAll={setSamplePlayAll}
-                coachLabel={`${sampleClubA.name} · ${sampleClubA.coachAccountHandle ?? '@unfc_coach'}`}
+                moves={partnerClubMoves}
+                activeIndex={partnerMoveIdx}
+                onChangeIndex={setPartnerMoveIdx}
+                playAllMode={partnerPlayAll}
+                onTogglePlayAll={setPartnerPlayAll}
+                coachLabel={partnerClub.moveSet.coachName}
                 compact
               />
 
               {/* Curated Coach Move List (Reorder & Publish/Hide) */}
               <div data-testid="coach-moveset-list" style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
                 <div style={{ fontSize: '11px', fontWeight: 900, color: '#64748b', letterSpacing: '0.03em' }}>
-                  COACH MOVE LIST (VISIBLE INSIDE UNFC BOXING)
+                  COACH MOVE LIST (VISIBLE INSIDE LIMITLESS BOXING)
                 </div>
-                {sampleClubMoves.map((mv, idx) => {
-                  const selected = idx === sampleMoveIdx;
+                {partnerClubMoves.map((mv, idx) => {
+                  const selected = idx === partnerMoveIdx;
                   return (
                     <div
                       key={mv.id}
@@ -848,8 +848,8 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          setSampleMoveIdx(idx);
-                          setSamplePlayAll(false);
+                          setPartnerMoveIdx(idx);
+                          setPartnerPlayAll(false);
                         }}
                         style={{
                           flex: 1,
@@ -893,7 +893,7 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                             {mv.name}
                           </div>
                           <div style={{ fontSize: '10px', color: '#64748b' }}>
-                            Clip {mv.sourceTimestampLabel}
+                            {mv.level}
                           </div>
                         </div>
                       </button>
@@ -901,7 +901,7 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                       <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
                         <button
                           type="button"
-                          onClick={() => handleReorderSampleMove(mv.id, 'up')}
+                          onClick={() => handleReorderPartnerMove(mv.id, 'up')}
                           disabled={idx === 0}
                           aria-label={`Move ${mv.name} up`}
                           style={{
@@ -921,8 +921,8 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleReorderSampleMove(mv.id, 'down')}
-                          disabled={idx === sampleClubMoves.length - 1}
+                          onClick={() => handleReorderPartnerMove(mv.id, 'down')}
+                          disabled={idx === partnerClubMoves.length - 1}
                           aria-label={`Move ${mv.name} down`}
                           style={{
                             width: '26px',
@@ -930,8 +930,8 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                             borderRadius: '8px',
                             border: '1px solid #dce3ee',
                             backgroundColor: '#ffffff',
-                            color: idx === sampleClubMoves.length - 1 ? '#cbd5e1' : '#111318',
-                            cursor: idx === sampleClubMoves.length - 1 ? 'default' : 'pointer',
+                            color: idx === partnerClubMoves.length - 1 ? '#cbd5e1' : '#111318',
+                            cursor: idx === partnerClubMoves.length - 1 ? 'default' : 'pointer',
                             display: 'inline-flex',
                             alignItems: 'center',
                             justifyContent: 'center',
@@ -941,7 +941,7 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleToggleSampleMove(mv.id)}
+                          onClick={() => handleTogglePartnerMove(mv.id)}
                           data-testid={`toggle-move-visibility-${mv.id}`}
                           aria-label={mv.enabled ? `Hide ${mv.name}` : `Publish ${mv.name}`}
                           style={{

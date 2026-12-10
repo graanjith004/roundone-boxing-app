@@ -19,6 +19,8 @@ import {
   Star,
   Trophy,
   Video,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   BoxingClub,
@@ -48,6 +50,12 @@ import {
 } from '../lib/clubStore';
 import { saveWorkout } from '../lib/activity';
 import { CoachMovePlayer } from '../components/CoachMovePlayer';
+import {
+  applyPreservesPitch,
+  loadCoachSoundPreference,
+  saveCoachSoundPreference,
+  shouldAutoUnmuteOnFirstTap,
+} from '../lib/coachSound';
 
 type MemberSubTab = 'videos' | 'leaderboard' | 'parts';
 
@@ -55,6 +63,7 @@ interface ClubsScreenProps {
   membership: ClubMembership | null;
   onMembershipChange: (next: ClubMembership | null) => void;
   onActivityLogged?: () => void;
+  initialPreviewClubId?: string | null;
 }
 
 const SPECIALTY_FILTERS: readonly (ClubSpecialty | 'all')[] = [
@@ -86,6 +95,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   membership,
   onMembershipChange,
   onActivityLogged,
+  initialPreviewClubId = null,
 }) => {
   const allClubs = useMemo(() => getAllClubs(), [membership]);
   const activeClub = useMemo(() => findClubById(membership?.clubId), [membership?.clubId, allClubs]);
@@ -97,7 +107,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedArea, setSelectedArea] = useState<string>('all');
   const [selectedSpecialty, setSelectedSpecialty] = useState<ClubSpecialty | 'all'>('all');
-  const [previewClubId, setPreviewClubId] = useState<string | null>(null);
+  const [previewClubId, setPreviewClubId] = useState<string | null>(initialPreviewClubId);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [convertedBanner, setConvertedBanner] = useState<string | null>(null);
 
@@ -107,12 +117,14 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   const [activeVideo, setActiveVideo] = useState<ClubTrainingVideo | null>(null);
   const [videoPlaying, setVideoPlaying] = useState<boolean>(true);
   const [videoSlowMo, setVideoSlowMo] = useState<boolean>(false);
+  const [videoMuted, setVideoMuted] = useState<boolean>(true);
   const [frameIdx, setFrameIdx] = useState<number>(0);
   const [activeMoveIdx, setActiveMoveIdx] = useState<number>(0);
   const [playAllMoves, setPlayAllMoves] = useState<boolean>(false);
   const [completedVideoIds, setCompletedVideoIds] = useState<string[]>(() => loadCompletedClubVideos());
   const [justLoggedBanner, setJustLoggedBanner] = useState<string | null>(null);
   const activeVideoRef = useRef<HTMLVideoElement | null>(null);
+  const videoInteractedRef = useRef<boolean>(false);
 
   const previewClub = useMemo(() => findClubById(previewClubId), [previewClubId, allClubs]);
   const activeClubMoves = useMemo(
@@ -155,6 +167,8 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   useEffect(() => {
     const el = activeVideoRef.current;
     if (!el || !activeVideo?.videoClip) return;
+    el.muted = videoMuted;
+    applyPreservesPitch(el, true);
     el.playbackRate = videoSlowMo ? 0.5 : 1;
     if (videoPlaying) {
       const p = el.play();
@@ -162,13 +176,15 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
     } else {
       el.pause();
     }
-  }, [activeVideo?.videoClip, activeVideo?.id, videoPlaying, videoSlowMo]);
+  }, [activeVideo?.videoClip, activeVideo?.id, videoPlaying, videoSlowMo, videoMuted]);
 
   const handleOpenVideo = (video: ClubTrainingVideo) => {
     setActiveVideo(video);
     setFrameIdx(0);
     setVideoPlaying(true);
     setVideoSlowMo(false);
+    setVideoMuted(true);
+    videoInteractedRef.current = false;
     setJustLoggedBanner(null);
   };
 
@@ -297,12 +313,11 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
             {activeVideo.videoClip ? (
               <video
                 ref={activeVideoRef}
-                key={activeVideo.id}
                 src={resolveClubFrameUrl(activeVideo.videoClip)}
                 poster={activeVideo.poster ? resolveClubFrameUrl(activeVideo.poster) : undefined}
                 autoPlay
                 loop
-                muted
+                muted={videoMuted}
                 playsInline
                 data-testid="club-active-video-element"
                 style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
@@ -315,6 +330,38 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
                   style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                 />
               )
+            )}
+            {activeVideo.videoClip && videoMuted && (
+              <button
+                type="button"
+                onClick={() => {
+                  videoInteractedRef.current = true;
+                  setVideoMuted(false);
+                  saveCoachSoundPreference('on');
+                  if (activeVideoRef.current) activeVideoRef.current.muted = false;
+                }}
+                data-testid="club-video-tap-sound"
+                style={{
+                  position: 'absolute',
+                  bottom: '12px',
+                  right: '12px',
+                  minHeight: '34px',
+                  padding: '6px 12px',
+                  borderRadius: '999px',
+                  border: '1px solid rgba(255,255,255,0.28)',
+                  backgroundColor: 'rgba(37, 87, 255, 0.94)',
+                  color: '#ffffff',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <VolumeX size={14} />
+                Tap for sound
+              </button>
             )}
             <span
               style={{
@@ -330,7 +377,9 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
               }}
             >
               {activeVideo.videoClip
-                ? `${activeVideo.durationSec ? `${activeVideo.durationSec.toFixed(1)}s` : 'Loop'}${activeVideo.sourceTimestampLabel ? ` · ${activeVideo.sourceTimestampLabel}` : ''}`
+                ? activeVideo.durationSec
+                  ? `${activeVideo.durationSec.toFixed(1)}s`
+                  : 'Loop'
                 : `Step ${frameIdx + 1} / ${activeVideo.frames.length}`}
             </span>
           </div>
@@ -339,7 +388,17 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <button
                 type="button"
-                onClick={() => setVideoPlaying((p) => !p)}
+                onClick={() => {
+                  if (activeVideo.videoClip && !videoInteractedRef.current) {
+                    videoInteractedRef.current = true;
+                    if (shouldAutoUnmuteOnFirstTap(loadCoachSoundPreference())) {
+                      setVideoMuted(false);
+                      saveCoachSoundPreference('on');
+                      if (activeVideoRef.current) activeVideoRef.current.muted = false;
+                    }
+                  }
+                  setVideoPlaying((p) => !p);
+                }}
                 data-testid="club-video-play-toggle"
                 style={{
                   minHeight: '38px',
@@ -359,6 +418,38 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
                 {videoPlaying ? <Pause size={14} /> : <Play size={14} />}
                 {videoPlaying ? 'Pause' : 'Play'}
               </button>
+
+              {activeVideo.videoClip && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    videoInteractedRef.current = true;
+                    const nextMuted = !videoMuted;
+                    setVideoMuted(nextMuted);
+                    saveCoachSoundPreference(nextMuted ? 'off' : 'on');
+                    if (activeVideoRef.current) activeVideoRef.current.muted = nextMuted;
+                  }}
+                  data-testid="club-video-sound-toggle"
+                  aria-pressed={!videoMuted}
+                  style={{
+                    minHeight: '38px',
+                    padding: '6px 12px',
+                    borderRadius: '999px',
+                    border: videoMuted ? '1px solid #dce3ee' : '1px solid #2557ff',
+                    backgroundColor: videoMuted ? '#ffffff' : '#eef2ff',
+                    color: videoMuted ? '#475569' : '#2557ff',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  {videoMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                  {videoMuted ? 'Muted' : 'Sound'}
+                </button>
+              )}
 
               {activeVideo.videoClip && (
                 <button
@@ -565,11 +656,19 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
                     )}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
-                <MapPin size={13} color="#2557ff" />
+                <MapPin size={13} color="#2557ff" style={{ flexShrink: 0 }} />
                 <span>
                   {previewClub.area}, {previewClub.city} &bull; {previewClub.distanceKm} km away
                 </span>
               </div>
+              {previewClub.address && (
+                <div
+                  data-testid="club-detail-address"
+                  style={{ fontSize: '12px', color: '#475569', marginTop: '4px', lineHeight: 1.4, fontWeight: 600 }}
+                >
+                  {previewClub.address}
+                </div>
+              )}
             </div>
             <span
               style={{
@@ -834,11 +933,19 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
               {activeClub.name}
             </h1>
             <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
-              <MapPin size={12} color="#2557ff" />
+              <MapPin size={12} color="#2557ff" style={{ flexShrink: 0 }} />
               <span>
                 {activeClub.area}, {activeClub.city} &bull; {activeClub.openHours}
               </span>
             </div>
+            {activeClub.address && (
+              <div
+                data-testid="your-club-address"
+                style={{ fontSize: '11px', color: '#475569', marginTop: '3px', lineHeight: 1.35, fontWeight: 600 }}
+              >
+                {activeClub.address}
+              </div>
+            )}
           </div>
 
           <button
@@ -1135,9 +1242,6 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
                             <span style={{ fontSize: '10px', fontWeight: 900, color: '#2557ff' }}>
                               #{idx + 1} &bull; {mv.category.toUpperCase()}
-                            </span>
-                            <span style={{ fontSize: '10px', color: '#8a94a6', fontWeight: 600 }}>
-                              {mv.sourceTimestampLabel}
                             </span>
                             {done && <span style={{ fontSize: '10px', fontWeight: 800, color: '#16a34a' }}>✓</span>}
                           </div>
@@ -1605,7 +1709,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
         data-testid="clubs-sample-note"
         style={{ fontSize: '11px', color: '#92400e', backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: '10px', padding: '6px 10px', marginBottom: '10px' }}
       >
-        UNFC Boxing is a real club. Clubs marked SAMPLE are demo listings to show how the marketplace will look.
+        Limitless Boxing is a real club. Clubs marked SAMPLE are demo listings to show how the marketplace will look.
       </div>
 
       {/* Club Cards List */}
@@ -1644,9 +1748,9 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
                         SAMPLE
                       </span>
                     )}
-                    {club.isCoachSampleClub && (
+                    {club.isPartnerClub && (
                       <span
-                        data-testid={`club-sample-badge-${club.id}`}
+                        data-testid={`club-partner-badge-${club.id}`}
                         style={{
                           fontSize: '10px',
                           fontWeight: 800,

@@ -5,7 +5,9 @@ import {
   ClubSpecialty,
   ClubTrainingVideo,
   ClubVideoCategory,
-  SAMPLE_CLUB_A_ID,
+  LIMITLESS_BOXING_CLUB_ID,
+  normalizeClubId,
+  normalizeMoveId,
 } from '../data/clubs';
 import {
   ClubStorageLike,
@@ -72,15 +74,15 @@ const SEED_BOXERS: readonly ManagedBoxerRecord[] = [
   {
     id: 'usr-rohan',
     name: 'Rohan Vel',
-    area: 'T. Nagar',
+    area: 'Anna Nagar West',
     role: 'student',
-    clubId: SAMPLE_CLUB_A_ID,
+    clubId: LIMITLESS_BOXING_CLUB_ID,
     level: 'Developing',
     latestScore: 84,
     streakDays: 5,
     weeklyMinutes: 76,
     assignedDrill: 'Lead Hook & Pivot Angle',
-    lastTrainedTitle: 'UNFC Boxing: Basic Boxing Stance & High Guard',
+    lastTrainedTitle: 'Limitless Boxing: Basic Boxing Stance & High Guard',
   },
   {
     id: 'usr-karthik',
@@ -219,7 +221,14 @@ function loadCustomVideosMap(storage?: ClubStorageLike | null): Record<string, C
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return {};
-    return parsed as Record<string, ClubTrainingVideo[]>;
+    const normalized: Record<string, ClubTrainingVideo[]> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, ClubTrainingVideo[]>)) {
+      const key = normalizeClubId(k) ?? k;
+      if (Array.isArray(v)) {
+        normalized[key] = [...(normalized[key] ?? []), ...v];
+      }
+    }
+    return normalized;
   } catch {
     return {};
   }
@@ -244,8 +253,9 @@ export function findClubById(
   clubId: string | null | undefined,
   storage?: ClubStorageLike | null,
 ): BoxingClub | null {
-  if (!clubId) return null;
-  return getAllClubs(storage).find((c) => c.id === clubId) ?? null;
+  const normalized = normalizeClubId(clubId);
+  if (!normalized) return null;
+  return getAllClubs(storage).find((c) => c.id === normalized) ?? null;
 }
 
 export function getAllClubAreas(storage?: ClubStorageLike | null): string[] {
@@ -259,7 +269,10 @@ function loadStoredBoxers(storage?: ClubStorageLike | null): ManagedBoxerRecord[
     if (!raw) return [...SEED_BOXERS];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) return [...SEED_BOXERS];
-    return parsed as ManagedBoxerRecord[];
+    return (parsed as ManagedBoxerRecord[]).map((b) => ({
+      ...b,
+      clubId: normalizeClubId(b.clubId),
+    }));
   } catch {
     return [...SEED_BOXERS];
   }
@@ -577,7 +590,17 @@ function loadMoveSetConfigMap(storage?: ClubStorageLike | null): Record<string, 
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return {};
-    return parsed as Record<string, ClubMoveSetConfig>;
+    const normalized: Record<string, ClubMoveSetConfig> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, ClubMoveSetConfig>)) {
+      const key = normalizeClubId(k) ?? k;
+      if (v && typeof v === 'object') {
+        normalized[key] = {
+          order: Array.isArray(v.order) ? v.order.map((id) => normalizeMoveId(id)) : [],
+          hiddenIds: Array.isArray(v.hiddenIds) ? v.hiddenIds.map((id) => normalizeMoveId(id)) : [],
+        };
+      }
+    }
+    return normalized;
   } catch {
     return {};
   }

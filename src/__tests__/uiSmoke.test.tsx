@@ -102,10 +102,12 @@ describe('UI render smoke tests', () => {
     );
     expect(clubsHtml).toContain('data-testid="create-club-form"');
     expect(clubsHtml).toContain('Create a New Boxing Club');
-    expect(clubsHtml).toContain('data-testid="coach-sample-club-a-studio"');
-    expect(clubsHtml).toContain('UNFC Boxing');
-    expect(clubsHtml).not.toContain('Sample Club A');
-    expect(clubsHtml).toContain('clubs/sample-club-a/01-basic-stance.mp4');
+    expect(clubsHtml).toContain('data-testid="coach-limitless-boxing-studio"');
+    expect(clubsHtml).toContain('Limitless Boxing');
+    expect(clubsHtml).toContain('Limitless Boxing Coach');
+    expect(clubsHtml).not.toContain('UNFC');
+    expect(clubsHtml).not.toContain('youtube.com');
+    expect(clubsHtml).toContain('clubs/limitless-boxing/01-basic-stance.mp4');
     expect(clubsHtml).toContain('Lead Hook &amp; Pivot Angle');
 
     const assignHtml = renderToStaticMarkup(
@@ -127,10 +129,29 @@ describe('UI render smoke tests', () => {
     expect(discoveryHtml).toContain('data-testid="clubs-discovery-screen"');
     expect(discoveryHtml).toContain('data-testid="club-search-input"');
     expect(discoveryHtml).toContain('Madras Boxing Club');
-    // Invented clubs are labelled SAMPLE; the real UNFC club is not.
+    expect(discoveryHtml).toContain('Limitless Boxing');
+    expect(discoveryHtml).toContain('Anna Nagar West');
+    expect(discoveryHtml).toContain('7:00 AM – 9:30 PM');
+    // Invented clubs are labelled SAMPLE; the real Limitless Boxing club is not.
     expect(discoveryHtml).toContain('data-testid="clubs-sample-note"');
     expect(discoveryHtml).toContain('data-testid="club-demo-badge-gym-1"');
-    expect(discoveryHtml).not.toContain('data-testid="club-demo-badge-sample-club-a"');
+    expect(discoveryHtml).not.toContain('data-testid="club-demo-badge-limitless-boxing"');
+
+    const detailHtml = renderToStaticMarkup(
+      <ClubsScreen
+        membership={null}
+        onMembershipChange={noop}
+        initialPreviewClubId="limitless-boxing"
+      />,
+    );
+    expect(detailHtml).toContain('data-testid="club-detail-screen"');
+    expect(detailHtml).toContain('Limitless Boxing');
+    expect(detailHtml).toContain('data-testid="club-detail-address"');
+    expect(detailHtml).toContain('6th Avenue, Anna Nagar West, Chennai, Tamil Nadu 600040');
+    expect(detailHtml).toContain('Limitless Boxing Monthly Pass');
+    expect(detailHtml).not.toContain('UNFC');
+    expect(detailHtml).not.toContain('cut directly from');
+    expect(detailHtml).not.toContain('source video');
 
     const studentHtml = renderToStaticMarkup(
       <ClubsScreen membership={sampleMembership} onMembershipChange={noop} />,
@@ -142,29 +163,31 @@ describe('UI render smoke tests', () => {
     expect(studentHtml).toContain('data-testid="your-club-tab-leaderboard"');
     expect(studentHtml).toContain('data-testid="your-club-tab-parts"');
 
-    const sampleClubAMembership: ClubMembership = {
-      clubId: 'sample-club-a',
-      planId: 'sca-monthly',
-      planName: 'UNFC Boxing Monthly Pass',
+    const limitlessMembership: ClubMembership = {
+      clubId: 'limitless-boxing',
+      planId: 'lb-monthly',
+      planName: 'Limitless Boxing Monthly Pass',
       priceInr: 1750,
-      memberId: 'R1-UNFC-1001',
+      memberId: 'R1-LB-1001',
       joinedAt: '2026-12-08T00:00:00.000Z',
       status: 'active',
     };
-    const sampleClubAHtml = renderToStaticMarkup(
-      <ClubsScreen membership={sampleClubAMembership} onMembershipChange={noop} />,
+    const limitlessHtml = renderToStaticMarkup(
+      <ClubsScreen membership={limitlessMembership} onMembershipChange={noop} />,
     );
-    expect(sampleClubAHtml).toContain('UNFC Boxing');
-    expect(sampleClubAHtml).not.toContain('Sample Club A');
-    expect(sampleClubAHtml).toContain('data-testid="club-moveset-section"');
-    expect(sampleClubAHtml).toContain('data-testid="coach-move-player"');
-    expect(sampleClubAHtml).toContain('clubs/sample-club-a/01-basic-stance.mp4');
-    expect(sampleClubAHtml).toContain('Basic Boxing Stance &amp; High Guard');
-    expect(sampleClubAHtml).toContain('Double-Leg Boxing Footwork');
-    expect(sampleClubAHtml).toContain('Straight Jab &amp; Cross (1-2 Punch)');
-    expect(sampleClubAHtml).toContain('Lead Hook &amp; Pivot Angle');
-    expect(sampleClubAHtml).toContain('Weight Shift &amp; Power Counter');
-    expect(sampleClubAHtml).toContain('Side-Step Escape &amp; Counter Hook');
+    expect(limitlessHtml).toContain('Limitless Boxing');
+    expect(limitlessHtml).toContain('Limitless Boxing Coach');
+    expect(limitlessHtml).not.toContain('UNFC');
+    expect(limitlessHtml).toContain('Tap for sound');
+    expect(limitlessHtml).toContain('data-testid="club-moveset-section"');
+    expect(limitlessHtml).toContain('data-testid="coach-move-player"');
+    expect(limitlessHtml).toContain('clubs/limitless-boxing/01-basic-stance.mp4');
+    expect(limitlessHtml).toContain('Basic Boxing Stance &amp; High Guard');
+    expect(limitlessHtml).toContain('Double-Leg Boxing Footwork');
+    expect(limitlessHtml).toContain('Straight Jab &amp; Cross (1-2 Punch)');
+    expect(limitlessHtml).toContain('Lead Hook &amp; Pivot Angle');
+    expect(limitlessHtml).toContain('Weight Shift &amp; Power Counter');
+    expect(limitlessHtml).toContain('Side-Step Escape &amp; Counter Hook');
   });
 
   it('TrainScreen houses Pre-Session Health Check, Day 1 at 1/7 (14%), gear toggle, and Day 2 Coming Soon', () => {

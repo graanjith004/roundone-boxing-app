@@ -1,4 +1,12 @@
-import { BOXING_CLUBS, BoxingClub, ClubSpecialty, getClubById } from '../data/clubs';
+import {
+  BOXING_CLUBS,
+  BoxingClub,
+  ClubSpecialty,
+  getClubById,
+  normalizeClubId,
+  normalizeMoveId,
+  normalizePlanId,
+} from '../data/clubs';
 
 export interface ClubStorageLike {
   getItem(key: string): string | null;
@@ -67,18 +75,21 @@ function sanitizeMembership(raw: unknown, clubs?: readonly BoxingClub[]): ClubMe
   if (typeof obj.clubId !== 'string' || !obj.clubId) return null;
   if (typeof obj.planId !== 'string' || !obj.planId) return null;
 
+  const clubId = normalizeClubId(obj.clubId) ?? obj.clubId;
+  const planId = normalizePlanId(obj.planId);
+
   const club =
-    clubs?.find((c) => c.id === obj.clubId) ??
-    getClubById(obj.clubId) ??
+    clubs?.find((c) => c.id === clubId) ??
+    getClubById(clubId) ??
     null;
 
   // Support coach-created custom clubs even if not in the static built-in list
-  const plan = club?.membershipPlans.find((p) => p.id === obj.planId) ?? club?.membershipPlans[0];
+  const plan = club?.membershipPlans.find((p) => p.id === planId) ?? club?.membershipPlans[0];
   if (!club && (typeof obj.planName !== 'string' || !obj.planName)) return null;
 
   return {
-    clubId: obj.clubId,
-    planId: plan?.id ?? obj.planId,
+    clubId,
+    planId: plan?.id ?? planId,
     planName: typeof obj.planName === 'string' && obj.planName ? obj.planName : (plan?.name ?? 'Club Membership'),
     priceInr:
       typeof obj.priceInr === 'number' && Number.isFinite(obj.priceInr)
@@ -87,7 +98,7 @@ function sanitizeMembership(raw: unknown, clubs?: readonly BoxingClub[]): ClubMe
     memberId:
       typeof obj.memberId === 'string' && obj.memberId.length > 0
         ? obj.memberId
-        : `R1-${obj.clubId.toUpperCase()}-104`,
+        : `R1-${clubId.toUpperCase()}-104`,
     joinedAt:
       typeof obj.joinedAt === 'string' && obj.joinedAt.length > 0
         ? obj.joinedAt
@@ -114,10 +125,12 @@ export function joinClub(
   now: Date = new Date(),
   resolvedClub?: BoxingClub | null,
 ): ClubMembership | null {
-  const club = resolvedClub ?? getClubById(clubId);
+  const normalizedClubId = normalizeClubId(clubId) ?? clubId;
+  const normalizedPlanId = planId ? normalizePlanId(planId) : undefined;
+  const club = resolvedClub ?? getClubById(normalizedClubId);
   if (!club) return null;
   const plan =
-    (planId ? club.membershipPlans.find((p) => p.id === planId) : undefined) ??
+    (normalizedPlanId ? club.membershipPlans.find((p) => p.id === normalizedPlanId) : undefined) ??
     club.membershipPlans.find((p) => p.recommended) ??
     club.membershipPlans[0];
   if (!plan) return null;
@@ -169,7 +182,13 @@ export function loadCompletedClubVideos(storage?: ClubStorageLike | null): strin
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return Array.from(new Set(parsed.filter((v): v is string => typeof v === 'string' && v.length > 0)));
+    return Array.from(
+      new Set(
+        parsed
+          .filter((v): v is string => typeof v === 'string' && v.length > 0)
+          .map((v) => normalizeMoveId(v)),
+      ),
+    );
   } catch {
     return [];
   }
@@ -179,9 +198,10 @@ export function markClubVideoCompleted(
   videoId: string,
   storage?: ClubStorageLike | null,
 ): string[] {
+  const normalizedId = normalizeMoveId(videoId);
   const existing = loadCompletedClubVideos(storage);
-  if (existing.includes(videoId)) return existing;
-  const updated = [...existing, videoId];
+  if (existing.includes(normalizedId)) return existing;
+  const updated = [...existing, normalizedId];
   const store = getStorage(storage);
   try {
     store.setItem(CLUB_VIDEOS_DONE_STORAGE_KEY, JSON.stringify(updated));

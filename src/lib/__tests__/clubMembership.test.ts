@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
+  CLUB_MEMBERSHIP_STORAGE_KEY,
+  CLUB_VIDEOS_DONE_STORAGE_KEY,
   ClubStorageLike,
   clearClubMemoryFallback,
   filterClubs,
@@ -9,7 +11,7 @@ import {
   loadCompletedClubVideos,
   markClubVideoCompleted,
 } from '../clubMembership';
-import { BOXING_CLUBS, getClubAreas, getClubById } from '../../data/clubs';
+import { BOXING_CLUBS, LIMITLESS_BOXING_CLUB_ID, getClubAreas, getClubById } from '../../data/clubs';
 
 function memStorage(): ClubStorageLike {
   const map = new Map<string, string>();
@@ -78,5 +80,30 @@ describe('clubMembership & nearby club discovery', () => {
     markClubVideoCompleted('mbc-vid-1', storage);
     markClubVideoCompleted('mbc-vid-2', storage);
     expect(loadCompletedClubVideos(storage)).toEqual(['mbc-vid-1', 'mbc-vid-2']);
+  });
+
+  it('migrates legacy saved localStorage club and move IDs to limitless-boxing so existing members stay joined', () => {
+    const storage = memStorage();
+    const legacyId = ['sample', 'club', 'a'].join('-');
+    storage.setItem(
+      CLUB_MEMBERSHIP_STORAGE_KEY,
+      JSON.stringify({
+        clubId: legacyId,
+        planId: 'sca-monthly',
+        planName: 'Limitless Boxing Monthly Pass',
+        priceInr: 1750,
+        memberId: 'R1-LB-1001',
+        joinedAt: '2026-12-01T00:00:00.000Z',
+        status: 'active',
+      }),
+    );
+    storage.setItem(CLUB_VIDEOS_DONE_STORAGE_KEY, JSON.stringify(['sca-move-1-stance']));
+
+    const loaded = loadClubMembership(storage);
+    expect(loaded).not.toBeNull();
+    expect(loaded?.clubId).toBe(LIMITLESS_BOXING_CLUB_ID);
+    expect(loaded?.planId).toBe('lb-monthly');
+    expect(getClubById(legacyId)?.id).toBe(LIMITLESS_BOXING_CLUB_ID);
+    expect(loadCompletedClubVideos(storage)).toEqual(['lb-move-1-stance']);
   });
 });

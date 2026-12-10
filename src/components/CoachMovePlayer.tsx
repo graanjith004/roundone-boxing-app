@@ -9,8 +9,16 @@ import {
   Play,
   Repeat,
   SkipForward,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { ClubMoveCategory, ClubMoveClip, resolveClubFrameUrl } from '../data/clubs';
+import {
+  applyPreservesPitch,
+  loadCoachSoundPreference,
+  saveCoachSoundPreference,
+  shouldAutoUnmuteOnFirstTap,
+} from '../lib/coachSound';
 
 export interface CoachMovePlayerProps {
   moves: readonly ClubMoveClip[];
@@ -50,23 +58,59 @@ export const CoachMovePlayer: React.FC<CoachMovePlayerProps> = ({
   const move = moves[safeIndex];
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hasInteractedRef = useRef<boolean>(false);
+  const prevPlayAllRef = useRef<boolean>(playAllMode);
   const [playing, setPlaying] = useState<boolean>(true);
   const [slowMo, setSlowMo] = useState<boolean>(false);
+  // Always start muted so browser autoplay works reliably on initial mount.
+  const [muted, setMuted] = useState<boolean>(true);
   const [videoFailed, setVideoFailed] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setPlaying(true);
   }, [move?.id]);
 
+  // If the parent toggles Play All ON via a user click (e.g. "Play 30s Set"), unmute unless explicitly set 'off'.
+  useEffect(() => {
+    const turnedOn = !prevPlayAllRef.current && playAllMode;
+    prevPlayAllRef.current = playAllMode;
+    if (turnedOn && !hasInteractedRef.current) {
+      hasInteractedRef.current = true;
+      const saved = loadCoachSoundPreference();
+      if (shouldAutoUnmuteOnFirstTap(saved)) {
+        setMuted(false);
+        saveCoachSoundPreference('on');
+        const el = videoRef.current;
+        if (el) {
+          el.muted = false;
+          const p = el.play();
+          if (p && typeof p.catch === 'function') p.catch(() => undefined);
+        }
+      }
+    }
+  }, [playAllMode]);
+
+  // Keep pitch preserved in 0.5x slow-mo and sync playbackRate on the persistent <video>.
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
+    applyPreservesPitch(el, true);
     el.playbackRate = slowMo ? 0.5 : 1;
   }, [slowMo, move?.id]);
+
+  // Sync muted state on the persistent <video> element across clip transitions.
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    el.muted = muted;
+  }, [muted, move?.id]);
 
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
+    el.muted = muted;
+    applyPreservesPitch(el, true);
+    el.playbackRate = slowMo ? 0.5 : 1;
     if (playing) {
       const p = el.play();
       if (p && typeof p.catch === 'function') {
@@ -89,11 +133,66 @@ export const CoachMovePlayer: React.FC<CoachMovePlayerProps> = ({
   const isDone = completedIds.includes(move.id);
   const totalSec = Math.round(moves.reduce((sum, m) => sum + m.durationSec, 0) * 10) / 10;
 
+  const setSoundMuted = (nextMuted: boolean) => {
+    hasInteractedRef.current = true;
+    setMuted(nextMuted);
+    saveCoachSoundPreference(nextMuted ? 'off' : 'on');
+    const el = videoRef.current;
+    if (el) {
+      el.muted = nextMuted;
+      if (!nextMuted && playing) {
+        const p = el.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => undefined);
+        }
+      }
+    }
+  };
+
+  /** First tap on Play or Next unmutes unless the user explicitly saved 'off'. */
+  const unmuteOnFirstInteraction = () => {
+    if (hasInteractedRef.current) return;
+    hasInteractedRef.current = true;
+    const saved = loadCoachSoundPreference();
+    if (shouldAutoUnmuteOnFirstTap(saved)) {
+      setMuted(false);
+      saveCoachSoundPreference('on');
+      const el = videoRef.current;
+      if (el) {
+        el.muted = false;
+      }
+    }
+  };
+
+  const handleToggleSpeaker = () => {
+    setSoundMuted(!muted);
+  };
+
+  const handleTapForSound = () => {
+    setSoundMuted(false);
+  };
+
+  const handlePlayToggle = () => {
+    if (!hasInteractedRef.current) {
+      unmuteOnFirstInteraction();
+      // If paused, start playing; if already playing muted, unmuting is the primary intent
+      if (!playing) {
+        setPlaying(true);
+      } else {
+        setPlaying(false);
+      }
+      return;
+    }
+    setPlaying((p) => !p);
+  };
+
   const handlePrev = () => {
+    unmuteOnFirstInteraction();
     onChangeIndex((safeIndex - 1 + moves.length) % moves.length);
   };
 
   const handleNext = () => {
+    unmuteOnFirstInteraction();
     onChangeIndex((safeIndex + 1) % moves.length);
   };
 
@@ -107,6 +206,7 @@ export const CoachMovePlayer: React.FC<CoachMovePlayerProps> = ({
     <div
       data-testid="coach-move-player"
       data-active-move-id={move.id}
+      data-muted={muted ? 'true' : 'false'}
       style={{
         backgroundColor: '#ffffff',
         border: '1px solid #eceff5',
@@ -135,15 +235,24 @@ export const CoachMovePlayer: React.FC<CoachMovePlayerProps> = ({
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
         ) : (
+          /* Single persistent <video> element (no key={move.id}) so sound stays active across Play All transitions */
           <video
             ref={videoRef}
-            key={move.id}
             src={videoSrc}
             poster={posterSrc}
             autoPlay
             loop={!playAllMode}
-            muted
+            muted={muted}
             playsInline
+            onLoadedMetadata={(e) => {
+              applyPreservesPitch(e.currentTarget, true);
+              e.currentTarget.playbackRate = slowMo ? 0.5 : 1;
+              e.currentTarget.muted = muted;
+              if (playing) {
+                const p = e.currentTarget.play();
+                if (p && typeof p.catch === 'function') p.catch(() => undefined);
+              }
+            }}
             onEnded={handleEnded}
             onError={() => setVideoFailed((prev) => ({ ...prev, [move.id]: true }))}
             data-testid="coach-move-video"
@@ -191,7 +300,7 @@ export const CoachMovePlayer: React.FC<CoachMovePlayerProps> = ({
           </span>
         </div>
 
-        {/* Top-Right Clip Duration & Source Timestamp */}
+        {/* Top-Right Clip Duration */}
         <div
           style={{
             position: 'absolute',
@@ -205,8 +314,38 @@ export const CoachMovePlayer: React.FC<CoachMovePlayerProps> = ({
             fontWeight: 800,
           }}
         >
-          {move.durationSec.toFixed(1)}s &bull; {move.sourceTimestampLabel}
+          {move.durationSec.toFixed(1)}s
         </div>
+
+        {/* "Tap for sound" pill overlay when muted */}
+        {muted && !videoFailed[move.id] && (
+          <button
+            type="button"
+            onClick={handleTapForSound}
+            data-testid="move-player-tap-sound"
+            style={{
+              position: 'absolute',
+              bottom: '54px',
+              right: '12px',
+              minHeight: '34px',
+              padding: '6px 12px',
+              borderRadius: '999px',
+              border: '1px solid rgba(255,255,255,0.28)',
+              backgroundColor: 'rgba(37, 87, 255, 0.94)',
+              color: '#ffffff',
+              fontSize: '11px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              boxShadow: '0 6px 16px rgba(17, 19, 24, 0.4)',
+            }}
+          >
+            <VolumeX size={14} />
+            Tap for sound
+          </button>
+        )}
 
         {/* Bottom Overlay Move Name */}
         <div
@@ -242,10 +381,10 @@ export const CoachMovePlayer: React.FC<CoachMovePlayerProps> = ({
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
           <button
             type="button"
-            onClick={() => setPlaying((p) => !p)}
+            onClick={handlePlayToggle}
             data-testid="move-player-play-toggle"
             style={{
               minHeight: '34px',
@@ -264,6 +403,31 @@ export const CoachMovePlayer: React.FC<CoachMovePlayerProps> = ({
           >
             {playing ? <Pause size={13} /> : <Play size={13} />}
             {playing ? 'Pause' : 'Play'}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleSpeaker}
+            data-testid="move-player-sound-toggle"
+            aria-label={muted ? 'Unmute coach audio' : 'Mute coach audio'}
+            aria-pressed={!muted}
+            style={{
+              minHeight: '34px',
+              padding: '5px 10px',
+              borderRadius: '999px',
+              border: muted ? '1px solid #dce3ee' : '1px solid #2557ff',
+              backgroundColor: muted ? '#ffffff' : '#eef2ff',
+              color: muted ? '#475569' : '#2557ff',
+              fontSize: '11px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+            }}
+          >
+            {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+            {muted ? 'Muted' : 'Sound'}
           </button>
 
           <button
@@ -293,7 +457,10 @@ export const CoachMovePlayer: React.FC<CoachMovePlayerProps> = ({
           {onTogglePlayAll && moves.length > 1 && (
             <button
               type="button"
-              onClick={() => onTogglePlayAll(!playAllMode)}
+              onClick={() => {
+                unmuteOnFirstInteraction();
+                onTogglePlayAll(!playAllMode);
+              }}
               data-testid="move-player-reel-toggle"
               aria-pressed={playAllMode}
               style={{
@@ -381,7 +548,10 @@ export const CoachMovePlayer: React.FC<CoachMovePlayerProps> = ({
               <button
                 key={m.id}
                 type="button"
-                onClick={() => onChangeIndex(idx)}
+                onClick={() => {
+                  unmuteOnFirstInteraction();
+                  onChangeIndex(idx);
+                }}
                 data-testid={`move-pill-${idx + 1}`}
                 style={{
                   minHeight: '28px',

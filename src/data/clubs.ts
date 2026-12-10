@@ -21,9 +21,9 @@ export interface ClubMoveClip {
   sourceStartSec: number;
   sourceEndSec: number;
   sourceTimestampLabel: string;
-  /** Looping silent H.264 clip under public/ (e.g. clubs/sample-club-a/01-basic-stance.mp4) */
+  /** Looping H.264 + AAC clip under public/ (e.g. clubs/limitless-boxing/01-basic-stance.mp4) */
   videoUrl: string;
-  /** Poster thumbnail under public/ (e.g. clubs/sample-club-a/01-basic-stance.jpg) */
+  /** Poster thumbnail under public/ (e.g. clubs/limitless-boxing/01-basic-stance.jpg) */
   posterUrl: string;
   coachCue: string;
   keyPoints: string[];
@@ -98,6 +98,8 @@ export interface BoxingClub {
   name: string;
   area: string;
   city: string;
+  /** Full street address displayed on the club detail screen when available. */
+  address?: string;
   distanceKm: number;
   rating: number;
   reviewCount: number;
@@ -113,30 +115,65 @@ export interface BoxingClub {
   schedule: ClubScheduleSlot[];
   membershipPlans: ClubMembershipPlan[];
   trainingVideos: ClubTrainingVideo[];
-  /** Marks the sample club owned by the Coach Account with curated video move sets */
-  isCoachSampleClub?: boolean;
+  /** Marks the real partner club owned by the Coach Account with curated video move sets */
+  isPartnerClub?: boolean;
   /** Coach account handle displayed in Coach Portal and Club view */
   coachAccountHandle?: string;
   /** Curated short-clip coach move set (looping real video clips) */
   moveSet?: ClubMoveSet;
 }
 
-export const SAMPLE_CLUB_A_ID = 'sample-club-a';
+export const LIMITLESS_BOXING_CLUB_ID = 'limitless-boxing';
 
-const SAMPLE_CLUB_A_SOURCE_URL = 'https://www.youtube.com/watch?v=RracgCY_CdY';
-const SAMPLE_CLUB_A_SOURCE_TITLE = 'Boxing Footwork Bible — UNFC (Unga Fight Coach)';
+/** Internal-only source reference metadata (never displayed in UI). */
+const LIMITLESS_BOXING_SOURCE_URL = 'https://www.youtube.com/watch?v=RracgCY_CdY';
+const LIMITLESS_BOXING_SOURCE_TITLE = 'Boxing Footwork Bible — UNFC (Unga Fight Coach)';
 
-export const SAMPLE_CLUB_A_MOVESET: ClubMoveSet = {
-  id: 'sample-club-a-fundamentals-30s',
+const LEGACY_CLUB_ID_ALIASES: Readonly<Record<string, string>> = {
+  'sample-club-a': LIMITLESS_BOXING_CLUB_ID,
+};
+
+const LEGACY_PLAN_ID_ALIASES: Readonly<Record<string, string>> = {
+  'sca-monthly': 'lb-monthly',
+  'sca-quarterly': 'lb-quarterly',
+};
+
+const LEGACY_MOVE_ID_ALIASES: Readonly<Record<string, string>> = {
+  'sca-move-1-stance': 'lb-move-1-stance',
+  'sca-move-2-footwork': 'lb-move-2-footwork',
+  'sca-move-3-jab-cross': 'lb-move-3-jab-cross',
+  'sca-move-4-lead-hook': 'lb-move-4-lead-hook',
+  'sca-move-5-weight-shift': 'lb-move-5-weight-shift',
+  'sca-move-6-sidestep': 'lb-move-6-sidestep',
+};
+
+/** Maps legacy saved localStorage club IDs to their current canonical club ID. */
+export function normalizeClubId(clubId: string | null | undefined): string | null {
+  if (!clubId) return null;
+  return LEGACY_CLUB_ID_ALIASES[clubId] ?? clubId;
+}
+
+/** Maps legacy saved localStorage membership plan IDs to their current canonical ID. */
+export function normalizePlanId(planId: string): string {
+  return LEGACY_PLAN_ID_ALIASES[planId] ?? planId;
+}
+
+/** Maps legacy saved localStorage move/video IDs to their current canonical ID. */
+export function normalizeMoveId(moveId: string): string {
+  return LEGACY_MOVE_ID_ALIASES[moveId] ?? moveId;
+}
+
+export const LIMITLESS_BOXING_MOVESET: ClubMoveSet = {
+  id: 'limitless-boxing-fundamentals-30s',
   title: 'Coach Fundamental Move Set (30s)',
-  subtitle: '6 essential stance, footwork, straight punch, hook & counter moves cut directly from coach footage',
-  coachName: 'Coach UNFC (Unga Fight Coach)',
+  subtitle: '6 essential stance, footwork, straight punch, hook & counter drills from Limitless Boxing',
+  coachName: 'Limitless Boxing Coach',
   totalDurationSec: 30,
-  sourceVideoTitle: SAMPLE_CLUB_A_SOURCE_TITLE,
-  sourceVideoUrl: SAMPLE_CLUB_A_SOURCE_URL,
+  sourceVideoTitle: LIMITLESS_BOXING_SOURCE_TITLE,
+  sourceVideoUrl: LIMITLESS_BOXING_SOURCE_URL,
   moves: [
     {
-      id: 'sca-move-1-stance',
+      id: 'lb-move-1-stance',
       order: 1,
       name: 'Basic Boxing Stance & High Guard',
       category: 'Stance',
@@ -145,8 +182,8 @@ export const SAMPLE_CLUB_A_MOVESET: ClubMoveSet = {
       sourceStartSec: 155.3,
       sourceEndSec: 159.8,
       sourceTimestampLabel: '02:35 – 02:40',
-      videoUrl: 'clubs/sample-club-a/01-basic-stance.mp4',
-      posterUrl: 'clubs/sample-club-a/01-basic-stance.jpg',
+      videoUrl: 'clubs/limitless-boxing/01-basic-stance.mp4',
+      posterUrl: 'clubs/limitless-boxing/01-basic-stance.jpg',
       coachCue: 'Stagger your feet shoulder-width apart, soften your knees, tuck your chin, and glue both fists to cheekbone height.',
       keyPoints: [
         'Lead foot pointed slightly inward, rear heel slightly raised for balance.',
@@ -156,7 +193,7 @@ export const SAMPLE_CLUB_A_MOVESET: ClubMoveSet = {
       commonMistake: 'Standing with feet on a single narrow tightrope line or dropping hands to chest level.',
     },
     {
-      id: 'sca-move-2-footwork',
+      id: 'lb-move-2-footwork',
       order: 2,
       name: 'Double-Leg Boxing Footwork',
       category: 'Footwork',
@@ -165,8 +202,8 @@ export const SAMPLE_CLUB_A_MOVESET: ClubMoveSet = {
       sourceStartSec: 883.0,
       sourceEndSec: 888.0,
       sourceTimestampLabel: '14:43 – 14:48',
-      videoUrl: 'clubs/sample-club-a/02-boxing-footwork.mp4',
-      posterUrl: 'clubs/sample-club-a/02-boxing-footwork.jpg',
+      videoUrl: 'clubs/limitless-boxing/02-boxing-footwork.mp4',
+      posterUrl: 'clubs/limitless-boxing/02-boxing-footwork.jpg',
       coachCue: 'Glide forward and back in one rhythmic bounce on the balls of your feet without ever crossing your ankles.',
       keyPoints: [
         'Keep identical stance spacing before and after every step.',
@@ -176,7 +213,7 @@ export const SAMPLE_CLUB_A_MOVESET: ClubMoveSet = {
       commonMistake: 'Hopping straight up vertically or bringing feet together so you lose balance.',
     },
     {
-      id: 'sca-move-3-jab-cross',
+      id: 'lb-move-3-jab-cross',
       order: 3,
       name: 'Straight Jab & Cross (1-2 Punch)',
       category: 'Punch',
@@ -185,8 +222,8 @@ export const SAMPLE_CLUB_A_MOVESET: ClubMoveSet = {
       sourceStartSec: 1197.0,
       sourceEndSec: 1202.5,
       sourceTimestampLabel: '19:57 – 20:02',
-      videoUrl: 'clubs/sample-club-a/03-jab-cross.mp4',
-      posterUrl: 'clubs/sample-club-a/03-jab-cross.jpg',
+      videoUrl: 'clubs/limitless-boxing/03-jab-cross.mp4',
+      posterUrl: 'clubs/limitless-boxing/03-jab-cross.jpg',
       coachCue: 'Step in behind a sharp lead jab, then rotate your rear hip and shoulder to drive the straight cross down the centerline.',
       keyPoints: [
         'Snap the lead jab straight out without flaring your elbow.',
@@ -196,7 +233,7 @@ export const SAMPLE_CLUB_A_MOVESET: ClubMoveSet = {
       commonMistake: 'Leaning your head past your lead knee or dropping the lead hand when firing the cross.',
     },
     {
-      id: 'sca-move-4-lead-hook',
+      id: 'lb-move-4-lead-hook',
       order: 4,
       name: 'Lead Hook & Pivot Angle',
       category: 'Hook',
@@ -205,8 +242,8 @@ export const SAMPLE_CLUB_A_MOVESET: ClubMoveSet = {
       sourceStartSec: 2143.5,
       sourceEndSec: 2148.5,
       sourceTimestampLabel: '35:43 – 35:48',
-      videoUrl: 'clubs/sample-club-a/04-lead-hook-pivot.mp4',
-      posterUrl: 'clubs/sample-club-a/04-lead-hook-pivot.jpg',
+      videoUrl: 'clubs/limitless-boxing/04-lead-hook-pivot.mp4',
+      posterUrl: 'clubs/limitless-boxing/04-lead-hook-pivot.jpg',
       coachCue: 'Raise your lead elbow level with your fist at 90 degrees and rotate your lead hip and foot together through the hook arc.',
       keyPoints: [
         'Lock your elbow at roughly 90 degrees parallel to the floor.',
@@ -216,7 +253,7 @@ export const SAMPLE_CLUB_A_MOVESET: ClubMoveSet = {
       commonMistake: 'Winding the arm way back (telegraphing) or slapping with a low dropped elbow.',
     },
     {
-      id: 'sca-move-5-weight-shift',
+      id: 'lb-move-5-weight-shift',
       order: 5,
       name: 'Weight Shift & Power Counter',
       category: 'Defense',
@@ -225,8 +262,8 @@ export const SAMPLE_CLUB_A_MOVESET: ClubMoveSet = {
       sourceStartSec: 2790.0,
       sourceEndSec: 2795.5,
       sourceTimestampLabel: '46:30 – 46:35',
-      videoUrl: 'clubs/sample-club-a/05-weight-shift-counter.mp4',
-      posterUrl: 'clubs/sample-club-a/05-weight-shift-counter.jpg',
+      videoUrl: 'clubs/limitless-boxing/05-weight-shift-counter.mp4',
+      posterUrl: 'clubs/limitless-boxing/05-weight-shift-counter.jpg',
       coachCue: 'Load your weight cleanly into your legs while slipping off-line, then uncoil through the hips into a sharp counter.',
       keyPoints: [
         'Bend at the knees and hips rather than folding forward at the waist.',
@@ -236,7 +273,7 @@ export const SAMPLE_CLUB_A_MOVESET: ClubMoveSet = {
       commonMistake: 'Bending the back forward with eyes looking at the floor instead of sitting into your stance.',
     },
     {
-      id: 'sca-move-6-sidestep',
+      id: 'lb-move-6-sidestep',
       order: 6,
       name: 'Side-Step Escape & Counter Hook',
       category: 'Footwork',
@@ -245,8 +282,8 @@ export const SAMPLE_CLUB_A_MOVESET: ClubMoveSet = {
       sourceStartSec: 3854.5,
       sourceEndSec: 3859.0,
       sourceTimestampLabel: '64:14 – 64:19',
-      videoUrl: 'clubs/sample-club-a/06-sidestep-counter.mp4',
-      posterUrl: 'clubs/sample-club-a/06-sidestep-counter.jpg',
+      videoUrl: 'clubs/limitless-boxing/06-sidestep-counter.mp4',
+      posterUrl: 'clubs/limitless-boxing/06-sidestep-counter.jpg',
       coachCue: 'Fire a straight lead punch, explode laterally off the centerline with a side step, and immediately return an angled hook.',
       keyPoints: [
         'Push off the opposite foot cleanly to create a sharp new attack angle.',
@@ -264,10 +301,10 @@ function mapMoveCategoryToVideoCategory(cat: ClubMoveCategory): ClubVideoCategor
   return 'Technique';
 }
 
-const SAMPLE_CLUB_A_TRAINING_VIDEOS: ClubTrainingVideo[] = SAMPLE_CLUB_A_MOVESET.moves.map((m) => ({
+const LIMITLESS_BOXING_TRAINING_VIDEOS: ClubTrainingVideo[] = LIMITLESS_BOXING_MOVESET.moves.map((m) => ({
   id: m.id,
   title: m.name,
-  coachName: SAMPLE_CLUB_A_MOVESET.coachName,
+  coachName: LIMITLESS_BOXING_MOVESET.coachName,
   durationMin: 1,
   durationSec: m.durationSec,
   level: m.level,
@@ -283,33 +320,29 @@ const SAMPLE_CLUB_A_TRAINING_VIDEOS: ClubTrainingVideo[] = SAMPLE_CLUB_A_MOVESET
 
 export const BOXING_CLUBS: readonly BoxingClub[] = [
   {
-    id: SAMPLE_CLUB_A_ID,
-    name: 'UNFC Boxing',
-    area: 'T. Nagar',
+    id: LIMITLESS_BOXING_CLUB_ID,
+    name: 'Limitless Boxing',
+    area: 'Anna Nagar West',
     city: 'Chennai',
+    address: '6th Avenue, Anna Nagar West, Chennai, Tamil Nadu 600040',
     distanceKm: 0.8,
     rating: 4.9,
     reviewCount: 86,
     memberCount: 64,
     tagline: '30s real-footage stance, footwork, punch & hook move set',
     about:
-      'Official UNFC (Unga Fight Coach) Boxing Club — featuring real looping coach move clips cut directly from UNFC (Unga Fight Coach) Boxing Footwork Bible covering orthodox stance, double-leg footwork, straight 1-2 punches, lead hook pivot, weight shift, and side-step counters.',
+      'Limitless Boxing in Anna Nagar West, Chennai — featuring real looping coach move clips covering orthodox stance, double-leg footwork, straight 1-2 punches, lead hook pivot, weight shift, and side-step counters.',
     monthlyFeeInr: 1750,
-    openHours: '6:00 AM – 9:00 PM',
+    openHours: '7:00 AM – 9:30 PM',
     specialties: ['Beginner-Friendly', 'Sparring', 'Conditioning'],
     accentColor: '#2557ff',
-    isCoachSampleClub: true,
-    coachAccountHandle: '@unfc_coach',
+    isPartnerClub: true,
+    coachAccountHandle: '@limitless__boxing',
     coaches: [
       {
-        name: 'Coach UNFC (Unga Fight Coach)',
-        role: 'Head Coach & UNFC Boxing Founder',
-        experience: 'Stance, Footwork, Straight Punches & Hook Mechanics',
-      },
-      {
-        name: 'Coach Sanmitra',
-        role: 'Guest Technical Coach',
-        experience: '9 yrs · Guard Discipline & Beginner Foundations',
+        name: 'Limitless Boxing Coach',
+        role: 'Head Coach · Limitless Boxing',
+        experience: 'Stance, Footwork, Guard Discipline, Straight Punches & Hook Mechanics',
       },
     ],
     parts: [
@@ -319,29 +352,29 @@ export const BOXING_CLUBS: readonly BoxingClub[] = [
       { id: 'ring', name: 'Technical Sparring Zone', detail: 'Controlled angle work & counter-punching rounds' },
     ],
     schedule: [
-      { id: 'sca-s1', days: 'Mon · Wed · Fri', time: '6:30 AM', sessionName: 'Stance & Double-Leg Footwork', coachName: 'Coach UNFC (Unga Fight Coach)' },
-      { id: 'sca-s2', days: 'Tue · Thu', time: '7:00 PM', sessionName: '1-2 Punches, Lead Hook & Pivots', coachName: 'Coach UNFC (Unga Fight Coach)' },
-      { id: 'sca-s3', days: 'Saturday', time: '7:30 AM', sessionName: 'Weight Shift & Side-Step Counters', coachName: 'Coach UNFC (Unga Fight Coach)' },
+      { id: 'lb-s1', days: 'Mon · Wed · Fri', time: '7:00 AM', sessionName: 'Stance & Double-Leg Footwork', coachName: 'Limitless Boxing Coach' },
+      { id: 'lb-s2', days: 'Tue · Thu', time: '7:00 PM', sessionName: '1-2 Punches, Lead Hook & Pivots', coachName: 'Limitless Boxing Coach' },
+      { id: 'lb-s3', days: 'Saturday', time: '7:30 AM', sessionName: 'Weight Shift & Side-Step Counters', coachName: 'Limitless Boxing Coach' },
     ],
     membershipPlans: [
       {
-        id: 'sca-monthly',
-        name: 'UNFC Boxing Monthly Pass',
+        id: 'lb-monthly',
+        name: 'Limitless Boxing Monthly Pass',
         priceInr: 1750,
         cadenceLabel: 'per month',
         recommended: true,
         perks: ['Full 30s Coach Move Set (6 looping video drills)', 'All daily stance, footwork & striking batches', 'Coach progress & drill assignments'],
       },
       {
-        id: 'sca-quarterly',
+        id: 'lb-quarterly',
         name: 'Fundamentals 3-Month Pack',
         priceInr: 4600,
         cadenceLabel: 'for 3 months',
         perks: ['Save ₹650 over monthly', 'Unlimited coach move library access', 'Bi-weekly hook & footwork form checks'],
       },
     ],
-    moveSet: SAMPLE_CLUB_A_MOVESET,
-    trainingVideos: SAMPLE_CLUB_A_TRAINING_VIDEOS,
+    moveSet: LIMITLESS_BOXING_MOVESET,
+    trainingVideos: LIMITLESS_BOXING_TRAINING_VIDEOS,
   },
   {
     id: 'gym-1',
@@ -712,20 +745,21 @@ export const BOXING_CLUBS: readonly BoxingClub[] = [
 ];
 
 export function getClubById(clubId: string | null | undefined): BoxingClub | null {
-  if (!clubId) return null;
-  return BOXING_CLUBS.find((c) => c.id === clubId) ?? null;
+  const normalized = normalizeClubId(clubId);
+  if (!normalized) return null;
+  return BOXING_CLUBS.find((c) => c.id === normalized) ?? null;
 }
 
 /**
- * Only UNFC Boxing (the coach-account club) is a real club. Every other
- * listing is invented demo content and must be labelled "Sample" on screen.
+ * Only Limitless Boxing (the partner club) is a real club. Every other
+ * listing is invented demo content and must be labelled "SAMPLE" on screen.
  */
 export function isSampleListing(club: BoxingClub): boolean {
-  return !club.isCoachSampleClub;
+  return !club.isPartnerClub;
 }
 
-export function getSampleCoachClub(): BoxingClub {
-  return BOXING_CLUBS.find((c) => c.id === SAMPLE_CLUB_A_ID) ?? BOXING_CLUBS[0];
+export function getPartnerClub(): BoxingClub {
+  return BOXING_CLUBS.find((c) => c.id === LIMITLESS_BOXING_CLUB_ID) ?? BOXING_CLUBS[0];
 }
 
 export function getClubMoveSetDurationSec(moves: readonly ClubMoveClip[]): number {

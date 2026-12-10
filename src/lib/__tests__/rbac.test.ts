@@ -23,8 +23,8 @@ import {
   updateStudentDrillAsCoach,
 } from '../clubStore';
 import {
-  SAMPLE_CLUB_A_ID,
-  SAMPLE_CLUB_A_MOVESET,
+  LIMITLESS_BOXING_CLUB_ID,
+  LIMITLESS_BOXING_MOVESET,
   getClubMoveSetDurationSec,
   BOXING_CLUBS,
   isSampleListing,
@@ -152,50 +152,50 @@ describe('Coach RBAC live store (create club, publish video, assign & monitor st
     expect(afterLeave?.role).toBe('user');
   });
 
-  it('ships Sample Club A with 6 verified cut video clips totaling 30s and enforces RBAC on move curation', () => {
+  it('ships Limitless Boxing with 6 verified video clips totaling 30s and enforces RBAC on move curation', () => {
     const storage = memStorage();
-    const club = findClubById(SAMPLE_CLUB_A_ID, storage);
+    const club = findClubById(LIMITLESS_BOXING_CLUB_ID, storage);
     expect(club).not.toBeNull();
-    expect(club?.isCoachSampleClub).toBe(true);
+    expect(club?.isPartnerClub).toBe(true);
     expect(club?.moveSet?.moves).toHaveLength(6);
-    expect(getClubMoveSetDurationSec(SAMPLE_CLUB_A_MOVESET.moves)).toBe(30);
+    expect(getClubMoveSetDurationSec(LIMITLESS_BOXING_MOVESET.moves)).toBe(30);
 
-    // Verify every cut MP4 and JPG poster file exists under public/
+    // Verify every MP4 and JPG poster file exists under public/
     const publicDir = path.resolve(process.cwd(), 'public');
-    for (const move of SAMPLE_CLUB_A_MOVESET.moves) {
+    for (const move of LIMITLESS_BOXING_MOVESET.moves) {
       expect(fs.existsSync(path.join(publicDir, move.videoUrl))).toBe(true);
       expect(fs.existsSync(path.join(publicDir, move.posterUrl))).toBe(true);
     }
 
-    // Non-coaches cannot mutate Sample Club A move list
+    // Non-coaches cannot mutate Limitless Boxing move list
     expect(() =>
-      toggleClubMoveEnabledAsCoach('student', SAMPLE_CLUB_A_ID, 'sca-move-1-stance', storage),
+      toggleClubMoveEnabledAsCoach('student', LIMITLESS_BOXING_CLUB_ID, 'lb-move-1-stance', storage),
     ).toThrow(RbacAccessError);
     expect(() =>
-      reorderClubMoveAsCoach('user', SAMPLE_CLUB_A_ID, 'sca-move-2-footwork', 'up', storage),
+      reorderClubMoveAsCoach('user', LIMITLESS_BOXING_CLUB_ID, 'lb-move-2-footwork', 'up', storage),
     ).toThrow(RbacAccessError);
 
     // Coach reorders move #2 to #1 and hides move #6 from student view
-    const reordered = reorderClubMoveAsCoach('coach', SAMPLE_CLUB_A_ID, 'sca-move-2-footwork', 'up', storage);
-    expect(reordered[0].id).toBe('sca-move-2-footwork');
+    const reordered = reorderClubMoveAsCoach('coach', LIMITLESS_BOXING_CLUB_ID, 'lb-move-2-footwork', 'up', storage);
+    expect(reordered[0].id).toBe('lb-move-2-footwork');
 
-    toggleClubMoveEnabledAsCoach('coach', SAMPLE_CLUB_A_ID, 'sca-move-6-sidestep', storage);
+    toggleClubMoveEnabledAsCoach('coach', LIMITLESS_BOXING_CLUB_ID, 'lb-move-6-sidestep', storage);
     const studentVisible = getEffectiveClubMoves(club, { includeHidden: false, storage });
     expect(studentVisible).toHaveLength(5);
-    expect(studentVisible.some((m) => m.id === 'sca-move-6-sidestep')).toBe(false);
+    expect(studentVisible.some((m) => m.id === 'lb-move-6-sidestep')).toBe(false);
 
     // Coach resets back to default 6 moves (30s)
-    const reset = resetClubMoveSetAsCoach('coach', SAMPLE_CLUB_A_ID, storage);
+    const reset = resetClubMoveSetAsCoach('coach', LIMITLESS_BOXING_CLUB_ID, storage);
     expect(reset).toHaveLength(6);
-    expect(reset[0].id).toBe('sca-move-1-stance');
+    expect(reset[0].id).toBe('lb-move-1-stance');
     expect(reset.every((m) => m.enabled)).toBe(true);
   });
 });
 
 describe('Sample listings', () => {
-  it('marks every club except UNFC Boxing as a sample listing', () => {
+  it('marks every club except Limitless Boxing as a sample listing', () => {
     const real = BOXING_CLUBS.filter((c) => !isSampleListing(c));
-    expect(real.map((c) => c.id)).toEqual([SAMPLE_CLUB_A_ID]);
+    expect(real.map((c) => c.id)).toEqual([LIMITLESS_BOXING_CLUB_ID]);
     expect(BOXING_CLUBS.filter(isSampleListing).length).toBe(BOXING_CLUBS.length - 1);
   });
 });
