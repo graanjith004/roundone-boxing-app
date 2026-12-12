@@ -15,6 +15,18 @@ service cloud.firestore {
         : '';
     }
 
+    function limitlessOwnerEmails() {
+      // Fill in lowercase Limitless Boxing owner emails before deploying, e.g.:
+      // return ['owner1@example.com', 'owner2@example.com'];
+      return [];
+    }
+
+    function isLimitlessOwner() {
+      return isSignedIn() &&
+        userEmail() != '' &&
+        userEmail() in limitlessOwnerEmails();
+    }
+
     function clubDoc(clubId) {
       return get(/databases/$(database)/documents/clubs/$(clubId)).data;
     }
@@ -32,10 +44,21 @@ service cloud.firestore {
         isClubOwnerData(clubDoc(clubId));
     }
 
+    function inviteDoc(clubId) {
+      return get(/databases/$(database)/documents/clubs/$(clubId)/invites/$(userEmail())).data;
+    }
+
+    function hasOwnerInvite(clubId) {
+      return isSignedIn() &&
+        userEmail() != '' &&
+        exists(/databases/$(database)/documents/clubs/$(clubId)/invites/$(userEmail())) &&
+        inviteDoc(clubId).email == userEmail();
+    }
+
     function isClubMember(clubId) {
       return isSignedIn() && (
         exists(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid)) ||
-        (userEmail() != '' && exists(/databases/$(database)/documents/clubs/$(clubId)/invites/$(userEmail())))
+        hasOwnerInvite(clubId)
       );
     }
 
@@ -65,8 +88,8 @@ service cloud.firestore {
     match /clubs/{clubId} {
       allow read: if canReadClub(clubId);
       allow create: if isSignedIn() && (
-        request.resource.data.ownerUid == request.auth.uid ||
-        (clubId == 'limitless-boxing' && isClubOwnerData(request.resource.data))
+        (clubId == 'limitless-boxing' && isLimitlessOwner()) ||
+        (clubId != 'limitless-boxing' && request.resource.data.ownerUid == request.auth.uid)
       );
       allow update, delete: if isClubOwnerData(resource.data);
 
@@ -81,17 +104,35 @@ service cloud.firestore {
           userEmail() != '' &&
           (inviteId == userEmail() || resource.data.email == userEmail())
         );
-        allow create, update, delete: if isClubOwner(clubId) || (
+        allow create, delete: if isClubOwner(clubId);
+        allow update: if isClubOwner(clubId) || (
           isSignedIn() &&
           userEmail() != '' &&
           inviteId == userEmail() &&
-          request.resource.data.status == 'accepted'
+          resource.data.email == userEmail() &&
+          resource.data.status == 'pending' &&
+          request.resource.data.status == 'accepted' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         );
       }
 
       match /members/{memberUid} {
         allow read: if isSelf(memberUid) || isClubOwner(clubId);
-        allow create, update, delete: if isSelf(memberUid) || isClubOwner(clubId);
+        allow create: if isClubOwner(clubId) || (
+          isSelf(memberUid) &&
+          hasOwnerInvite(clubId) &&
+          request.resource.data.uid == request.auth.uid &&
+          request.resource.data.clubId == clubId &&
+          request.resource.data.email == userEmail()
+        );
+        allow update: if isClubOwner(clubId) || (
+          isSelf(memberUid) &&
+          hasOwnerInvite(clubId) &&
+          request.resource.data.uid == resource.data.uid &&
+          request.resource.data.clubId == resource.data.clubId &&
+          request.resource.data.email == resource.data.email
+        );
+        allow delete: if isSelf(memberUid) || isClubOwner(clubId);
       }
     }
   }

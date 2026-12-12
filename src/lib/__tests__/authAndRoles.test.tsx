@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App } from '../../App';
@@ -17,6 +19,7 @@ import {
 import {
   FirestoreClubDoc,
   FirestoreClubMemberDoc,
+  FirestoreInviteDoc,
   FirestoreUserDoc,
   StoreAuthorizationError,
   addClubVideoAsCoach,
@@ -36,9 +39,16 @@ import {
   validateCoachVideoUrl,
 } from '../firestoreStore';
 import {
+  canCreateClub,
+  canCreateClubInvite,
+  canCreateClubMember,
+  canDeleteClubInvite,
+  canDeleteClubMember,
   canReadClub,
   canReadUserDoc,
   canReadUserSession,
+  canUpdateClubInvite,
+  canUpdateClubMember,
   canWriteClub,
   canWriteClubVideoOrInvite,
   canWriteUserDoc,
@@ -586,5 +596,240 @@ describe('Delete my account & Firestore security rules predicates', () => {
     expect(canWriteClub({ uid: 'coach-1', email: 'sanmitra@example.com' }, limitlessClub)).toBe(true);
     expect(canWriteClubVideoOrInvite({ uid: 'coach-1' }, privateClub)).toBe(false);
     expect(canWriteClubVideoOrInvite({ uid: 'coach-2' }, privateClub)).toBe(true);
+  });
+
+  it('restricts limitless-boxing creation to hardcoded rule owner emails and blocks self-adding via members or invites', () => {
+    const hardcodedLimitlessOwners = ['sanmitra@example.com', 'bhuvanesh@example.com'];
+
+    // Creating 'limitless-boxing': ONLY allowed for emails in the rules allowlist, NEVER from request data
+    expect(
+      canCreateClub(
+        null,
+        LIMITLESS_BOXING_CLUB_ID,
+        { ownerUid: 'attacker', ownerEmails: ['attacker@example.com'] },
+        hardcodedLimitlessOwners,
+      ),
+    ).toBe(false);
+
+    // Even when the user sets ownerUid == their uid AND puts their email in ownerEmails, creation is denied
+    expect(
+      canCreateClub(
+        { uid: 'attacker', email: 'attacker@example.com' },
+        LIMITLESS_BOXING_CLUB_ID,
+        { ownerUid: 'attacker', ownerEmails: ['attacker@example.com'] },
+        hardcodedLimitlessOwners,
+      ),
+    ).toBe(false);
+
+    // When the rules allowlist is empty, nobody can create 'limitless-boxing'
+    expect(
+      canCreateClub(
+        { uid: 'coach-1', email: 'sanmitra@example.com' },
+        LIMITLESS_BOXING_CLUB_ID,
+        { ownerUid: 'coach-1', ownerEmails: ['sanmitra@example.com'] },
+        [],
+      ),
+    ).toBe(false);
+
+    // Allowed for an email written directly in the rules allowlist (case-insensitive), regardless of request data
+    expect(
+      canCreateClub(
+        { uid: 'coach-1', email: 'Sanmitra@Example.com' },
+        LIMITLESS_BOXING_CLUB_ID,
+        { ownerUid: 'someone-else', ownerEmails: [] },
+        hardcodedLimitlessOwners,
+      ),
+    ).toBe(true);
+
+    // Creating any other club: allowed ONLY when ownerUid == request.auth.uid and clubId != 'limitless-boxing'
+    expect(
+      canCreateClub(
+        { uid: 'u-coach', email: 'newcoach@example.com' },
+        'club-marina-1234',
+        { ownerUid: 'u-coach', ownerEmails: ['newcoach@example.com'] },
+        hardcodedLimitlessOwners,
+      ),
+    ).toBe(true);
+    expect(
+      canCreateClub(
+        { uid: 'u-coach', email: 'sanmitra@example.com' },
+        'club-marina-1234',
+        { ownerUid: 'other-uid', ownerEmails: ['sanmitra@example.com'] },
+        hardcodedLimitlessOwners,
+      ),
+    ).toBe(false);
+    expect(
+      canCreateClub(
+        null,
+        'club-marina-1234',
+        { ownerUid: 'u-coach', ownerEmails: [] },
+        hardcodedLimitlessOwners,
+      ),
+    ).toBe(false);
+
+    const privateClub: FirestoreClubDoc = {
+      id: 'club-private-1',
+      name: 'Private Gym',
+      area: 'Adyar',
+      city: 'Chennai',
+      openHours: '6 AM - 9 PM',
+      monthlyFeeInr: 1800,
+      tagline: 'Boxing',
+      about: 'Boxing',
+      ownerUid: 'coach-2',
+      ownerEmails: ['owner@private.com'],
+      coaches: [],
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+
+    const ownerAuth = { uid: 'coach-2', email: 'owner@private.com' };
+    const attackerAuth = { uid: 'u-atk', email: 'attacker@example.com' };
+    const invitedAuth = { uid: 'u-inv', email: 'student@example.com' };
+
+    const ownerCreatedInvite: FirestoreInviteDoc = {
+      id: 'student@example.com',
+      clubId: privateClub.id,
+      email: 'student@example.com',
+      invitedByUid: 'coach-2',
+      status: 'pending',
+      createdAt: '2026-12-12T00:00:00.000Z',
+    };
+
+    // Invites: non-owner CANNOT create or delete invites (even for their own email)
+    expect(canCreateClubInvite(ownerAuth, privateClub)).toBe(true);
+    expect(canCreateClubInvite(attackerAuth, privateClub)).toBe(false);
+    expect(canCreateClubInvite(invitedAuth, privateClub)).toBe(false);
+    expect(canDeleteClubInvite(ownerAuth, privateClub)).toBe(true);
+    expect(canDeleteClubInvite(attackerAuth, privateClub)).toBe(false);
+    expect(canDeleteClubInvite(invitedAuth, privateClub)).toBe(false);
+
+    // Invites: non-owner CANNOT update a non-existent invite or hijack another user's invite
+    expect(
+      canUpdateClubInvite(attackerAuth, privateClub, 'attacker@example.com', null, {
+        ...ownerCreatedInvite,
+        id: 'attacker@example.com',
+        email: 'attacker@example.com',
+        status: 'accepted',
+      }),
+    ).toBe(false);
+    expect(
+      canUpdateClubInvite(attackerAuth, privateClub, 'student@example.com', ownerCreatedInvite, {
+        ...ownerCreatedInvite,
+        status: 'accepted',
+      }),
+    ).toBe(false);
+
+    // Invited student CAN accept their own owner-created pending invite if only status changes
+    expect(
+      canUpdateClubInvite(invitedAuth, privateClub, 'student@example.com', ownerCreatedInvite, {
+        ...ownerCreatedInvite,
+        status: 'accepted',
+      }),
+    ).toBe(true);
+
+    // Invited student CANNOT alter immutable fields on the invite while accepting
+    expect(
+      canUpdateClubInvite(invitedAuth, privateClub, 'student@example.com', ownerCreatedInvite, {
+        ...ownerCreatedInvite,
+        invitedByUid: 'u-inv',
+        status: 'accepted',
+      }),
+    ).toBe(false);
+
+    // Members: uninvited user CANNOT add themselves to members collection
+    const attackerMemberPayload = {
+      uid: attackerAuth.uid,
+      clubId: privateClub.id,
+      email: attackerAuth.email,
+    };
+    expect(
+      canCreateClubMember(attackerAuth, privateClub, attackerAuth.uid, attackerMemberPayload, [
+        ownerCreatedInvite,
+      ]),
+    ).toBe(false);
+    expect(
+      canUpdateClubMember(
+        attackerAuth,
+        privateClub,
+        attackerAuth.uid,
+        attackerMemberPayload,
+        attackerMemberPayload,
+        [ownerCreatedInvite],
+      ),
+    ).toBe(false);
+
+    // Invite for a DIFFERENT club does NOT allow joining privateClub
+    const otherClubInvite: FirestoreInviteDoc = {
+      ...ownerCreatedInvite,
+      clubId: 'other-club',
+      id: attackerAuth.email,
+      email: attackerAuth.email,
+    };
+    expect(
+      canCreateClubMember(attackerAuth, privateClub, attackerAuth.uid, attackerMemberPayload, [
+        otherClubInvite,
+      ]),
+    ).toBe(false);
+
+    // Invited user holding an owner-created invite CAN create and update their own member doc
+    const invitedMemberPayload = {
+      uid: invitedAuth.uid,
+      clubId: privateClub.id,
+      email: invitedAuth.email,
+    };
+    expect(
+      canCreateClubMember(invitedAuth, privateClub, invitedAuth.uid, invitedMemberPayload, [
+        ownerCreatedInvite,
+      ]),
+    ).toBe(true);
+    expect(
+      canUpdateClubMember(
+        invitedAuth,
+        privateClub,
+        invitedAuth.uid,
+        invitedMemberPayload,
+        invitedMemberPayload,
+        [ownerCreatedInvite],
+      ),
+    ).toBe(true);
+
+    // Invited user CANNOT spoof another uid, clubId, or email when creating their member doc
+    expect(
+      canCreateClubMember(
+        invitedAuth,
+        privateClub,
+        'different-uid',
+        { ...invitedMemberPayload, uid: 'different-uid' },
+        [ownerCreatedInvite],
+      ),
+    ).toBe(false);
+    expect(
+      canCreateClubMember(
+        invitedAuth,
+        privateClub,
+        invitedAuth.uid,
+        { ...invitedMemberPayload, email: 'spoof@example.com' },
+        [ownerCreatedInvite],
+      ),
+    ).toBe(false);
+
+    // Owner can always manage members; member can still delete their own membership on account deletion
+    expect(
+      canCreateClubMember(ownerAuth, privateClub, attackerAuth.uid, attackerMemberPayload, []),
+    ).toBe(true);
+    expect(canDeleteClubMember(invitedAuth, privateClub, invitedAuth.uid)).toBe(true);
+    expect(canDeleteClubMember(attackerAuth, privateClub, invitedAuth.uid)).toBe(false);
+    expect(canDeleteClubMember(ownerAuth, privateClub, invitedAuth.uid)).toBe(true);
+
+    // Verify firestore.rules itself enforces these exact invariants
+    const rulesText = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'utf8');
+    expect(rulesText).toContain('function limitlessOwnerEmails()');
+    expect(rulesText).toContain("clubId == 'limitless-boxing' && isLimitlessOwner()");
+    expect(rulesText).toContain(
+      "clubId != 'limitless-boxing' && request.resource.data.ownerUid == request.auth.uid",
+    );
+    expect(rulesText).not.toContain('isClubOwnerData(request.resource.data)');
+    expect(rulesText).toContain('allow create, delete: if isClubOwner(clubId);');
+    expect(rulesText).toContain('hasOwnerInvite(clubId)');
   });
 });
