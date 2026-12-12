@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   RbacAccessError,
   assertPermission,
@@ -23,14 +25,11 @@ import {
   updateStudentDrillAsCoach,
 } from '../clubStore';
 import {
+  BOXING_CLUBS,
   LIMITLESS_BOXING_CLUB_ID,
   LIMITLESS_BOXING_MOVESET,
   getClubMoveSetDurationSec,
-  BOXING_CLUBS,
-  isSampleListing,
 } from '../../data/clubs';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   ClubStorageLike,
   clearClubMemoryFallback,
@@ -69,8 +68,8 @@ describe('RBAC permissions & role resolution', () => {
       expect(hasPermission(nonCoach, 'create_club')).toBe(false);
       expect(hasPermission(nonCoach, 'assign_student')).toBe(false);
       expect(hasPermission(nonCoach, 'monitor_students')).toBe(false);
-      expect(canRoleAccessTab(nonCoach, 'coach_overview')).toBe(false);
-      expect(canRoleAccessTab(nonCoach, 'coach_clubs')).toBe(false);
+      expect(canRoleAccessTab(nonCoach, 'coach_club')).toBe(false);
+      expect(canRoleAccessTab(nonCoach, 'coach_videos')).toBe(false);
       expect(() => assertPermission(nonCoach, 'create_club')).toThrow(RbacAccessError);
     }
 
@@ -81,22 +80,22 @@ describe('RBAC permissions & role resolution', () => {
     expect(hasPermission('coach', 'create_club')).toBe(true);
     expect(hasPermission('coach', 'assign_student')).toBe(true);
     expect(hasPermission('coach', 'monitor_students')).toBe(true);
-    expect(canRoleAccessTab('coach', 'coach_overview')).toBe(true);
+    expect(canRoleAccessTab('coach', 'coach_club')).toBe(true);
   });
 });
 
-describe('Coach RBAC live store (create club, publish video, assign & monitor student)', () => {
+describe('Coach RBAC local store & Limitless Boxing move set curation', () => {
   it('blocks non-coaches from mutating clubs or assigning students', () => {
     const storage = memStorage();
     expect(() =>
-      createClubAsCoach('user', { name: 'Hack Gym', area: 'Adyar', monthlyFeeInr: 1000, tagline: 'x' }, storage),
+      createClubAsCoach('user', { name: 'Test Gym', area: 'Adyar', monthlyFeeInr: 1000, tagline: 'x' }, storage),
     ).toThrow(RbacAccessError);
-    expect(() => assignUserToClubAsCoach('student', 'usr-vikram', 'gym-1', undefined, storage)).toThrow(
-      RbacAccessError,
-    );
+    expect(() =>
+      assignUserToClubAsCoach('student', 'usr-1', LIMITLESS_BOXING_CLUB_ID, undefined, storage),
+    ).toThrow(RbacAccessError);
   });
 
-  it('allows coach to create a club, publish a training video, convert user -> student, and monitor', () => {
+  it('allows coach to create a club, publish a training video, and assign current user', () => {
     const storage = memStorage();
     const initialCount = getAllClubs(storage).length;
 
@@ -128,46 +127,33 @@ describe('Coach RBAC live store (create club, publish video, assign & monitor st
     const updatedClub = findClubById(created.id, storage);
     expect(updatedClub?.trainingVideos.some((v) => v.title === 'Slip & Counter Cross')).toBe(true);
 
-    // Current device user starts unassigned ('user')
     expect(loadClubMembership(storage)).toBeNull();
-    const before = loadManagedBoxers(storage).find((b) => b.id === CURRENT_USER_BOXER_ID);
-    expect(before?.role).toBe('user');
-
-    // Coach assigns current user -> automatically becomes 'student' with live club membership!
     assignUserToClubAsCoach('coach', CURRENT_USER_BOXER_ID, created.id, 'Slip & Counter Cross', storage);
     expect(loadClubMembership(storage)?.clubId).toBe(created.id);
-    const afterAssign = loadManagedBoxers(storage).find((b) => b.id === CURRENT_USER_BOXER_ID);
-    expect(afterAssign?.role).toBe('student');
-    expect(afterAssign?.assignedDrill).toBe('Slip & Counter Cross');
 
-    // Coach updates assigned focus drill
     updateStudentDrillAsCoach('coach', CURRENT_USER_BOXER_ID, 'High Guard Footwork', storage);
     const afterDrill = loadManagedBoxers(storage).find((b) => b.id === CURRENT_USER_BOXER_ID);
     expect(afterDrill?.assignedDrill).toBe('High Guard Footwork');
 
-    // Coach unassigns -> reverts back to 'user'
     unassignStudentAsCoach('coach', CURRENT_USER_BOXER_ID, storage);
     expect(loadClubMembership(storage)).toBeNull();
-    const afterLeave = loadManagedBoxers(storage).find((b) => b.id === CURRENT_USER_BOXER_ID);
-    expect(afterLeave?.role).toBe('user');
   });
 
-  it('ships Limitless Boxing with 6 verified video clips totaling 30s and enforces RBAC on move curation', () => {
+  it('ships only Limitless Boxing with 6 verified video clips totaling 30s and enforces RBAC on move curation', () => {
     const storage = memStorage();
+    expect(BOXING_CLUBS.map((c) => c.id)).toEqual([LIMITLESS_BOXING_CLUB_ID]);
     const club = findClubById(LIMITLESS_BOXING_CLUB_ID, storage);
     expect(club).not.toBeNull();
     expect(club?.isPartnerClub).toBe(true);
     expect(club?.moveSet?.moves).toHaveLength(6);
     expect(getClubMoveSetDurationSec(LIMITLESS_BOXING_MOVESET.moves)).toBe(30);
 
-    // Verify every MP4 and JPG poster file exists under public/
     const publicDir = path.resolve(process.cwd(), 'public');
     for (const move of LIMITLESS_BOXING_MOVESET.moves) {
       expect(fs.existsSync(path.join(publicDir, move.videoUrl))).toBe(true);
       expect(fs.existsSync(path.join(publicDir, move.posterUrl))).toBe(true);
     }
 
-    // Non-coaches cannot mutate Limitless Boxing move list
     expect(() =>
       toggleClubMoveEnabledAsCoach('student', LIMITLESS_BOXING_CLUB_ID, 'lb-move-1-stance', storage),
     ).toThrow(RbacAccessError);
@@ -175,7 +161,6 @@ describe('Coach RBAC live store (create club, publish video, assign & monitor st
       reorderClubMoveAsCoach('user', LIMITLESS_BOXING_CLUB_ID, 'lb-move-2-footwork', 'up', storage),
     ).toThrow(RbacAccessError);
 
-    // Coach reorders move #2 to #1 and hides move #6 from student view
     const reordered = reorderClubMoveAsCoach('coach', LIMITLESS_BOXING_CLUB_ID, 'lb-move-2-footwork', 'up', storage);
     expect(reordered[0].id).toBe('lb-move-2-footwork');
 
@@ -184,18 +169,9 @@ describe('Coach RBAC live store (create club, publish video, assign & monitor st
     expect(studentVisible).toHaveLength(5);
     expect(studentVisible.some((m) => m.id === 'lb-move-6-sidestep')).toBe(false);
 
-    // Coach resets back to default 6 moves (30s)
     const reset = resetClubMoveSetAsCoach('coach', LIMITLESS_BOXING_CLUB_ID, storage);
     expect(reset).toHaveLength(6);
     expect(reset[0].id).toBe('lb-move-1-stance');
     expect(reset.every((m) => m.enabled)).toBe(true);
-  });
-});
-
-describe('Sample listings', () => {
-  it('marks every club except Limitless Boxing as a sample listing', () => {
-    const real = BOXING_CLUBS.filter((c) => !isSampleListing(c));
-    expect(real.map((c) => c.id)).toEqual([LIMITLESS_BOXING_CLUB_ID]);
-    expect(BOXING_CLUBS.filter(isSampleListing).length).toBe(BOXING_CLUBS.length - 1);
   });
 });

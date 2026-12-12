@@ -30,7 +30,7 @@ export interface RbacStorageLike {
 }
 
 export const ACCOUNT_DIVISION_STORAGE_KEY = 'roundone_account_division_v1';
-export const DEFAULT_COACH_NAME = 'Coach Sanmitra';
+export const DEFAULT_COACH_NAME = 'Coach';
 
 const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>> = {
   user: [
@@ -103,7 +103,9 @@ export function getRoleLabel(role: UserRole): string {
 const COACH_ONLY_TABS: ReadonlySet<AppTab> = new Set<AppTab>([
   'coach',
   'coach_overview',
+  'coach_club',
   'coach_clubs',
+  'coach_videos',
   'coach_students',
   'coach_monitor',
 ]);

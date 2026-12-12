@@ -59,6 +59,13 @@ interface TrainScreenProps {
   healthAccepted?: boolean;
   onAcceptHealth?: () => void;
   onRoundScored?: (review: RoundReview) => void;
+  onSessionLogged?: (info: {
+    programId: string;
+    programName: string;
+    sessionNumber: number;
+    minutes: number;
+    avgFormScore?: number;
+  }) => void;
   onFinishLiveRound: (review: RoundReview) => void;
   onOpenPlans?: () => void;
   onBackHome?: () => void;
@@ -86,6 +93,7 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
   healthAccepted,
   onAcceptHealth,
   onRoundScored,
+  onSessionLogged,
   onFinishLiveRound,
   onOpenPlans,
   onBackHome,
@@ -207,12 +215,21 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
       allSegIds,
     );
     setProgramProgress(updated);
+    const minutes = Math.max(1, Math.round(summary.totalSec / 60));
     saveWorkout({
       segmentsDone: summary.segmentsDone,
-      minutes: Math.max(1, Math.round(summary.totalSec / 60)),
+      minutes,
       avgFormScore: summary.avgFormScore ?? null,
       title: activeSession.workout.title,
       category: 'guided',
+    });
+    const program = getProgramById(activeSession.programId);
+    onSessionLogged?.({
+      programId: activeSession.programId,
+      programName: program?.name ?? activeSession.workout.title,
+      sessionNumber: activeSession.sessionNumber,
+      minutes,
+      avgFormScore: summary.avgFormScore,
     });
   };
 

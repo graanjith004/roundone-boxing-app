@@ -5,7 +5,6 @@ import {
   CalendarDays,
   Play,
   Building2,
-  MapPin,
   ChevronRight,
   Pencil,
   Check,
@@ -27,7 +26,8 @@ import { ClubMembership } from '../lib/clubMembership';
 import { findClubById, getCurrentUserAssignedDrill } from '../lib/clubStore';
 import { PlanStatus } from '../lib/plan';
 import { getFeatureFlags } from '../lib/featureAccess';
-import { DEFAULT_USER_NAME, sanitizeUserName } from '../lib/userProfile';
+import { DEFAULT_USER_NAME, formatGreeting, sanitizeUserName } from '../lib/userProfile';
+import { LIMITLESS_BOXING_CLUB } from '../data/clubs';
 import { UserRole } from '../lib/rbac';
 
 interface HomeScreenProps {
@@ -194,42 +194,46 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   data-testid="home-greeting"
                   style={{ fontSize: '13px', fontWeight: 600, color: '#64748b' }}
                 >
-                  Hi {activeUserName}!
+                  {formatGreeting(activeUserName)}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setEditingName(true)}
-                  data-testid="edit-user-name-btn"
-                  aria-label="Edit your name"
-                  style={{
-                    width: '22px',
-                    height: '22px',
-                    borderRadius: '6px',
-                    border: '1px solid #e2e8f0',
-                    backgroundColor: '#ffffff',
-                    color: '#64748b',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <Pencil size={10} />
-                </button>
-                <span
-                  data-testid="home-role-pill"
-                  style={{
-                    fontSize: '10px',
-                    fontWeight: 800,
-                    padding: '2px 8px',
-                    borderRadius: '999px',
-                    backgroundColor: role === 'student' ? '#dcfce7' : '#eef2ff',
-                    color: role === 'student' ? '#15803d' : '#2557ff',
-                    letterSpacing: '0.02em',
-                  }}
-                >
-                  {role === 'student' ? 'STUDENT' : 'USER'}
-                </span>
+                {onChangeUserName && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingName(true)}
+                    data-testid="edit-user-name-btn"
+                    aria-label="Edit your name"
+                    style={{
+                      width: '22px',
+                      height: '22px',
+                      borderRadius: '6px',
+                      border: '1px solid #e2e8f0',
+                      backgroundColor: '#ffffff',
+                      color: '#64748b',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Pencil size={10} />
+                  </button>
+                )}
+                {role === 'student' && (
+                  <span
+                    data-testid="home-role-pill"
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 800,
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      backgroundColor: '#dcfce7',
+                      color: '#15803d',
+                      letterSpacing: '0.02em',
+                    }}
+                  >
+                    CLUB MEMBER
+                  </span>
+                )}
               </div>
               <h1
                 style={{
@@ -521,68 +525,71 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </div>
 
-      {/* 4. Club Card (Student "Your Club" OR User "Find Nearby Clubs") */}
-      <button
-        type="button"
-        onClick={onOpenClubs}
-        data-testid="home-club-card"
-        style={{
-          width: '100%',
-          textAlign: 'left',
-          backgroundColor: '#ffffff',
-          border: activeClub ? '1.5px solid #2557ff' : '1px solid #eceff5',
-          borderRadius: '20px',
-          padding: '14px 16px',
-          marginBottom: '14px',
-          boxShadow: '0 8px 22px rgba(15, 23, 42, 0.05)',
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-          <div
+      {/* 4. Single Club Card (Your Club or Limitless Boxing) */}
+      {(() => {
+        const displayClub = activeClub ?? LIMITLESS_BOXING_CLUB;
+        return (
+          <button
+            type="button"
+            onClick={onOpenClubs}
+            data-testid="home-club-card"
             style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '14px',
-              backgroundColor: activeClub ? '#2557ff' : '#eef2ff',
+              width: '100%',
+              textAlign: 'left',
+              backgroundColor: '#ffffff',
+              border: activeClub ? '1.5px solid #2557ff' : '1px solid #eceff5',
+              borderRadius: '20px',
+              padding: '14px 16px',
+              marginBottom: '14px',
+              boxShadow: '0 8px 22px rgba(15, 23, 42, 0.05)',
+              cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
+              justifyContent: 'space-between',
+              gap: '12px',
             }}
           >
-            {activeClub ? <Building2 size={19} color="#ffffff" /> : <MapPin size={19} color="#2557ff" />}
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '10px', fontWeight: 800, color: activeClub ? '#2557ff' : '#64748b', letterSpacing: '0.04em' }}>
-              {activeClub ? 'YOUR CLUB · STUDENT' : 'EXPLORE NEARBY CLUBS'}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+              <div
+                style={{
+                  width: '42px',
+                  height: '42px',
+                  borderRadius: '14px',
+                  backgroundColor: activeClub ? '#2557ff' : '#eef2ff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <Building2 size={19} color={activeClub ? '#ffffff' : '#2557ff'} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '10px', fontWeight: 800, color: '#2557ff', letterSpacing: '0.04em' }}>
+                  {activeClub ? 'YOUR CLUB' : 'PARTNER BOXING CLUB'}
+                </div>
+                <div
+                  style={{
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    color: '#111318',
+                    marginTop: '2px',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {displayClub.name}
+                </div>
+                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                  {displayClub.area}, {displayClub.city} &bull; {displayClub.openHours}
+                </div>
+              </div>
             </div>
-            <div
-              style={{
-                fontSize: '15px',
-                fontWeight: 900,
-                color: '#111318',
-                marginTop: '2px',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {activeClub ? activeClub.name : 'Find a club in your area'}
-            </div>
-            <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-              {activeClub
-                ? `${activeClub.trainingVideos.length} club videos · ${activeClub.area}`
-                : 'Join a club to unlock student videos & coaching'}
-            </div>
-          </div>
-        </div>
-        <ChevronRight size={18} color="#94a3b8" style={{ flexShrink: 0 }} />
-      </button>
+            <ChevronRight size={18} color="#94a3b8" style={{ flexShrink: 0 }} />
+          </button>
+        );
+      })()}
 
       {/* Coach-assigned focus drill banner when student */}
       {activeClub && assignedDrill && (

@@ -1,0 +1,98 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function userEmail() {
+      return isSignedIn() && request.auth.token.email != null
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function clubDoc(clubId) {
+      return get(/databases/$(database)/documents/clubs/$(clubId)).data;
+    }
+
+    function isClubOwnerData(data) {
+      return isSignedIn() && (
+        data.ownerUid == request.auth.uid ||
+        (data.ownerEmails is list && userEmail() != '' && userEmail() in data.ownerEmails)
+      );
+    }
+
+    function isClubOwner(clubId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/clubs/$(clubId)) &&
+        isClubOwnerData(clubDoc(clubId));
+    }
+
+    function isClubMember(clubId) {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid)) ||
+        (userEmail() != '' && exists(/databases/$(database)/documents/clubs/$(clubId)/invites/$(userEmail())))
+      );
+    }
+
+    function canReadClub(clubId) {
+      return isSignedIn() && (
+        clubId == 'limitless-boxing' ||
+        isClubOwner(clubId) ||
+        isClubMember(clubId)
+      );
+    }
+
+    match /users/{uid} {
+      allow read: if isSelf(uid);
+      allow create, update, delete: if isSelf(uid);
+
+      match /sessions/{sessionId} {
+        allow read: if isSelf(uid) || (
+          isSignedIn() &&
+          get(/databases/$(database)/documents/users/$(uid)).data.coachShareConsent == true &&
+          resource.data.clubId is string &&
+          isClubOwner(resource.data.clubId)
+        );
+        allow create, update, delete: if isSelf(uid);
+      }
+    }
+
+    match /clubs/{clubId} {
+      allow read: if canReadClub(clubId);
+      allow create: if isSignedIn() && (
+        request.resource.data.ownerUid == request.auth.uid ||
+        (clubId == 'limitless-boxing' && isClubOwnerData(request.resource.data))
+      );
+      allow update, delete: if isClubOwnerData(resource.data);
+
+      match /videos/{videoId} {
+        allow read: if canReadClub(clubId);
+        allow create, update, delete: if isClubOwner(clubId);
+      }
+
+      match /invites/{inviteId} {
+        allow read: if isClubOwner(clubId) || (
+          isSignedIn() &&
+          userEmail() != '' &&
+          (inviteId == userEmail() || resource.data.email == userEmail())
+        );
+        allow create, update, delete: if isClubOwner(clubId) || (
+          isSignedIn() &&
+          userEmail() != '' &&
+          inviteId == userEmail() &&
+          request.resource.data.status == 'accepted'
+        );
+      }
+
+      match /members/{memberUid} {
+        allow read: if isSelf(memberUid) || isClubOwner(clubId);
+        allow create, update, delete: if isSelf(memberUid) || isClubOwner(clubId);
+      }
+    }
+  }
+}

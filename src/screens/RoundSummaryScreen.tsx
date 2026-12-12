@@ -18,7 +18,7 @@ import {
 } from '../lib/userProfile';
 
 interface RoundSummaryScreenProps {
-  review: RoundReview;
+  review: RoundReview | null;
   language?: Language;
   voiceCoach?: VoiceCoach;
   userName?: string;
@@ -41,6 +41,50 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
   onOpenPlans,
 }) => {
   const [showMoreFixes, setShowMoreFixes] = useState(false);
+
+  if (!review) {
+    return (
+      <div
+        data-testid="round-summary-empty"
+        style={{ padding: '24px 16px 96px 16px', maxWidth: '480px', margin: '0 auto', textAlign: 'center' }}
+      >
+        <div
+          style={{
+            backgroundColor: '#14141d',
+            border: '1px solid #262634',
+            borderRadius: '18px',
+            padding: '24px 18px',
+          }}
+        >
+          <Trophy size={28} color="#ffb800" style={{ marginBottom: '10px' }} />
+          <h1 style={{ fontSize: '20px', fontWeight: 900, margin: '0 0 8px 0', color: '#fff' }}>
+            ROUND SUMMARY
+          </h1>
+          <p style={{ fontSize: '13px', color: '#a1a1aa', margin: '0 0 18px 0', lineHeight: 1.5 }}>
+            Your round summary appears after your first scored round.
+          </p>
+          <button
+            type="button"
+            onClick={onStartNextRound}
+            className="touch-target"
+            style={{
+              width: '100%',
+              minHeight: '48px',
+              borderRadius: '12px',
+              border: 'none',
+              backgroundColor: '#ff3b30',
+              color: '#fff',
+              fontSize: '14px',
+              fontWeight: 900,
+              cursor: 'pointer',
+            }}
+          >
+            Start a Round
+          </button>
+        </div>
+      </div>
+    );
+  }
   const displayName = sanitizeUserName(userName);
   const displayScore = review.camera ? review.camera.avg_form_score : review.total_score;
   const jabProgress = getAttemptProgressSummary('jab');

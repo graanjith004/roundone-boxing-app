@@ -1,5 +1,4 @@
 import { Boxer, Fix, MistakeType, RoundReview, WeeklyTrend } from '../types';
-import { mockLastRound, mockBoxers, mockTrends } from './mockData';
 import bundle from './static-bundle.json';
 import { ASK_STATIC_NOTICE, detectMode } from './mode';
 import { computeScore, RawEvent } from '../lib/scoring';
@@ -7,7 +6,6 @@ import { computeScore, RawEvent } from '../lib/scoring';
 export type AskResult = { answer: string; sql: string; rows: Record<string, unknown>[]; notice?: string };
 
 const DRILLS = bundle.drills as unknown as Record<MistakeType, Omit<Fix, 'mistake_type'>>;
-const CANNED = bundle.canned as unknown as Record<string, AskResult>;
 
 /** Same fallback review the server uses when Gemini is unavailable (top 3 faults by weighted count). */
 export function buildBrowserReview(payload: { durationSec: number; punchCount: number; events: unknown[] }): RoundReview {
@@ -31,23 +29,15 @@ export function buildBrowserReview(payload: { durationSec: number; punchCount: n
   };
 }
 
-export function matchCanned(question: string): AskResult | null {
-  const q = question.toLowerCase();
-  for (const [key, result] of Object.entries(CANNED)) {
-    if (q.includes(key) || key.split(' ').every((w) => q.includes(w))) return result;
-  }
-  return null;
-}
-
-export function staticAsk(question: string): AskResult {
-  return matchCanned(question) ?? { answer: ASK_STATIC_NOTICE, sql: '', rows: [], notice: ASK_STATIC_NOTICE };
+export function staticAsk(_question: string): AskResult {
+  return { answer: ASK_STATIC_NOTICE, sql: '', rows: [], notice: ASK_STATIC_NOTICE };
 }
 
 const isJson = (res: Response) => (res.headers.get('content-type') ?? '').includes('json');
 
 export const dataService = {
-  async getLastRound(): Promise<RoundReview> {
-    return mockLastRound;
+  async getLastRound(): Promise<RoundReview | null> {
+    return null;
   },
 
   async getBoxers(): Promise<Boxer[]> {
@@ -56,18 +46,17 @@ export const dataService = {
         const res = await fetch('/api/boxers');
         if (res.ok && isJson(res)) {
           const json = await res.json();
-          if (Array.isArray(json) && json.length > 0) return json;
+          if (Array.isArray(json)) return json;
         }
       } catch {
-        // fall through to bundled data
+        // fall through to empty state
       }
     }
-    const bundled = bundle.boxers as unknown as Boxer[];
-    return bundled.length > 0 ? bundled : mockBoxers;
+    return [];
   },
 
   async getWeeklyTrends(): Promise<WeeklyTrend[]> {
-    return mockTrends;
+    return [];
   },
 
   async submitRoundReview(payload: {
@@ -88,7 +77,6 @@ export const dataService = {
         console.warn('API review failed, scoring in the browser instead', e);
       }
     }
-    // Static mode (or API down): deterministic score and drill library, all in the browser.
     return buildBrowserReview(payload);
   },
 

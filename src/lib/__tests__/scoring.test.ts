@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { computeScore as clientScore } from '../scoring';
 import { computeScore as serverScore } from '../../../server/src/scoring.js';
 import { getDeterministicFallback } from '../../../server/src/services/gemini.js';
-import { buildBrowserReview, matchCanned, staticAsk, dataService } from '../../data';
+import { buildBrowserReview, staticAsk, dataService } from '../../data';
 import { detectMode, resetModeCache, ASK_STATIC_NOTICE } from '../../data/mode';
 import type { RawEvent } from '../scoring';
 
@@ -37,12 +37,7 @@ describe('browser review matches the server fallback review', () => {
 });
 
 describe('Ask Your Data without a server', () => {
-  it('answers the saved demo questions', () => {
-    const r = matchCanned('average score by level')!;
-    expect(r.answer).toContain('Sparring-ready');
-    expect(r.rows.length).toBeGreaterThan(0);
-  });
-  it('shows a clear Gemini message for a custom question', () => {
+  it('shows a clear Gemini message when running without a live server', () => {
     const r = staticAsk('how many left-handed boxers joined in October?');
     expect(r.answer).toBe(ASK_STATIC_NOTICE);
     expect(r.rows).toEqual([]);
@@ -65,14 +60,13 @@ describe('static mode detection and data service', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ mode: 'local' })));
     expect(await detectMode()).toBe('local');
   });
-  it('scores a round in the browser and loads 40 boxers with no server', async () => {
+  it('scores a round in the browser and returns empty sample boxers with no server', async () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error('offline'));
     vi.stubGlobal('fetch', fetchMock);
     const review = await dataService.submitRoundReview({ durationSec: 60, punchCount: 40, events: [ev('guard_drop', 'high')] });
     expect(review.source).toBe('browser');
     expect(review.total_score).toBeGreaterThan(0);
     const boxers = await dataService.getBoxers();
-    expect(boxers).toHaveLength(40);
-    expect(boxers[0].gym_name).toBeTruthy();
+    expect(boxers).toEqual([]);
   });
 });

@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_GEAR_MODE,
   DEFAULT_USER_NAME,
+  formatGreeting,
   formatPersonalScoreLine,
+  getFirstName,
   loadGearMode,
   loadUserName,
   resolveDrillIdForGear,
@@ -22,12 +24,20 @@ function mem() {
 }
 
 describe('userProfile helpers', () => {
-  it('defaults to Rajith and bare hands, sanitizing user names safely', () => {
+  it('defaults to empty name and bare hands, sanitizing user names safely', () => {
     const st = mem();
-    expect(loadUserName(st)).toBe(DEFAULT_USER_NAME);
+    expect(DEFAULT_USER_NAME).toBe('');
+    expect(loadUserName(st)).toBe('');
     expect(loadGearMode(st)).toBe(DEFAULT_GEAR_MODE);
     expect(sanitizeUserName('  <b>Priya</b>  ')).toBe('bPriya/b');
-    expect(sanitizeUserName('   ')).toBe(DEFAULT_USER_NAME);
+    expect(sanitizeUserName('   ')).toBe('');
+  });
+
+  it('formats first-name greeting and falls back to Hi there!', () => {
+    expect(getFirstName('Priya Sharma')).toBe('Priya');
+    expect(formatGreeting('Priya Sharma')).toBe('Hi Priya!');
+    expect(formatGreeting('')).toBe('Hi there!');
+    expect(formatGreeting(null)).toBe('Hi there!');
   });
 
   it('persists custom name and gear mode cleanly', () => {
@@ -48,7 +58,7 @@ describe('userProfile helpers', () => {
   });
 
   it('formats personalized score callout clearly', () => {
-    expect(formatPersonalScoreLine('Rajith', 80.4)).toBe("Rajith, you're scoring 80%!");
-    expect(formatPersonalScoreLine('', 105)).toBe("Rajith, you're scoring 100%!");
+    expect(formatPersonalScoreLine('Priya', 80.4)).toBe("Priya, you're scoring 80%!");
+    expect(formatPersonalScoreLine('', 105)).toBe("You're scoring 100%!");
   });
 });

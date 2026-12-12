@@ -7,9 +7,12 @@ export type AppTab =
   | 'live'
   | 'summary'
   | 'progress'
+  | 'profile'
   | 'coach'
   | 'coach_overview'
+  | 'coach_club'
   | 'coach_clubs'
+  | 'coach_videos'
   | 'coach_students'
   | 'coach_monitor'
   | 'talk'
@@ -173,15 +176,18 @@ export function parseRequestedTabFromLocation(search: string, hash: string): App
   if (!raw) return null;
   if (raw === 'box' || raw === 'live') return 'live';
   if (raw === 'club' || raw === 'clubs') return 'clubs';
-  if (raw === 'coach-portal') return 'coach_overview';
+  if (raw === 'coach-portal') return 'coach_club';
   if (
     raw === 'home' ||
     raw === 'train' ||
     raw === 'summary' ||
     raw === 'progress' ||
+    raw === 'profile' ||
     raw === 'coach' ||
     raw === 'coach_overview' ||
+    raw === 'coach_club' ||
     raw === 'coach_clubs' ||
+    raw === 'coach_videos' ||
     raw === 'coach_students' ||
     raw === 'coach_monitor' ||
     raw === 'talk' ||

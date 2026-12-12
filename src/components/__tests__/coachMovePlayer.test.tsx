@@ -135,6 +135,6 @@ describe('Limitless Boxing partner club metadata', () => {
     expect(club?.coachAccountHandle).toBe('@limitless__boxing');
     expect(club?.membershipPlans[0]?.name).toBe('Limitless Boxing Monthly Pass');
     expect(club?.moveSet?.coachName).toBe('Limitless Boxing Coach');
-    expect(club?.coaches.every((c) => c.name === 'Limitless Boxing Coach')).toBe(true);
+    expect(club?.coaches.map((c) => c.name)).toEqual(['Sanmitra', 'Bhuvanesh']);
   });
 });
