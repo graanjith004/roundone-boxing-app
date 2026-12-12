@@ -20,18 +20,23 @@ import {
 } from 'lucide-react';
 import {
   DAY_1_WORKOUT,
+  WorkoutPlan,
   WorkoutSegment,
   WORKOUT_CUES,
   getCurrentMove,
   getWorkoutTotalSeconds,
 } from '../data/workouts';
+import { LIMITLESS_BOXING_MOVESET } from '../data/clubs';
+import { getCoachMoveClip } from '../data/programs';
 import { AudioQueue, loadVoiceCoach, voiceFileForFix } from '../lib/audioQueue';
-import { Language, speechForFix, speechLocale } from '../lib/i18n';
+import { Language, PROGRAMS_COPY, SKIP_SHEET_COPY, speechForFix, speechLocale } from '../lib/i18n';
 import { RoundIntro } from '../components/RoundIntro';
 import { DrillDemo } from '../components/DrillDemo';
+import { CoachMovePlayer } from '../components/CoachMovePlayer';
 import { ExerciseAnimation } from '../components/ExerciseAnimation';
 import { FormBars } from '../components/FormBars';
 import { LightingGuidanceOverlay } from '../components/LightingGuidanceOverlay';
+import { SkipReasonSheet, PainSafetyModal } from '../components/SkipReasonSheet';
 import { formatRoundTimer, playRoundBell, playWarningBeep } from '../live/audio';
 import { Calibrator, FixCoach, FormEngine, FormSnapshot } from '../live/formScore';
 import { PoseTracker } from '../live/poseTracker';
@@ -56,8 +61,8 @@ import { toCanvasPoint } from '../live/overlay';
 import { ScreenWakeLock } from '../live/wakeLock';
 import { PlanStatus } from '../lib/plan';
 import { assertAiCameraAccess, getFeatureFlags } from '../lib/featureAccess';
-import { getProgramDay } from '../data/program';
 import { computeScore } from '../lib/scoring';
+import { SkipReasonId, recordSkipReason, resolveSkipAction } from '../lib/skipReasons';
 import { RoundReview } from '../types';
 import {
   DEFAULT_GEAR_MODE,
@@ -68,6 +73,7 @@ import {
 } from '../lib/userProfile';
 
 export interface WorkoutScreenProps {
+  workout?: WorkoutPlan;
   language?: Language;
   planStatus?: PlanStatus;
   userName?: string;
@@ -80,6 +86,7 @@ export interface WorkoutScreenProps {
   onResetSegment?: (segmentId: string) => void;
   onRoundScored?: (review: RoundReview) => void;
   onWorkoutComplete?: (summary: { segmentsDone: number; totalSec: number; avgFormScore?: number }) => void;
+  onSkipReasonLogged?: (reason: SkipReasonId, segmentId: string) => void;
   onRestartDay?: () => void;
   onBackHome?: () => void;
   onOpenPlans?: () => void;
@@ -93,9 +100,6 @@ interface RoundScoreSummary {
   score: number;
   punches: number;
 }
-
-const SEGMENTS = DAY_1_WORKOUT.segments;
-const TOTAL_DURATION_SEC = getWorkoutTotalSeconds(DAY_1_WORKOUT);
 
 const KIND_COLOR: Record<WorkoutSegment['kind'], string> = {
   warmup: '#ff9500',
@@ -162,6 +166,7 @@ function getLiveDrillInstruction(
 }
 
 export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
+  workout,
   language = 'en',
   planStatus,
   userName = DEFAULT_USER_NAME,
@@ -173,10 +178,19 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
   onResetSegment,
   onRoundScored,
   onWorkoutComplete,
+  onSkipReasonLogged,
   onRestartDay,
   onBackHome,
   onOpenPlans,
 }) => {
+  const workoutPlan = workout ?? DAY_1_WORKOUT;
+  const SEGMENTS = workoutPlan.segments;
+  const TOTAL_DURATION_SEC = getWorkoutTotalSeconds(workoutPlan);
+  const isDay1Workout = workoutPlan.id === DAY_1_WORKOUT.id;
+  const hasCameraRounds = SEGMENTS.some((s) => s.supportsCamera);
+  const programsCopy = PROGRAMS_COPY[language] ?? PROGRAMS_COPY.en;
+  const skipCopy = SKIP_SHEET_COPY[language] ?? SKIP_SHEET_COPY.en;
+
   const displayName = sanitizeUserName(userName);
   const safeInitialIndex = Math.max(0, Math.min(SEGMENTS.length - 1, initialSegmentIndex));
   const aiCameraEnabled = getFeatureFlags(planStatus).aiCameraEnabled;
@@ -189,8 +203,14 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
   const [timeLeft, setTimeLeft] = useState(SEGMENTS[safeInitialIndex].durationSec);
   const [isPaused, setIsPaused] = useState(false);
   const [showStopConfirm, setShowStopConfirm] = useState(false);
+  const [showSkipSheet, setShowSkipSheet] = useState(false);
+  const [showPainSafety, setShowPainSafety] = useState(false);
+  const [pausedForBreak, setPausedForBreak] = useState(false);
+  const resumeAfterSkipSheetRef = useRef(false);
   const [muted, setMuted] = useState(false);
-  const [lastCue, setLastCue] = useState<string>('Tap Start Day 1 to enable coach voice');
+  const [lastCue, setLastCue] = useState<string>(
+    isDay1Workout ? 'Tap Start Day 1 to enable coach voice' : 'Tap Start Session to enable coach voice',
+  );
 
   // Live AI camera analysis (enabled by default during boxing rounds when subscribed; locked & disabled without subscription)
   const [useCameraForRounds, setUseCameraForRounds] = useState(aiCameraEnabled);
@@ -640,6 +660,8 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
       }
       tenSecSpokenRef.current = false;
       setShowStopConfirm(false);
+      setShowSkipSheet(false);
+      setPausedForBreak(false);
       setSegmentIndex(idx);
       setTimeLeft(startRemainingSec);
       setIsPaused(false);
@@ -669,7 +691,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
         });
       }
     },
-    [aiCameraLocked, useCameraForRounds],
+    [SEGMENTS, aiCameraLocked, useCameraForRounds],
   );
 
   const advanceAfterSegment = useCallback(
@@ -727,7 +749,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
         setPhase('intro');
       }
     },
-    [beginActiveSegment, onSegmentComplete, onWorkoutComplete, recordRoundCameraStats, stopCameraPipeline, timeLeft],
+    [SEGMENTS, TOTAL_DURATION_SEC, beginActiveSegment, onSegmentComplete, onWorkoutComplete, recordRoundCameraStats, stopCameraPipeline, timeLeft],
   );
 
   // Main 1-second workout countdown timer (pauses automatically while user is setting up stand / locking guard)
@@ -810,7 +832,71 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
     audioQueueRef.current?.unlock();
     audioQueueRef.current?.stop();
     setShowStopConfirm(false);
-    advanceAfterSegment(segmentIndex);
+    resumeAfterSkipSheetRef.current = phase === 'active' && !isPaused;
+    if (phase === 'active') {
+      setIsPaused(true);
+    }
+    setShowSkipSheet(true);
+  };
+
+  const handleKeepGoingFromSkipSheet = () => {
+    setShowSkipSheet(false);
+    if (phase === 'active' && resumeAfterSkipSheetRef.current) {
+      setIsPaused(false);
+    }
+    resumeAfterSkipSheetRef.current = false;
+  };
+
+  const handleSelectSkipReason = (reason: SkipReasonId) => {
+    const seg = SEGMENTS[segmentIndex] ?? SEGMENTS[0];
+    const outcome = resolveSkipAction(reason);
+    if (outcome.saveReason && seg) {
+      recordSkipReason({
+        reason,
+        segmentId: seg.id,
+        workoutId: workoutPlan.id,
+      });
+      onSkipReasonLogged?.(reason, seg.id);
+    }
+    setShowSkipSheet(false);
+    resumeAfterSkipSheetRef.current = false;
+
+    if (outcome.action === 'pause') {
+      setPausedForBreak(true);
+      setIsPaused(true);
+      return;
+    }
+
+    if (outcome.action === 'stop_pain') {
+      setPausedForBreak(false);
+      setIsPaused(true);
+      audioQueueRef.current?.stop();
+      stopCameraPipeline();
+      void wakeLockRef.current.release();
+      setShowPainSafety(true);
+      return;
+    }
+
+    if (outcome.skipSegment) {
+      setPausedForBreak(false);
+      advanceAfterSegment(segmentIndex);
+    }
+  };
+
+  const handleExitAfterPainSafety = () => {
+    setShowPainSafety(false);
+    audioQueueRef.current?.stop();
+    stopCameraPipeline();
+    void wakeLockRef.current.release();
+    if (onBackHome) {
+      onBackHome();
+      return;
+    }
+    setPhase('overview');
+    setSegmentIndex(0);
+    setTimeLeft(SEGMENTS[0].durationSec);
+    setIsPaused(false);
+    setCameraError(null);
   };
 
   /** Immediately pauses timer & voice and asks the user to confirm exiting the workout. */
@@ -923,10 +1009,18 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
       >
         <div>
           <h2 style={{ fontSize: '20px', fontWeight: 900, margin: 0, letterSpacing: '-0.01em' }}>
-            DAY 1 <span style={{ color: '#ff3b30' }}>WORKOUT</span>
+            {isDay1Workout ? (
+              <>
+                DAY 1 <span style={{ color: '#ff3b30' }}>WORKOUT</span>
+              </>
+            ) : (
+              workoutPlan.title.toUpperCase()
+            )}
           </h2>
           <div style={{ fontSize: '11px', color: '#8e8e93', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-            <span>{displayName} &bull; Guided 13-min session</span>
+            <span>
+              {displayName} &bull; Guided {Math.max(1, Math.round(TOTAL_DURATION_SEC / 60))}-min session
+            </span>
             {phase !== 'overview' && (
               <button
                 type="button"
@@ -1060,10 +1154,10 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
               </span>
             </div>
             <h3 style={{ fontSize: '22px', fontWeight: 900, margin: '6px 0 6px 0' }}>
-              {DAY_1_WORKOUT.title}
+              {workoutPlan.title}
             </h3>
             <p style={{ fontSize: '13px', color: '#a1a1aa', margin: '0 0 14px 0', lineHeight: 1.45 }}>
-              {DAY_1_WORKOUT.subtitle}
+              {workoutPlan.subtitle}
             </p>
 
             {/* Session-Wide Hands Style Selector (before starting) */}
@@ -1135,11 +1229,27 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
               }}
             >
               <Play size={20} fill="#fff" />
-              Start Day 1
+              {isDay1Workout ? 'Start Day 1' : 'Start Session'}
             </button>
 
             {/* Optional Camera Scoring Toggle for Rounds (or Pro gate after day 30) */}
-            {aiCameraLocked ? (
+            {!hasCameraRounds ? (
+              <div
+                data-testid="workout-practice-session-note"
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  border: '1px solid #262634',
+                  backgroundColor: '#13131b',
+                  color: '#d1d1d6',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                }}
+              >
+                {programsCopy.practiceRoundNotice}
+              </div>
+            ) : aiCameraLocked ? (
               <div
                 data-testid="workout-camera-pro-lock"
                 style={{
@@ -1232,7 +1342,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
               </button>
             )}
 
-            {!aiCameraLocked && useCameraForRounds && (
+            {hasCameraRounds && !aiCameraLocked && useCameraForRounds && (
               <div
                 style={{
                   marginTop: '10px',
@@ -1335,7 +1445,11 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: '14px', fontWeight: 800, color: '#fff' }}>{seg.name}</div>
                       <div style={{ fontSize: '11px', color: '#8e8e93', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {seg.supportsCamera ? 'Optional live camera score' : 'Guided timer · no camera'}
+                        {seg.supportsCamera
+                          ? 'Optional live camera score'
+                          : seg.kind === 'round'
+                            ? programsCopy.practiceRoundNotice
+                            : 'Guided timer · no camera'}
                       </div>
                     </div>
                   </div>
@@ -1356,12 +1470,32 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
         </div>
       )}
 
+      {/* Break pause banner if user paused from the skip sheet */}
+      {pausedForBreak && (phase === 'intro' || (phase === 'active' && isPaused)) && (
+        <div
+          data-testid="break-paused-banner"
+          style={{
+            backgroundColor: '#221a0f',
+            border: '1px solid #5a4318',
+            color: '#ffd166',
+            borderRadius: '12px',
+            padding: '10px 12px',
+            fontSize: '12px',
+            fontWeight: 800,
+            marginBottom: '12px',
+          }}
+        >
+          {skipCopy.pausedForBreakNotice}
+        </div>
+      )}
+
       {/* PHASE 2: SEGMENT INTRO */}
       {phase === 'intro' && (
         <RoundIntro
           segment={currentSegment}
           stepNumber={segmentIndex + 1}
           totalSteps={SEGMENTS.length}
+          language={language}
           gearMode={gearMode}
           cameraEnabled={!aiCameraLocked && useCameraForRounds}
           onToggleCamera={currentSegment.supportsCamera && !aiCameraLocked ? setUseCameraForRounds : undefined}
@@ -1608,12 +1742,12 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
           )}
 
           {/* BOXING ROUNDS:
-              After viewing the mandatory drill demo in RoundIntro,
-              - Subscribed (AI Camera ON): Stand Setup -> Guard Calibration -> Guided Live Scoring.
-              - Without subscription (or camera OFF): keeps the Drill Demo + instructions without camera. */}
-          {currentSegment.supportsCamera && (
+              After viewing the mandatory demo in RoundIntro,
+              - Camera-supported Jab-Cross + Subscribed (AI Camera ON): Stand Setup -> Guard Calibration -> Guided Live Scoring.
+              - Otherwise (practice round, camera OFF, or no subscription): keeps the coach clip / Drill Demo + instructions without camera. */}
+          {currentSegment.kind === 'round' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '12px' }}>
-              {!aiCameraLocked && useCameraForRounds ? (
+              {currentSegment.supportsCamera && !aiCameraLocked && useCameraForRounds ? (
                 <div
                   data-testid="subscribed-live-camera-panel"
                   style={{
@@ -1973,6 +2107,84 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
                 </div>
               ) : (
                 <>
+                  {currentSegment.demo.type === 'coach_clip' && (() => {
+                    const clip = getCoachMoveClip(currentSegment.demo.moveId);
+                    if (!clip) return null;
+                    return (
+                      <div data-testid="active-coach-clip-demo">
+                        <CoachMovePlayer
+                          moves={[clip]}
+                          activeIndex={0}
+                          onChangeIndex={() => undefined}
+                          coachLabel={LIMITLESS_BOXING_MOVESET.coachName}
+                          compact
+                        />
+                        {!currentSegment.supportsCamera && (
+                          <div
+                            data-testid="active-practice-round-notice"
+                            style={{
+                              backgroundColor: '#131317',
+                              border: '1px solid #262634',
+                              borderRadius: '12px',
+                              padding: '10px 12px',
+                              marginTop: '10px',
+                              fontSize: '12px',
+                              fontWeight: 800,
+                              color: '#93c5fd',
+                            }}
+                          >
+                            {programsCopy.practiceRoundNotice}
+                          </div>
+                        )}
+                        <div
+                          style={{
+                            backgroundColor: '#131317',
+                            border: '1px solid #262634',
+                            borderRadius: '12px',
+                            padding: '12px 14px',
+                            marginTop: '10px',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', gap: '8px' }}>
+                            <span style={{ fontSize: '11px', fontWeight: 800, color: '#ff9500', letterSpacing: '0.05em' }}>
+                              ROUND INSTRUCTIONS
+                            </span>
+                            {currentSegment.supportsCamera && !aiCameraLocked && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCameraError(null);
+                                  setUseCameraForRounds(true);
+                                }}
+                                data-testid="active-camera-toggle"
+                                style={{
+                                  minHeight: '32px',
+                                  padding: '3px 10px',
+                                  borderRadius: '8px',
+                                  border: '1px solid #323244',
+                                  backgroundColor: '#1b1b26',
+                                  color: '#e4e4e7',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <CameraOff size={13} />
+                                Turn AI Camera On
+                              </button>
+                            )}
+                          </div>
+                          <p style={{ margin: 0, fontSize: '13px', color: '#d1d1d6', lineHeight: 1.45 }}>
+                            {currentSegment.instructions}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   {currentSegment.demo.type === 'frames' && (
                     <div data-testid="mandatory-round-drill-demo">
                       <DrillDemo
@@ -1996,7 +2208,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
                           <span style={{ fontSize: '11px', fontWeight: 800, color: '#ff9500', letterSpacing: '0.05em' }}>
                             ROUND INSTRUCTIONS
                           </span>
-                          {!aiCameraLocked && (
+                          {currentSegment.supportsCamera && !aiCameraLocked && (
                             <button
                               type="button"
                               onClick={() => {
@@ -2031,7 +2243,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
                     </div>
                   )}
 
-                  {aiCameraLocked && (
+                  {currentSegment.supportsCamera && aiCameraLocked && (
                     <div
                       data-testid="workout-score-pro-screen"
                       style={{
@@ -2082,7 +2294,10 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
             <div style={{ display: 'flex', gap: '8px' }}>
               <button
                 type="button"
-                onClick={() => setIsPaused((p) => !p)}
+                onClick={() => {
+                  setPausedForBreak(false);
+                  setIsPaused((p) => !p);
+                }}
                 data-testid="workout-pause-btn"
                 className="touch-target"
                 style={{
@@ -2155,7 +2370,9 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
                   ? currentSegment.kind === 'round'
                     ? 'Finish Round'
                     : 'Next Segment'
-                  : 'Finish Day 1'}
+                  : isDay1Workout
+                    ? 'Finish Day 1'
+                    : 'Finish Session'}
                 <SkipForward size={16} />
               </button>
             </div>
@@ -2244,7 +2461,9 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
             Great work, {displayName}!
           </h3>
           <p style={{ fontSize: '14px', color: '#a1a1aa', margin: '0 0 18px 0' }}>
-            You completed Day 1 ({formatRoundTimer(TOTAL_DURATION_SEC)} total).
+            {isDay1Workout
+              ? `You completed Day 1 (${formatRoundTimer(TOTAL_DURATION_SEC)} total).`
+              : `You completed ${workoutPlan.title} (${formatRoundTimer(TOTAL_DURATION_SEC)} total).`}
           </p>
 
           <div
@@ -2318,46 +2537,6 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
             </div>
           )}
 
-          {/* Up Next: Day 2 (Coming Soon) */}
-          {(() => {
-            const day2 = getProgramDay(2);
-            if (!day2) return null;
-            return (
-              <div
-                data-testid="workout-complete-day2-preview"
-                style={{
-                  backgroundColor: '#12121a',
-                  border: '1px solid #282838',
-                  borderRadius: '12px',
-                  padding: '12px',
-                  marginBottom: '18px',
-                  textAlign: 'left',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', gap: '8px' }}>
-                  <span style={{ fontSize: '10px', fontWeight: 800, color: '#ff9500', letterSpacing: '0.06em' }}>
-                    NEXT TRAINING SESSION
-                  </span>
-                  <span
-                    style={{
-                      fontSize: '10px',
-                      fontWeight: 800,
-                      color: '#a1a1aa',
-                      backgroundColor: '#1d1d28',
-                      border: '1px solid #323244',
-                      borderRadius: '999px',
-                      padding: '2px 8px',
-                    }}
-                  >
-                    {day2.availabilityLabel}
-                  </span>
-                </div>
-                <div style={{ fontSize: '15px', fontWeight: 800, color: '#fff' }}>{day2.title}</div>
-                <div style={{ fontSize: '12px', color: '#8e8e93', marginTop: '2px' }}>{day2.focus}</div>
-              </div>
-            );
-          })()}
-
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <button
               type="button"
@@ -2381,7 +2560,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
               }}
             >
               <RotateCcw size={18} />
-              Repeat Day 1
+              {isDay1Workout ? 'Repeat Day 1' : 'Repeat Session'}
             </button>
             {onBackHome && (
               <button
@@ -2406,6 +2585,19 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
           </div>
         </div>
       )}
+
+      <SkipReasonSheet
+        open={showSkipSheet}
+        language={language}
+        onSelectReason={handleSelectSkipReason}
+        onKeepGoing={handleKeepGoingFromSkipSheet}
+      />
+
+      <PainSafetyModal
+        open={showPainSafety}
+        language={language}
+        onExit={handleExitAfterPainSafety}
+      />
 
       {/* Accessible Stop Workout Confirmation Dialog (timer is paused immediately upon opening) */}
       {showStopConfirm && (

@@ -1,4 +1,6 @@
 import type { FixKey } from '../live/formScore';
+import type { ProgramLevel } from '../data/programs';
+import type { SkipReasonId } from './skipReasons';
 
 export type Language = 'en' | 'ta';
 
@@ -115,3 +117,179 @@ export function speechForFix(key: FixKey, lang: Language): string {
 export function speechLocale(lang: Language): string {
   return lang === 'ta' ? 'ta-IN' : 'en-IN';
 }
+
+export interface ProgramsCopy {
+  sectionTitle: string;
+  sectionSubtitle: string;
+  durationAndDrills: string;
+  viewProgram: string;
+  backToPrograms: string;
+  whatYouWillLearn: string;
+  sessionsHeading: string;
+  weekLabel: (week: 1 | 2) => string;
+  sessionsProgress: (done: number, total: number) => string;
+  sessionLabel: (n: number) => string;
+  startSession: (n: number) => string;
+  doneBadge: string;
+  nextBadge: string;
+  upcomingBadge: string;
+  roundsCount: (n: number) => string;
+  practiceRoundNotice: string;
+  practiceRoundSubtext: string;
+  levels: Record<ProgramLevel, string>;
+  programNames: Record<string, string>;
+  programSummaries: Record<string, string>;
+  drillLabels: Record<string, string>;
+  drillOneLiners: Record<string, string>;
+}
+
+export const PROGRAMS_COPY: Record<Language, ProgramsCopy> = {
+  en: {
+    sectionTitle: 'Programs',
+    sectionSubtitle: '2-week structured tracks with real Limitless Boxing coach clips',
+    durationAndDrills: '2 weeks · 3 drills',
+    viewProgram: 'View program',
+    backToPrograms: 'Back to programs',
+    whatYouWillLearn: 'What you will learn',
+    sessionsHeading: '6 Sessions',
+    weekLabel: (week) => `Week ${week}`,
+    sessionsProgress: (done, total) => `${done}/${total} sessions`,
+    sessionLabel: (n) => `Session ${n}`,
+    startSession: (n) => `Start session ${n}`,
+    doneBadge: 'Done',
+    nextBadge: 'Next',
+    upcomingBadge: 'Up next',
+    roundsCount: (n) => `${n} rounds`,
+    practiceRoundNotice: 'Practice round: follow the coach clip',
+    practiceRoundSubtext: 'No live camera score — match the coach video and focus on clean form.',
+    levels: {
+      Beginner: 'Beginner',
+      'Beginner+': 'Beginner+',
+      Intermediate: 'Intermediate',
+    },
+    programNames: {
+      'boxing-foundations': 'Boxing Foundations',
+      'hooks-and-pivots': 'Hooks & Pivots',
+      'defence-and-counter': 'Defence & Counter',
+    },
+    programSummaries: {
+      'boxing-foundations': 'Build a tight high guard, light footwork, and crisp 1-2 straight punches.',
+      'hooks-and-pivots': 'Learn tight lead hooks, pivot angles, and smooth weight-shift counters.',
+      'defence-and-counter': 'Evade off the centerline with side-steps, weight shifts, and sharp 1-2s.',
+    },
+    drillLabels: {
+      'lb-move-1-stance': 'Stance',
+      'lb-move-2-footwork': 'Footwork',
+      'lb-move-3-jab-cross': 'Jab-Cross',
+      'lb-move-4-lead-hook': 'Lead Hook Pivot',
+      'lb-move-5-weight-shift': 'Weight Shift Counter',
+      'lb-move-6-sidestep': 'Side-step Counter',
+    },
+    drillOneLiners: {
+      'lb-move-1-stance': 'Balanced orthodox stance, chin tucked, and tight high guard.',
+      'lb-move-2-footwork': 'Light double-leg step-and-slide without crossing your feet.',
+      'lb-move-3-jab-cross': 'Crisp straight 1-2 punches with hip rotation and fast guard return.',
+      'lb-move-4-lead-hook': '90-degree lead hook driven by hip and lead-foot rotation.',
+      'lb-move-5-weight-shift': 'Load into your legs off-line and uncoil into a sharp counter.',
+      'lb-move-6-sidestep': 'Explode off the centerline laterally and return an angled hook.',
+    },
+  },
+  ta: {
+    sectionTitle: 'பயிற்சி திட்டங்கள்',
+    sectionSubtitle: 'லிமிட்லெஸ் பாக்சிங் பயிற்சியாளர் வீடியோக்களுடன் 2 வார திட்டங்கள்',
+    durationAndDrills: '2 வாரங்கள் · 3 பயிற்சிகள்',
+    viewProgram: 'திட்டத்தை பார்',
+    backToPrograms: 'திட்டங்களுக்கு திரும்பு',
+    whatYouWillLearn: 'நீங்கள் கற்றுக்கொள்வது',
+    sessionsHeading: '6 அமர்வுகள்',
+    weekLabel: (week) => `வாரம் ${week}`,
+    sessionsProgress: (done, total) => `${done}/${total} அமர்வுகள்`,
+    sessionLabel: (n) => `அமர்வு ${n}`,
+    startSession: (n) => `அமர்வு ${n} தொடங்கு`,
+    doneBadge: 'முடிந்தது',
+    nextBadge: 'அடுத்தது',
+    upcomingBadge: 'வரவிருப்பது',
+    roundsCount: (n) => `${n} சுற்றுகள்`,
+    practiceRoundNotice: 'பயிற்சி சுற்று: பயிற்சியாளர் வீடியோவைப் பின்தொடரவும்',
+    practiceRoundSubtext: 'நேரடி கேமரா மதிப்பெண் இல்லை — பயிற்சியாளர் வீடியோவைப் பார்த்து வடிவத்தில் கவனம் செலுத்துங்கள்.',
+    levels: {
+      Beginner: 'தொடக்க நிலை',
+      'Beginner+': 'தொடக்க நிலை+',
+      Intermediate: 'நடுத்தர நிலை',
+    },
+    programNames: {
+      'boxing-foundations': 'பாக்சிங் அடிப்படைகள்',
+      'hooks-and-pivots': 'ஹூக் மற்றும் பிவட்',
+      'defence-and-counter': 'தற்காப்பு மற்றும் எதிர் தாக்குதல்',
+    },
+    programSummaries: {
+      'boxing-foundations': 'உறுதியான ஹை கார்ட், இலகுவான கால் நகர்வு, மற்றும் நேர் 1-2 குத்துகளைப் பழகுங்கள்.',
+      'hooks-and-pivots': 'துல்லியமான லீட் ஹூக், பிவட் கோணங்கள் மற்றும் எடை மாற்ற எதிர் குத்துகளைக் கற்றுக்கொள்ளுங்கள்.',
+      'defence-and-counter': 'பக்கவாட்டு நகர்வு, எடை மாற்றம் மற்றும் கூர்மையான 1-2 எதிர் குத்துகளைப் பயிற்சி செய்யுங்கள்.',
+    },
+    drillLabels: {
+      'lb-move-1-stance': 'நிலைப்பாடு (ஸ்டான்ஸ்)',
+      'lb-move-2-footwork': 'கால் நகர்வு',
+      'lb-move-3-jab-cross': 'ஜாப்-கிராஸ்',
+      'lb-move-4-lead-hook': 'லீட் ஹூக் பிவட்',
+      'lb-move-5-weight-shift': 'எடை மாற்ற எதிர் குத்து',
+      'lb-move-6-sidestep': 'பக்கவாட்டு எதிர் தாக்குதல்',
+    },
+    drillOneLiners: {
+      'lb-move-1-stance': 'சமநிலையான நிலைப்பாடு, தாடை கீழே, மற்றும் உயர்ந்த கார்ட்.',
+      'lb-move-2-footwork': 'கால்களைக் குறுக்கிடாமல் இலகுவான முன்னும் பின்னும் நகர்வு.',
+      'lb-move-3-jab-cross': 'இடுப்பு சுழற்சியுடன் வேகமான 1-2 நேர் குத்துகள் மற்றும் கார்ட் திரும்பல்.',
+      'lb-move-4-lead-hook': 'இடுப்பு மற்றும் முன் கால் சுழற்சியுடன் 90 டிகிரி லீட் ஹூக்.',
+      'lb-move-5-weight-shift': 'கால்களில் எடையை மாற்றி கூர்மையான எதிர் குத்து வீசுதல்.',
+      'lb-move-6-sidestep': 'நேர்கோட்டிலிருந்து பக்கவாட்டில் நகர்ந்து கோண ஹூக் அடித்தல்.',
+    },
+  },
+};
+
+export interface SkipSheetCopy {
+  title: string;
+  subtitle: string;
+  reasons: Record<SkipReasonId, string>;
+  keepGoing: string;
+  safetyTitle: string;
+  safetyMessage: string;
+  safetyExit: string;
+  pausedForBreakNotice: string;
+}
+
+export const SKIP_SHEET_COPY: Record<Language, SkipSheetCopy> = {
+  en: {
+    title: 'Why are you skipping?',
+    subtitle: 'Saved locally on your device only.',
+    reasons: {
+      need_break: 'Need a break',
+      too_difficult: 'Too difficult',
+      no_space_or_equipment: 'No space or equipment',
+      pain_or_discomfort: 'Pain or discomfort',
+      something_else: 'Something else',
+    },
+    keepGoing: 'Keep going',
+    safetyTitle: 'Stop & Rest',
+    safetyMessage:
+      'Stop immediately if you feel pain, dizziness, or shortness of breath. Rest now and see a doctor if pain continues.',
+    safetyExit: 'Exit Session',
+    pausedForBreakNotice: 'Session paused for a break. Resume whenever you are ready.',
+  },
+  ta: {
+    title: 'ஏன் தவிர்க்கிறீர்கள்?',
+    subtitle: 'இந்த சாதனத்தில் மட்டுமே உள்ளூரில் சேமிக்கப்படும்.',
+    reasons: {
+      need_break: 'சிறு ஓய்வு தேவை',
+      too_difficult: 'மிகக் கடினமாக உள்ளது',
+      no_space_or_equipment: 'இடம் அல்லது உபகரணம் இல்லை',
+      pain_or_discomfort: 'வலி அல்லது அசௌகரியம்',
+      something_else: 'வேறு காரணம்',
+    },
+    keepGoing: 'தொடரவும்',
+    safetyTitle: 'நிறுத்தி ஓய்வெடுங்கள்',
+    safetyMessage:
+      'வலி, தலைச்சுற்றல் அல்லது மூச்சுத் திணறல் ஏற்பட்டால் உடனடியாக நிறுத்துங்கள். இப்போது ஓய்வெடுத்து, வலி தொடர்ந்தால் மருத்துவரை அணுகவும்.',
+    safetyExit: 'பயிற்சியிலிருந்து வெளியேறு',
+    pausedForBreakNotice: 'ஓய்வுக்காக அமர்வு இடைநிறுத்தப்பட்டது. தயாரானதும் தொடரவும்.',
+  },
+};

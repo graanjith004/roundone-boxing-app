@@ -1,14 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, CameraOff, Pause, Play, SkipForward, Smartphone, Square } from 'lucide-react';
+import { Camera, CameraOff, Pause, Play, SkipForward, Smartphone, Square, Video } from 'lucide-react';
 import { WorkoutSegment, resolvePublicUrl } from '../data/workouts';
+import { LIMITLESS_BOXING_MOVESET } from '../data/clubs';
+import { getCoachMoveClip } from '../data/programs';
+import { Language, PROGRAMS_COPY } from '../lib/i18n';
 import { formatRoundTimer } from '../live/audio';
 import { DEFAULT_GEAR_MODE, GearMode, resolveDrillIdForGear } from '../lib/userProfile';
+import { CoachMovePlayer } from './CoachMovePlayer';
 import { ExerciseAnimation } from './ExerciseAnimation';
 
 export interface RoundIntroProps {
   segment: WorkoutSegment;
   stepNumber: number;
   totalSteps: number;
+  language?: Language;
   gearMode?: GearMode;
   cameraEnabled?: boolean;
   onToggleCamera?: (enabled: boolean) => void;
@@ -33,6 +38,7 @@ export const RoundIntro: React.FC<RoundIntroProps> = ({
   segment,
   stepNumber,
   totalSteps,
+  language = 'en',
   gearMode = DEFAULT_GEAR_MODE,
   cameraEnabled = false,
   onToggleCamera,
@@ -44,6 +50,7 @@ export const RoundIntro: React.FC<RoundIntroProps> = ({
   const [looping, setLooping] = useState(true);
   const [userSelectedMove, setUserSelectedMove] = useState(false);
   const [missingImages, setMissingImages] = useState<Record<string, boolean>>({});
+  const programsCopy = PROGRAMS_COPY[language] ?? PROGRAMS_COPY.en;
 
   // Reset frame index whenever segment or gear changes
   useEffect(() => {
@@ -54,7 +61,11 @@ export const RoundIntro: React.FC<RoundIntroProps> = ({
   }, [segment.id, gearMode]);
 
   const itemCount =
-    segment.demo.type === 'frames' ? segment.demo.frames.length : segment.demo.moves.length;
+    segment.demo.type === 'frames'
+      ? segment.demo.frames.length
+      : segment.demo.type === 'card'
+        ? segment.demo.moves.length
+        : 1;
 
   useEffect(() => {
     // When user clicks an individual warm-up / cool-down exercise, stay locked on that exercise
@@ -115,7 +126,23 @@ export const RoundIntro: React.FC<RoundIntroProps> = ({
       </h3>
 
       {/* Big Looping Demo */}
-      {segment.demo.type === 'frames' ? (
+      {segment.demo.type === 'coach_clip' ? (
+        <div data-testid="round-intro-coach-clip" style={{ marginBottom: '14px' }}>
+          {(() => {
+            const clip = getCoachMoveClip(segment.demo.moveId);
+            if (!clip) return null;
+            return (
+              <CoachMovePlayer
+                moves={[clip]}
+                activeIndex={0}
+                onChangeIndex={() => undefined}
+                coachLabel={LIMITLESS_BOXING_MOVESET.coachName}
+                compact
+              />
+            );
+          })()}
+        </div>
+      ) : segment.demo.type === 'frames' ? (
         <div data-testid="round-intro-frames" style={{ marginBottom: '14px' }}>
           {(() => {
             const frames = segment.demo.frames;
@@ -402,6 +429,33 @@ export const RoundIntro: React.FC<RoundIntroProps> = ({
           {segment.instructions}
         </p>
       </div>
+
+      {/* Practice round notice when camera scoring is OFF for non-Jab-Cross drills */}
+      {segment.kind === 'round' && !segment.supportsCamera && (
+        <div
+          data-testid="practice-round-notice"
+          style={{
+            marginBottom: '14px',
+            padding: '10px 12px',
+            borderRadius: '12px',
+            border: '1px solid #262634',
+            backgroundColor: '#161620',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+          }}
+        >
+          <Video size={18} color="#60a5fa" style={{ flexShrink: 0 }} />
+          <div>
+            <div style={{ fontSize: '13px', fontWeight: 800, color: '#ffffff' }}>
+              {programsCopy.practiceRoundNotice}
+            </div>
+            <div style={{ fontSize: '11px', color: '#a1a1aa' }}>
+              {programsCopy.practiceRoundSubtext}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Optional live camera toggle ONLY for boxing rounds */}
       {segment.supportsCamera && onToggleCamera && (

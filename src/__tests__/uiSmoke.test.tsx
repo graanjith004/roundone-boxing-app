@@ -9,6 +9,7 @@ import { LiveCoachScreen } from '../screens/LiveCoachScreen';
 import { WorkoutScreen } from '../screens/WorkoutScreen';
 import { TalkToCoachScreen } from '../screens/TalkToCoachScreen';
 import { Navigation } from '../components/Navigation';
+import { getProgramById } from '../data/programs';
 import { StorageLike, setSubscriptionStatus } from '../lib/plan';
 import { ClubMembership } from '../lib/clubMembership';
 
@@ -190,20 +191,36 @@ describe('UI render smoke tests', () => {
     expect(limitlessHtml).toContain('Side-Step Escape &amp; Counter Hook');
   });
 
-  it('TrainScreen houses Pre-Session Health Check, Day 1 at 1/7 (14%), gear toggle, and Day 2 Coming Soon', () => {
+  it('TrainScreen renders 3 program cards, no Coming Soon, and keeps Health Check + Voice Coach Setting', () => {
     const html = renderToStaticMarkup(
       <TrainScreen planStatus={active} userName="Rajith" onFinishLiveRound={noop} onOpenPlans={noop} />,
     );
     expect(html).toContain('data-testid="train-hub-screen"');
     expect(html).toContain('data-testid="health-disclaimer-card"');
-    expect(html).toContain('Demo + AI Cam');
-    expect(html).toContain('1/7 segments (14%)');
+    expect(html).toContain('data-testid="programs-section"');
+    expect(html).toContain('data-testid="program-card-boxing-foundations"');
+    expect(html).toContain('data-testid="program-card-hooks-and-pivots"');
+    expect(html).toContain('data-testid="program-card-defence-and-counter"');
+    expect(html).toContain('2 weeks · 3 drills');
+    expect(html).toContain('0/6 sessions');
+    expect(html).toContain('View program');
+    expect(html).not.toContain('Coming Soon');
 
-    const freeHtml = renderToStaticMarkup(
-      <TrainScreen planStatus={expired} onFinishLiveRound={noop} onOpenPlans={noop} />,
+    const detailHtml = renderToStaticMarkup(
+      <TrainScreen
+        planStatus={active}
+        userName="Rajith"
+        initialProgramId="hooks-and-pivots"
+        onFinishLiveRound={noop}
+        onOpenPlans={noop}
+      />,
     );
-    expect(freeHtml).toContain('Demo only');
-    expect(freeHtml).not.toContain('Demo + AI Cam');
+    expect(detailHtml).toContain('data-testid="program-detail-hooks-and-pivots"');
+    expect(detailHtml).toContain('What you will learn');
+    expect(detailHtml).toContain('clubs/limitless-boxing/04-lead-hook-pivot.jpg');
+    expect(detailHtml).toContain('Start session 1');
+    expect(detailHtml).toContain('Session 6');
+    expect(detailHtml).not.toContain('Coming Soon');
   });
 
   it('Navigation adapts cleanly between Boxer division and Coach division with center dark FAB', () => {
@@ -240,6 +257,22 @@ describe('UI render smoke tests', () => {
       <WorkoutScreen planStatus={active} gearMode="bare" initialSegmentIndex={1} startImmediately onOpenPlans={noop} />,
     );
     expect(bare).toContain('drills/jab-cross/frame-1.png');
+
+    const day1Overview = renderToStaticMarkup(
+      <WorkoutScreen planStatus={active} onOpenPlans={noop} />,
+    );
+    expect(day1Overview).toContain('DAY 1');
+    expect(day1Overview).toContain('Day 1: Boxing Foundations');
+    expect(day1Overview).toContain('Start Day 1');
+    expect(day1Overview).not.toContain('Coming Soon');
+
+    const hooksWorkout = getProgramById('hooks-and-pivots')!.sessions[0].workout;
+    const hooksIntro = renderToStaticMarkup(
+      <WorkoutScreen workout={hooksWorkout} planStatus={active} initialSegmentIndex={1} startImmediately onOpenPlans={noop} />,
+    );
+    expect(hooksIntro).toContain('Practice round: follow the coach clip');
+    expect(hooksIntro).toContain('clubs/limitless-boxing/04-lead-hook-pivot.mp4');
+    expect(hooksIntro).not.toContain('Live AI Camera Score: ON');
 
     const coachTalk = renderToStaticMarkup(
       <TalkToCoachScreen planStatus={active} onOpenPlans={noop} onBackHome={noop} />,

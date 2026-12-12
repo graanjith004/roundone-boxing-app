@@ -1,17 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import {
-  PROGRAM_TOTAL_DAYS,
-  TRAINING_PROGRAM_14_DAYS,
-  canStartProgramDay,
-  getProgramDay,
+  BOXING_FOUNDATIONS_PROGRAM_ID,
+  TRAINING_PROGRAMS,
+  getProgramById,
   groupWorkoutSections,
-} from '../../data/program';
+} from '../../data/programs';
+import { DAY_1_WORKOUT } from '../../data/workouts';
 import {
+  PROGRAM_PROGRESS_STORAGE_KEY,
   StorageLike,
-  getDayProgress,
-  getProgramOverviewStats,
+  getProgramProgressSummary,
+  getSessionResumeSegmentIndex,
   loadProgramProgress,
   markDayCompleted,
+  markProgramSessionCompleted,
+  markProgramSessionSegmentCompleted,
   markSegmentCompleted,
   resetDaySegmentProgress,
 } from '../programProgress';
@@ -21,72 +24,86 @@ function mem(): StorageLike {
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) };
 }
 
-const day1 = getProgramDay(1)!;
-const ids = day1.workout!.segments.map((s) => s.id);
+const foundations = getProgramById(BOXING_FOUNDATIONS_PROGRAM_ID)!;
+const day1Ids = DAY_1_WORKOUT.segments.map((s) => s.id);
 
-describe('14-day program structure', () => {
-  it('defines exactly 14 sequential days', () => {
-    expect(PROGRAM_TOTAL_DAYS).toBe(14);
-    expect(TRAINING_PROGRAM_14_DAYS.map((d) => d.dayNumber)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
-  });
-
-  it('Day 1 is available with warm-up, main workout, and cool-down', () => {
-    expect(canStartProgramDay(day1)).toBe(true);
-    const g = groupWorkoutSections(day1.workout!);
+describe('Programs structure & Day 1 grouping', () => {
+  it('defines 3 structured programs with 6 sessions each', () => {
+    expect(TRAINING_PROGRAMS).toHaveLength(3);
+    expect(foundations.sessions[0].workout).toBe(DAY_1_WORKOUT);
+    const g = groupWorkoutSections(DAY_1_WORKOUT);
     expect(g.warmup.length).toBeGreaterThan(0);
     expect(g.mainWorkout.some((s) => s.kind === 'round')).toBe(true);
     expect(g.cooldown.length).toBeGreaterThan(0);
     expect(g.totalSec).toBe(780);
   });
-
-  it('Day 2 is Coming Soon and Days 2–14 cannot be started', () => {
-    const day2 = getProgramDay(2)!;
-    expect(day2.status).toBe('coming_soon');
-    expect(day2.availabilityLabel).toBe('Coming Soon');
-    for (const d of TRAINING_PROGRAM_14_DAYS.slice(1)) {
-      expect(canStartProgramDay(d)).toBe(false);
-    }
-    expect(canStartProgramDay(undefined)).toBe(false);
-  });
 });
 
-describe('Day progress tracking & persistence', () => {
-  it('updates progress per completed segment and persists across reload', () => {
+describe('Per-program progress tracking & Day 1 compatibility', () => {
+  it('counts existing Day 1 completion as Boxing Foundations session 1 (1/6)', () => {
     const st = mem();
-    markSegmentCompleted(1, day1.id, 'warmup', ids, st);
-    const p = getDayProgress(loadProgramProgress(st), day1);
-    expect(p.completedCount).toBe(1);
-    expect(p.totalCount).toBe(7);
-    expect(p.percent).toBe(14);
-    expect(p.isInProgress).toBe(true);
-    expect(p.resumeSegmentIndex).toBe(1);
+    st.setItem(
+      PROGRAM_PROGRESS_STORAGE_KEY,
+      JSON.stringify({
+        completedDays: [1],
+        completedSegmentsByDay: { 'day-1': day1Ids },
+        lastUpdatedAt: '2026-12-10T10:00:00.000Z',
+      }),
+    );
+
+    const prog = loadProgramProgress(st);
+    const summary = getProgramProgressSummary(prog, foundations);
+    expect(summary.completedCount).toBe(1);
+    expect(summary.totalCount).toBe(6);
+    expect(summary.completedSessionNumbers).toEqual([1]);
+    expect(summary.nextSessionNumber).toBe(2);
   });
 
-  it('marks Day 1 complete after all segments and updates overview', () => {
+  it('tracks segments and sessions independently per program', () => {
     const st = mem();
-    for (const id of ids) markSegmentCompleted(1, day1.id, id, ids, st);
-    const prog = loadProgramProgress(st);
-    expect(prog.completedDays).toEqual([1]);
-    expect(getDayProgress(prog, day1).isCompleted).toBe(true);
-    const ov = getProgramOverviewStats(prog);
-    expect(ov.completedDaysCount).toBe(1);
-    expect(ov.nextDay?.dayNumber).toBe(2);
+    const hooks = getProgramById('hooks-and-pivots')!;
+    const s1 = hooks.sessions[0].workout;
+    const s1Ids = s1.segments.map((s) => s.id);
+
+    markProgramSessionSegmentCompleted(hooks.id, 1, s1.id, s1Ids[0], s1Ids, st);
+    let prog = loadProgramProgress(st);
+    expect(getSessionResumeSegmentIndex(prog, s1.id, s1.segments)).toBe(1);
+    expect(getProgramProgressSummary(prog, hooks).completedCount).toBe(0);
+
+    markProgramSessionCompleted(hooks.id, 1, s1.id, s1Ids, st);
+    markProgramSessionCompleted(hooks.id, 2, hooks.sessions[1].workout.id, s1Ids, st);
+    prog = loadProgramProgress(st);
+
+    const hooksSummary = getProgramProgressSummary(prog, hooks);
+    expect(hooksSummary.completedCount).toBe(2);
+    expect(hooksSummary.totalCount).toBe(6);
+    expect(hooksSummary.nextSessionNumber).toBe(3);
+
+    // Other programs remain at 0/6
+    expect(getProgramProgressSummary(prog, foundations).completedCount).toBe(0);
   });
 
-  it('markDayCompleted and reset behave correctly; day completion survives segment reset', () => {
+  it('keeps legacy markSegmentCompleted / markDayCompleted / resetDaySegmentProgress synced', () => {
     const st = mem();
-    markDayCompleted(1, day1.id, ids, st);
-    resetDaySegmentProgress(day1.id, st);
-    const prog = loadProgramProgress(st);
+    for (const id of day1Ids) markSegmentCompleted(1, DAY_1_WORKOUT.id, id, day1Ids, st);
+    let prog = loadProgramProgress(st);
     expect(prog.completedDays).toEqual([1]);
-    expect(prog.completedSegmentsByDay[day1.id]).toBeUndefined();
+    expect(getProgramProgressSummary(prog, foundations).completedCount).toBe(1);
+
+    markDayCompleted(1, DAY_1_WORKOUT.id, day1Ids, st);
+    resetDaySegmentProgress(DAY_1_WORKOUT.id, st);
+    prog = loadProgramProgress(st);
+    expect(prog.completedDays).toEqual([1]);
+    expect(prog.completedSegmentsByDay[DAY_1_WORKOUT.id]).toBeUndefined();
   });
 
   it('ignores corrupted storage safely', () => {
     const st = mem();
-    st.setItem('roundone_program_progress_v1', '{bad json');
+    st.setItem(PROGRAM_PROGRESS_STORAGE_KEY, '{bad json');
     expect(loadProgramProgress(st).completedDays).toEqual([]);
-    st.setItem('roundone_program_progress_v1', JSON.stringify({ completedDays: [1, 99, 'x', 1] }));
-    expect(loadProgramProgress(st).completedDays).toEqual([1]);
+    st.setItem(PROGRAM_PROGRESS_STORAGE_KEY, JSON.stringify({ completedDays: [1, 99, 'x', 1] }));
+    const prog = loadProgramProgress(st);
+    expect(prog.completedDays).toEqual([1]);
+    expect(getProgramProgressSummary(prog, foundations).completedCount).toBe(1);
   });
 });

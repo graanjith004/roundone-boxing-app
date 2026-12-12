@@ -21,6 +21,10 @@ export type SegmentDemo =
       badge: string;
       title: string;
       moves: WorkoutMove[];
+    }
+  | {
+      type: 'coach_clip';
+      moveId: string;
     };
 
 export interface VoiceCue {
