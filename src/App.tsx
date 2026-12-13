@@ -224,7 +224,12 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
             return toBoxingClubModel(cDoc, vids);
           }),
         );
-        setAccessibleClubs(models);
+        // Limitless Boxing is a bundled partner club with local video assets.
+        // Keep it available if a deployment has not seeded its Firestore club
+        // document yet; a present disabled document is still excluded above.
+        setAccessibleClubs(
+          models.length > 0 ? models : [LIMITLESS_BOXING_CLUB],
+        );
       } catch {
         setAccessibleClubs([LIMITLESS_BOXING_CLUB]);
       }
