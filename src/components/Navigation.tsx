@@ -133,15 +133,16 @@ export const Navigation: React.FC<NavigationProps> = ({
         justifyContent: 'space-around',
         alignItems: 'center',
         padding: '6px 8px 10px 8px',
-        zIndex: 50,
+        zIndex: 60,
+        pointerEvents: 'auto',
       }}
     >
       <div
         style={{
           width: '100%',
           maxWidth: '480px',
-          display: 'flex',
-          justifyContent: 'space-around',
+          display: 'grid',
+          gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))`,
           alignItems: 'center',
         }}
       >
@@ -176,6 +177,10 @@ export const Navigation: React.FC<NavigationProps> = ({
                     : '0 10px 22px rgba(17, 19, 24, 0.28)',
                   transition: 'transform 0.15s ease, background-color 0.15s ease',
                   flexShrink: 0,
+                  justifySelf: 'center',
+                  position: 'relative',
+                  zIndex: 2,
+                  touchAction: 'manipulation',
                 }}
               >
                 {tab.icon}
@@ -195,8 +200,9 @@ export const Navigation: React.FC<NavigationProps> = ({
               onClick={() => onSelectTab(tab.id)}
               style={{
                 flex: 1,
-                minHeight: '46px',
-                minWidth: 0,
+                width: '100%',
+                minHeight: '52px',
+                minWidth: '48px',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
@@ -207,6 +213,9 @@ export const Navigation: React.FC<NavigationProps> = ({
                 color: tab.locked ? '#cbd5e1' : isActive ? '#2557ff' : '#8a94a6',
                 transition: 'color 0.15s ease',
                 padding: '2px 2px',
+                position: 'relative',
+                zIndex: 1,
+                touchAction: 'manipulation',
               }}
             >
               <div
