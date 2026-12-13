@@ -8,9 +8,11 @@ import {
   CreditCard,
   ExternalLink,
   Gauge,
+  Lock,
   MapPin,
   Pause,
   Play,
+  Sparkles,
   Video,
   Volume2,
   VolumeX,
@@ -42,6 +44,17 @@ import {
   saveCoachSoundPreference,
   shouldAutoUnmuteOnFirstTap,
 } from '../lib/coachSound';
+import {
+  COACH_LADDER_ORDER,
+  COACH_PAYMENT_TRUST_LINE,
+  COMING_SOON_IN_COUNTRY_MESSAGE,
+  PricingRegion,
+  formatPrice,
+  getPrices,
+  priceForUser,
+} from '../config/pricing';
+import { SUBSCRIBE_TO_JOIN_CLUB_MESSAGE } from '../lib/featureAccess';
+import { formatShortUtcDate, getHomeClubSwitchStatus } from '../lib/clubInvites';
 
 type MemberSubTab = 'videos' | 'parts';
 
@@ -53,8 +66,22 @@ interface ClubsScreenProps {
   availableClubs?: readonly BoxingClub[];
   /** Optional callback when user joins a club (triggers Firestore membership + consent prompt). */
   onJoinClubInCloud?: (club: BoxingClub) => Promise<void> | void;
+  /** Optional callback when user leaves their home club. */
+  onLeaveClubInCloud?: (club: BoxingClub) => Promise<void> | void;
   /** Optional initial club ID to display. */
   initialClubId?: string | null;
+  /** Regional pricing tier derived from user's country. */
+  region?: PricingRegion;
+  /** True only for active subscribers (not trial, not expired). */
+  isSubscriber?: boolean;
+  /** ISO timestamp of the last home club join/switch/leave. */
+  homeClubChangedAt?: string | null;
+  /** True when user is exempt from the 30-day switch limit (removed or club disabled). */
+  clubSwitchExempt?: boolean;
+  /** Whether the monthly coach credit has already been used this calendar month. */
+  creditUsedThisMonth?: boolean;
+  /** Callback to navigate to PlansScreen when non-subscribers tap "Subscribe to join this club". */
+  onOpenPlans?: () => void;
 }
 
 const VIDEO_CATEGORIES: readonly (ClubVideoCategory | 'All')[] = [
@@ -71,15 +98,19 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   onActivityLogged,
   availableClubs,
   onJoinClubInCloud,
+  onLeaveClubInCloud,
   initialClubId = null,
+  region = 'IN',
+  isSubscriber = false,
+  homeClubChangedAt = null,
+  clubSwitchExempt = false,
+  creditUsedThisMonth = false,
+  onOpenPlans,
 }) => {
-  // Normal users see ONLY Limitless Boxing + any club a coach explicitly invited them to.
+  // Normal users see ONLY active clubs (Limitless Boxing + any active club a coach invited them to).
   const accessibleClubs = useMemo(() => {
-    const list =
-      availableClubs && availableClubs.length > 0
-        ? [...availableClubs]
-        : [LIMITLESS_BOXING_CLUB];
-    return list;
+    const source = availableClubs !== undefined ? availableClubs : [LIMITLESS_BOXING_CLUB];
+    return source.filter((c) => c.status !== 'disabled');
   }, [availableClubs]);
 
   const defaultClubId =
@@ -116,7 +147,8 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   const [playAllMoves, setPlayAllMoves] = useState<boolean>(false);
   const [completedVideoIds, setCompletedVideoIds] = useState<string[]>(() => loadCompletedClubVideos());
   const [justLoggedBanner, setJustLoggedBanner] = useState<string | null>(null);
-  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [selectedPlanId] = useState<string | null>(null);
   const activeVideoRef = useRef<HTMLVideoElement | null>(null);
   const videoInteractedRef = useRef<boolean>(false);
 
@@ -188,18 +220,50 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   };
 
   const handleJoinCurrentClub = async (planId?: string) => {
-    const next = joinClub(currentClub.id, planId, undefined, new Date(), currentClub);
-    onMembershipChange(next);
-    setJustLoggedBanner(`Joined ${currentClub.name}.`);
-    await onJoinClubInCloud?.(currentClub);
+    setJoinError(null);
+    if (currentClub.status === 'disabled') {
+      setJoinError('This club is no longer active.');
+      return;
+    }
+    try {
+      await onJoinClubInCloud?.(currentClub);
+      const next = joinClub(currentClub.id, planId, undefined, new Date(), currentClub);
+      onMembershipChange(next);
+      setJustLoggedBanner(`Joined ${currentClub.name}.`);
+    } catch (err) {
+      setJoinError(err instanceof Error ? err.message : 'Could not join this club.');
+    }
   };
 
-  const handleLeaveClub = () => {
-    leaveClub();
-    onMembershipChange(null);
-    setActiveVideo(null);
-    setJustLoggedBanner(null);
+  const handleLeaveClub = async () => {
+    setJoinError(null);
+    if (!clubSwitchExempt) {
+      const switchStatus = getHomeClubSwitchStatus(homeClubChangedAt);
+      if (!switchStatus.allowed && switchStatus.nextAllowedAt) {
+        setJoinError(
+          `You can leave or switch your home club after ${formatShortUtcDate(switchStatus.nextAllowedAt)}.`,
+        );
+        return;
+      }
+    }
+    try {
+      await onLeaveClubInCloud?.(currentClub);
+      leaveClub();
+      onMembershipChange(null);
+      setActiveVideo(null);
+      setJustLoggedBanner(null);
+    } catch (err) {
+      setJoinError(err instanceof Error ? err.message : 'Could not leave this club.');
+    }
   };
+
+  const regionalPrices = getPrices(region);
+  const homeClubSwitchStatus = clubSwitchExempt
+    ? { allowed: true, nextAllowedAt: null, daysRemaining: 0 }
+    : getHomeClubSwitchStatus(homeClubChangedAt);
+  const nextClubChangeDateLabel = homeClubSwitchStatus.nextAllowedAt
+    ? formatShortUtcDate(homeClubSwitchStatus.nextAllowedAt)
+    : null;
 
   // =========================================================================
   // 1. ACTIVE VIDEO PLAYER (Coach clip, YouTube embed, or Drive link)
@@ -543,6 +607,29 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
     );
   }
 
+  if (accessibleClubs.length === 0) {
+    return (
+      <div
+        data-testid="no-active-clubs"
+        style={{ padding: '24px 18px 104px 18px', maxWidth: '480px', margin: '0 auto' }}
+      >
+        <div
+          style={{
+            backgroundColor: '#ffffff',
+            border: '1px solid #eceff5',
+            borderRadius: '20px',
+            padding: '20px',
+            textAlign: 'center',
+            fontSize: '13px',
+            color: '#64748b',
+          }}
+        >
+          No active boxing clubs available right now.
+        </div>
+      </div>
+    );
+  }
+
   // =========================================================================
   // 2. SINGLE CLUB PAGE (Limitless Boxing or Coach-Invited Club)
   // =========================================================================
@@ -701,6 +788,9 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
             </div>
             <div style={{ fontSize: '11px', color: '#dbeafe', fontWeight: 600 }}>
               Member ID: {membership.memberId}
+              {nextClubChangeDateLabel && (
+                <span> &bull; Next club change allowed: {nextClubChangeDateLabel}</span>
+              )}
             </div>
           </div>
           <span
@@ -713,7 +803,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
               padding: '4px 10px',
             }}
           >
-            MEMBER
+            HOME CLUB
           </span>
         </div>
       ) : (
@@ -727,60 +817,243 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
             boxShadow: '0 6px 18px rgba(15, 23, 42, 0.04)',
           }}
         >
-          {currentClub.membershipPlans.length > 1 && (
-            <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
-              {currentClub.membershipPlans.map((plan) => {
-                const selected = activePlan?.id === plan.id;
-                return (
-                  <button
-                    key={plan.id}
-                    type="button"
-                    onClick={() => setSelectedPlanId(plan.id)}
-                    style={{
-                      flex: 1,
-                      padding: '8px',
-                      borderRadius: '10px',
-                      border: selected ? '1.5px solid #2557ff' : '1px solid #e2e8f0',
-                      backgroundColor: selected ? '#eef2ff' : '#f8fafc',
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#111318' }}>{plan.name}</div>
-                    <div style={{ fontSize: '12px', fontWeight: 900, color: '#2557ff' }}>
-                      ₹{plan.priceInr.toLocaleString('en-IN')}
-                    </div>
-                  </button>
-                );
-              })}
+          {joinError && (
+            <div
+              role="alert"
+              data-testid="club-join-error"
+              style={{
+                backgroundColor: '#fff1f2',
+                border: '1px solid #fecaca',
+                borderRadius: '10px',
+                padding: '8px 10px',
+                marginBottom: '10px',
+                fontSize: '12px',
+                fontWeight: 700,
+                color: '#b91c1c',
+              }}
+            >
+              {joinError}
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => handleJoinCurrentClub(activePlan?.id)}
-            data-testid="join-club-confirm-btn"
-            className="touch-target"
-            style={{
-              width: '100%',
-              minHeight: '46px',
-              borderRadius: '14px',
-              border: 'none',
-              backgroundColor: '#2557ff',
-              color: '#ffffff',
-              fontSize: '14px',
-              fontWeight: 800,
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-            }}
-          >
-            <Check size={16} />
-            Join {currentClub.name}
-          </button>
+          {!isSubscriber ? (
+            <div data-testid="club-subscribe-to-join-card">
+              <div style={{ fontSize: '12px', color: '#475569', fontWeight: 700, marginBottom: '8px' }}>
+                One home club is included with an active RoundOne subscription.
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenPlans?.()}
+                data-testid="subscribe-to-join-club-btn"
+                className="touch-target"
+                style={{
+                  width: '100%',
+                  minHeight: '46px',
+                  borderRadius: '14px',
+                  border: 'none',
+                  backgroundColor: '#111318',
+                  color: '#ffffff',
+                  fontSize: '14px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                }}
+              >
+                <Lock size={15} />
+                {SUBSCRIBE_TO_JOIN_CLUB_MESSAGE}
+              </button>
+            </div>
+          ) : !homeClubSwitchStatus.allowed && nextClubChangeDateLabel ? (
+            <div data-testid="club-switch-cooldown-notice">
+              <div style={{ fontSize: '12px', color: '#9a3412', fontWeight: 700 }}>
+                You can switch or leave your home club once every 30 days. Next change allowed: {nextClubChangeDateLabel}.
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => handleJoinCurrentClub(activePlan?.id)}
+              data-testid="join-club-confirm-btn"
+              className="touch-target"
+              style={{
+                width: '100%',
+                minHeight: '46px',
+                borderRadius: '14px',
+                border: 'none',
+                backgroundColor: '#2557ff',
+                color: '#ffffff',
+                fontSize: '14px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+              }}
+            >
+              <Check size={16} />
+              Join {currentClub.name}
+            </button>
+          )}
         </div>
       )}
+
+      {/* Coach Ladder (reads all prices strictly from src/config/pricing.ts) */}
+      <section
+        data-testid="club-coach-ladder"
+        style={{
+          backgroundColor: '#ffffff',
+          border: '1px solid #eceff5',
+          borderRadius: '20px',
+          padding: '16px',
+          marginBottom: '14px',
+          boxShadow: '0 6px 18px rgba(15, 23, 42, 0.04)',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Sparkles size={15} color="#2557ff" />
+            <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 900, color: '#111318' }}>
+              Work With a Coach
+            </h2>
+          </div>
+          <span
+            style={{
+              fontSize: '10px',
+              fontWeight: 800,
+              color: '#2557ff',
+              backgroundColor: '#eef2ff',
+              borderRadius: '999px',
+              padding: '3px 8px',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {formatPrice(regionalPrices.monthlyCoachCredit, region)}/mo subscriber credit
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {COACH_LADDER_ORDER.map((itemId) => {
+            const itemMeta = regionalPrices.coachItems[itemId];
+            const fullPrice = priceForUser({
+              item: itemId,
+              region,
+              isSubscriber: false,
+              creditUsedThisMonth: false,
+            });
+            const withCreditPrice = priceForUser({
+              item: itemId,
+              region,
+              isSubscriber: true,
+              creditUsedThisMonth: false,
+            });
+            const unavailableInRegion = !fullPrice.available && !fullPrice.comingSoon;
+
+            return (
+              <div
+                key={itemId}
+                data-testid={`coach-ladder-item-${itemId}`}
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '14px',
+                  padding: '12px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', marginBottom: '6px' }}>
+                  <div style={{ fontSize: '14px', fontWeight: 900, color: '#111318' }}>
+                    {itemMeta.label}
+                  </div>
+                  {fullPrice.comingSoon && (
+                    <span
+                      data-testid={`coach-ladder-coming-soon-${itemId}`}
+                      style={{
+                        fontSize: '10px',
+                        fontWeight: 800,
+                        color: '#b45309',
+                        backgroundColor: '#fef3c7',
+                        borderRadius: '999px',
+                        padding: '2px 8px',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {COMING_SOON_IN_COUNTRY_MESSAGE}
+                    </span>
+                  )}
+                  {unavailableInRegion && (
+                    <span
+                      data-testid={`coach-ladder-unavailable-${itemId}`}
+                      style={{
+                        fontSize: '10px',
+                        fontWeight: 800,
+                        color: '#64748b',
+                        backgroundColor: '#e2e8f0',
+                        borderRadius: '999px',
+                        padding: '2px 8px',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      Not available yet
+                    </span>
+                  )}
+                </div>
+
+                {!unavailableInRegion && (
+                  <div style={{ fontSize: '12px', color: '#334155', lineHeight: 1.5, marginBottom: '8px' }}>
+                    <div>
+                      Full price:{' '}
+                      <strong>
+                        {itemId === 'sparring' &&
+                        regionalPrices.coachItems.sparring.maxCoachPrice !== null &&
+                        regionalPrices.coachItems.sparring.bookingFee !== null
+                          ? `Up to ${formatPrice(regionalPrices.coachItems.sparring.maxCoachPrice, region)} + ${formatPrice(regionalPrices.coachItems.sparring.bookingFee, region)} fee (${formatPrice(fullPrice.listPrice, region)})`
+                          : formatPrice(fullPrice.listPrice, region)}
+                      </strong>
+                    </div>
+                    <div style={{ color: '#2557ff', fontWeight: 700 }}>
+                      Subscriber with credit:{' '}
+                      <strong>{formatPrice(withCreditPrice.userPays, region)}</strong>
+                      {isSubscriber && creditUsedThisMonth && ' (credit used this month)'}
+                    </div>
+                    <div style={{ color: '#15803d', fontWeight: 700 }}>
+                      Coach gets {formatPrice(fullPrice.coachGets, region)}
+                      {itemId === 'sparring' ? ' (90% of coach price)' : ''}
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled
+                  data-testid={`coach-ladder-btn-${itemId}`}
+                  style={{
+                    width: '100%',
+                    minHeight: '36px',
+                    borderRadius: '10px',
+                    border: '1px solid #dce3ee',
+                    backgroundColor: '#ffffff',
+                    color: '#64748b',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'not-allowed',
+                  }}
+                >
+                  Booking opens soon
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <p
+          data-testid="coach-ladder-trust-line"
+          style={{ margin: '10px 0 0 0', fontSize: '11px', color: '#64748b', fontWeight: 700, lineHeight: 1.45 }}
+        >
+          {COACH_PAYMENT_TRUST_LINE}
+        </p>
+      </section>
 
       {/* Sub-Tabs */}
       <div
@@ -1090,23 +1363,34 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
           )}
 
           {membership && membership.clubId === currentClub.id && (
-            <button
-              type="button"
-              onClick={handleLeaveClub}
-              data-testid="leave-club-btn"
-              style={{
-                minHeight: '42px',
-                borderRadius: '14px',
-                border: '1px solid #fecaca',
-                backgroundColor: '#fff1f2',
-                color: '#dc2626',
-                fontSize: '12px',
-                fontWeight: 800,
-                cursor: 'pointer',
-              }}
-            >
-              Leave {currentClub.name}
-            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {nextClubChangeDateLabel && (
+                <div
+                  data-testid="leave-club-cooldown-notice"
+                  style={{ fontSize: '11px', color: '#64748b', fontWeight: 700 }}
+                >
+                  Home club changes are allowed once every 30 days. Next change allowed: {nextClubChangeDateLabel}.
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={!homeClubSwitchStatus.allowed}
+                onClick={handleLeaveClub}
+                data-testid="leave-club-btn"
+                style={{
+                  minHeight: '42px',
+                  borderRadius: '14px',
+                  border: '1px solid #fecaca',
+                  backgroundColor: homeClubSwitchStatus.allowed ? '#fff1f2' : '#f1f5f9',
+                  color: homeClubSwitchStatus.allowed ? '#dc2626' : '#94a3b8',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  cursor: homeClubSwitchStatus.allowed ? 'pointer' : 'not-allowed',
+                }}
+              >
+                Leave {currentClub.name}
+              </button>
+            </div>
           )}
         </div>
       )}

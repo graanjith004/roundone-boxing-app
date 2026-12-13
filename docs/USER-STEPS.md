@@ -37,3 +37,19 @@ firebase deploy --only firestore:rules,hosting
 1. Open the deployed site (or local app) and sign in with one of the Google accounts listed in `VITE_LIMITLESS_OWNER_EMAILS`.
 2. That account automatically receives the `coach` role for Limitless Boxing.
 3. Open the **Club** tab in the Coach bottom navigation and click **"Seed Limitless Boxing to Firestore"** once to write the `limitless-boxing` club document (timings, fee, 6 coach clips, and coaches) into Firestore.
+
+## 6. Grant RoundOne Admin Access (Firebase Console Only)
+Admin accounts are **never** configured in code or `.env`. To grant someone RoundOne admin access (to disable/enable any club or remove any member):
+1. Ask the user to sign in to RoundOne AI once with Google so their Firebase Auth **UID** exists.
+2. Open the [Firebase Console](https://console.firebase.google.com/) → **Build → Authentication → Users**, find their Google account, and copy their **User UID**.
+3. Go to **Build → Firestore Database → Data** and click **+ Start collection** (or open the **`admins`** collection if it already exists).
+   - **Collection ID**: `admins`
+   - **Document ID**: paste the user's **UID**
+   - **Field**: `active` | **Type**: `boolean` | **Value**: `true`
+4. Click **Save**. On their next app load/sign-in, the **Admin** button appears in the top bar.
+5. To revoke admin access, change `active` to `false` or delete `admins/{uid}` in the Firebase Console. Users can never create or edit `admins/` from the app.
+
+## 7. How to Test Pricing
+1. **Change your country in Profile**: Tap your name in the top bar to open **Profile**, pick a different country in the **Country** dropdown (for example, India, United States, or Brazil), then open **Plans** or **Club** to see regional prices, currency (`₹` or `$`), trial length (30 days in India, 14 days elsewhere), and regional coach ladder items update immediately. Changing country never resets or extends your trial start date.
+2. **Simulate an expired trial**: Open the app with **`?debug=1`** in the URL (for example, `http://localhost:5173/?debug=1`). In the blue debug bar at the top, click **Sim Day 31: OFF** to toggle it **ON**. Only Session 1 of Boxing Foundations stays unlocked (with live tracking and drill demos), while all other sessions show **"Subscribe to continue"**.
+3. **Toggle preview subscribe**: Open **Plans** from the top bar and click **Subscribe** to activate subscription preview on your device and profile (no payment is charged — *"Billing preview: no payment is charged yet"*). All programs, the 30-review monthly counter, home club joining, and the monthly coach credit unlock immediately. Click **Cancel Subscription** on **Plans** (or **Reset Pro** in `?debug=1`) to turn it back off.

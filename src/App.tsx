@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Crown, UserRound } from 'lucide-react';
+import { Crown, ShieldCheck, UserRound } from 'lucide-react';
 import { Navigation, TabType } from './components/Navigation';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { ConsentPromptModal } from './components/ConsentPromptModal';
@@ -7,6 +7,7 @@ import { HomeScreen } from './screens/HomeScreen';
 import { ClubsScreen } from './screens/ClubsScreen';
 import { TrainScreen } from './screens/TrainScreen';
 import { CoachPortalScreen, CoachPortalSection } from './screens/CoachPortalScreen';
+import { AdminScreen } from './screens/AdminScreen';
 import { LiveCoachScreen } from './screens/LiveCoachScreen';
 import { RoundSummaryScreen } from './screens/RoundSummaryScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
@@ -47,13 +48,25 @@ import {
   PLAN_CHANGED_EVENT,
   PLAN_STORAGE_KEY,
   PlanStatus,
+  getCalendarMonthKey,
+  getMonthlyAiReviewStatus,
   isDebugUrl,
+  loadMonthlyAiReviewUsage,
   loadOrInitPlan,
+  recordMonthlyAiReview,
   setProPlan,
   setSimulateDay31,
   setSubscriptionStatus,
+  syncPlanWithProfile,
   unlockProPlan,
 } from './lib/plan';
+import {
+  PricingRegion,
+  detectCountry,
+  getRegion,
+  normalizeCountryCode,
+} from './config/pricing';
+import { parseJoinInviteFromLocation } from './lib/clubInvites';
 import {
   getFeatureFlags,
   parseRequestedTabFromLocation,
@@ -73,10 +86,15 @@ import {
   deleteUserAccountData,
   getDefaultStoreBackend,
   joinClubAsUser,
+  leaveHomeClubAsUser,
   recordConsentedSessionSummary,
+  recordUserAiReview,
+  redeemClubInviteByCode,
   setCoachShareConsent,
   syncUserOnSignIn,
   toBoxingClubModel,
+  updateUserCountry,
+  updateUserSubscriptionPreview,
 } from './lib/firestoreStore';
 
 function coachTabToSection(tab: TabType): CoachPortalSection {
@@ -144,9 +162,30 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
   );
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [planStatus, setPlanStatus] = useState<PlanStatus>(() => loadOrInitPlan());
+  const [planStatus, setPlanStatus] = useState<PlanStatus>(() => {
+    const initialCountry = initialUser?.country ?? detectCountry();
+    const initialRegion = getRegion(initialCountry);
+    if (initialUser?.trialStartIso || typeof initialUser?.isSubscribed === 'boolean') {
+      return syncPlanWithProfile({
+        trialStartIso: initialUser.trialStartIso,
+        isSubscribed: initialUser.isSubscribed,
+        country: initialCountry,
+      });
+    }
+    return loadOrInitPlan(undefined, Date.now(), initialRegion);
+  });
+  const [aiReviewUsage, setAiReviewUsage] = useState(() =>
+    initialUser?.aiReviewUsage ?? loadMonthlyAiReviewUsage(),
+  );
   const [clubMembership, setClubMembership] = useState<ClubMembership | null>(() => loadClubMembership());
   const [accessibleClubs, setAccessibleClubs] = useState<BoxingClub[]>([LIMITLESS_BOXING_CLUB]);
+
+  const userCountry = normalizeCountryCode(authUser?.country ?? detectCountry());
+  const userRegion: PricingRegion = getRegion(userCountry);
+  const aiReviewStatus = getMonthlyAiReviewStatus(authUser?.aiReviewUsage ?? aiReviewUsage);
+  const creditUsedThisMonth = Boolean(
+    authUser?.coachCreditUsedMonth && authUser.coachCreditUsedMonth === getCalendarMonthKey(),
+  );
 
   const accountDivision: AccountDivision = authUser?.role === 'coach' ? 'coach' : 'boxer';
   const hasClub = Boolean(clubMembership || (authUser && authUser.clubIds.length > 0));
@@ -167,6 +206,8 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
   const [activityVersion, setActivityVersion] = useState<number>(0);
   const [healthAccepted, setHealthAccepted] = useState<boolean>(false);
   const [consentPromptClub, setConsentPromptClub] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState<boolean>(false);
+  const [clubNotice, setClubNotice] = useState<string | null>(null);
   const debugMode = isDebugUrl();
 
   const effectiveRole = resolveEffectiveRole(accountDivision, hasClub);
@@ -176,12 +217,9 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
     async (user: FirestoreUserDoc) => {
       try {
         const clubDocs = await backend.listClubsForUser(user);
-        if (clubDocs.length === 0) {
-          setAccessibleClubs([LIMITLESS_BOXING_CLUB]);
-          return;
-        }
+        const activeDocs = clubDocs.filter((c) => c.status !== 'disabled');
         const models = await Promise.all(
-          clubDocs.map(async (cDoc) => {
+          activeDocs.map(async (cDoc) => {
             const vids = await backend.listClubVideos(cDoc.id).catch(() => []);
             return toBoxingClubModel(cDoc, vids);
           }),
@@ -194,9 +232,89 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
     [backend],
   );
 
+  const tryRedeemJoinInviteFromUrl = useCallback(
+    async (user: FirestoreUserDoc): Promise<FirestoreUserDoc> => {
+      if (typeof window === 'undefined') return user;
+      const parsed = parseJoinInviteFromLocation(window.location.pathname, window.location.search);
+      if (!parsed) return user;
+      try {
+        const { user: updated } = await redeemClubInviteByCode(
+          user,
+          parsed.clubId,
+          parsed.code,
+          backend,
+        );
+        setClubNotice('Invite accepted! You have joined your home club.');
+        setCurrentTab('clubs');
+        if (typeof window.history?.replaceState === 'function') {
+          window.history.replaceState({}, '', '/');
+        }
+        return updated;
+      } catch (err) {
+        setClubNotice(
+          err instanceof Error
+            ? err.message
+            : 'This invite link is no longer valid. Ask your coach for a new one.',
+        );
+        if (typeof window.history?.replaceState === 'function') {
+          window.history.replaceState({}, '', '/');
+        }
+        return user;
+      }
+    },
+    [backend],
+  );
+
+  const applySyncedUser = useCallback(
+    async (syncedRaw: FirestoreUserDoc, adminFlag: boolean) => {
+      const synced = await tryRedeemJoinInviteFromUrl(syncedRaw);
+      setAuthUser(synced);
+      setIsAdmin(adminFlag);
+      setPlanStatus(
+        syncPlanWithProfile({
+          trialStartIso: synced.trialStartIso,
+          isSubscribed: synced.isSubscribed,
+          country: synced.country,
+        }),
+      );
+      if (synced.aiReviewUsage) {
+        setAiReviewUsage(synced.aiReviewUsage);
+      }
+      if (synced.pendingClubNotice?.message) {
+        setClubNotice(synced.pendingClubNotice.message);
+      }
+      if (synced.primaryClubId === null) {
+        const localMem = loadClubMembership();
+        if (localMem && !synced.clubIds.includes(localMem.clubId)) {
+          leaveClub();
+          setClubMembership(null);
+        }
+      }
+      const savedLocalName = loadUserName();
+      const effectiveName = synced.name || savedLocalName;
+      setUserName(effectiveName);
+      if (effectiveName) saveUserName(effectiveName);
+      if (!parseJoinInviteFromLocation(
+        typeof window !== 'undefined' ? window.location.pathname : '',
+        typeof window !== 'undefined' ? window.location.search : '',
+      )) {
+        setCurrentTab(synced.role === 'coach' ? 'coach_club' : 'home');
+      }
+      await refreshClubsForUser(synced);
+      if (synced.clubIds.length > 0 && synced.coachShareConsent === null && synced.role !== 'coach') {
+        setConsentPromptClub('your club');
+      }
+    },
+    [refreshClubsForUser, tryRedeemJoinInviteFromUrl],
+  );
+
   useEffect(() => {
     if (initialUser !== undefined) {
       if (initialUser) {
+        if (initialUser.pendingClubNotice?.message) {
+          setClubNotice(initialUser.pendingClubNotice.message);
+        }
+        void backend.isAdmin(initialUser.uid).then(setIsAdmin).catch(() => setIsAdmin(false));
         void refreshClubsForUser(initialUser);
       }
       return;
@@ -204,44 +322,37 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
     const unsub = subscribeToAuthState(async (summary) => {
       if (!summary) {
         setAuthUser(null);
+        setIsAdmin(false);
         return;
       }
       try {
-        const synced = await syncUserOnSignIn(summary, backend);
-        setAuthUser(synced);
-        const savedLocalName = loadUserName();
-        const effectiveName = synced.name || savedLocalName;
-        setUserName(effectiveName);
-        if (effectiveName) saveUserName(effectiveName);
-        setCurrentTab(synced.role === 'coach' ? 'coach_club' : 'home');
-        await refreshClubsForUser(synced);
-        if (synced.clubIds.length > 0 && synced.coachShareConsent === null && synced.role !== 'coach') {
-          setConsentPromptClub('your club');
-        }
+        const [synced, adminFlag] = await Promise.all([
+          syncUserOnSignIn(summary, backend),
+          backend.isAdmin(summary.uid).catch(() => false),
+        ]);
+        await applySyncedUser(synced, adminFlag);
       } catch (err) {
         setAuthError(err instanceof Error ? err.message : 'Could not load profile.');
       }
     });
     return unsub;
-  }, [backend, initialUser, refreshClubsForUser]);
+  }, [applySyncedUser, backend, initialUser, refreshClubsForUser]);
 
   const handleGoogleSignIn = async () => {
     setAuthError(null);
     const summary = await signInWithGoogle();
-    const synced = await syncUserOnSignIn(summary, backend);
-    setAuthUser(synced);
-    const effectiveName = synced.name || loadUserName();
-    setUserName(effectiveName);
-    if (effectiveName) saveUserName(effectiveName);
-    setCurrentTab(synced.role === 'coach' ? 'coach_club' : 'home');
-    await refreshClubsForUser(synced);
-    if (synced.clubIds.length > 0 && synced.coachShareConsent === null && synced.role !== 'coach') {
-      setConsentPromptClub('your club');
-    }
+    const [synced, adminFlag] = await Promise.all([
+      syncUserOnSignIn(summary, backend),
+      backend.isAdmin(summary.uid).catch(() => false),
+    ]);
+    await applySyncedUser(synced, adminFlag);
   };
 
   const handleSelectTab = useCallback(
     (requestedTab: TabType) => {
+      if (requestedTab === 'admin' && !isAdmin) {
+        return;
+      }
       if (!canRoleAccessTab(effectiveRole, requestedTab)) {
         setCurrentTab(requestedTab);
         return;
@@ -255,7 +366,7 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
       setAccessBlockedNotice(null);
       setCurrentTab(resolution.tab);
     },
-    [effectiveRole, planStatus],
+    [effectiveRole, isAdmin, planStatus],
   );
 
   useEffect(() => {
@@ -418,6 +529,14 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
       title: review.camera ? 'Live AI Boxing Round' : 'Boxing Round',
       category: 'live_box',
     });
+    const localRev = recordMonthlyAiReview(authUser?.aiReviewUsage ?? aiReviewUsage);
+    setAiReviewUsage(localRev.usage);
+    if (authUser) {
+      const updatedRev = await recordUserAiReview(authUser, backend).catch(() => null);
+      if (updatedRev?.recorded) {
+        setAuthUser(updatedRev.user);
+      }
+    }
     setCurrentReview(review);
     setActivityVersion((v) => v + 1);
     setCurrentTab('summary');
@@ -451,21 +570,60 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
     }
   };
 
+  const handleLeaveClubInCloud = async (club: BoxingClub) => {
+    if (!authUser) return;
+    const updated = await leaveHomeClubAsUser(authUser, club.id, backend);
+    setAuthUser(updated);
+  };
+
+  const handleChangeCountry = async (nextCountry: string) => {
+    const clean = normalizeCountryCode(nextCountry);
+    const nextRegion = getRegion(clean);
+    if (authUser) {
+      const updated = await updateUserCountry(authUser, clean, backend);
+      setAuthUser(updated);
+      setPlanStatus(
+        syncPlanWithProfile({
+          trialStartIso: updated.trialStartIso,
+          isSubscribed: updated.isSubscribed,
+          country: updated.country,
+        }),
+      );
+    } else {
+      setPlanStatus(loadOrInitPlan(undefined, Date.now(), nextRegion));
+    }
+  };
+
   const handleUnlockPro = () => {
-    setPlanStatus(unlockProPlan());
+    setPlanStatus(unlockProPlan(undefined, Date.now(), userRegion));
     setAccessBlockedNotice(null);
+    if (authUser) {
+      void updateUserSubscriptionPreview(authUser, true, backend)
+        .then(setAuthUser)
+        .catch(() => undefined);
+    }
   };
 
   const handleDeactivatePro = () => {
-    setPlanStatus(setSubscriptionStatus('expired'));
+    setPlanStatus(setSubscriptionStatus('expired', undefined, Date.now(), userRegion));
+    if (authUser) {
+      void updateUserSubscriptionPreview(authUser, false, backend)
+        .then(setAuthUser)
+        .catch(() => undefined);
+    }
   };
 
   const handleToggleDay31 = () => {
-    setPlanStatus(setSimulateDay31(!planStatus.simulateDay31));
+    setPlanStatus(setSimulateDay31(!planStatus.simulateDay31, undefined, Date.now(), userRegion));
   };
 
   const handleResetPro = () => {
-    setPlanStatus(setProPlan(false));
+    setPlanStatus(setProPlan(false, undefined, Date.now(), userRegion));
+    if (authUser) {
+      void updateUserSubscriptionPreview(authUser, false, backend)
+        .then(setAuthUser)
+        .catch(() => undefined);
+    }
   };
 
   // Signed-out first screen
@@ -552,6 +710,31 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
             >
               <Crown size={11} color={currentTab === 'plans' ? '#ffffff' : '#f59e0b'} />
               Plans
+            </button>
+          )}
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => handleSelectTab('admin')}
+              data-testid="open-admin-btn"
+              style={{
+                minHeight: '30px',
+                padding: '3px 9px',
+                borderRadius: '999px',
+                border: currentTab === 'admin' ? '1px solid #2557ff' : '1px solid #c7d2fe',
+                backgroundColor: currentTab === 'admin' ? '#2557ff' : '#eef2ff',
+                color: currentTab === 'admin' ? '#ffffff' : '#2557ff',
+                fontSize: '10px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '3px',
+              }}
+            >
+              <ShieldCheck size={11} />
+              Admin
             </button>
           )}
 
@@ -647,6 +830,46 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
         </div>
       )}
 
+      {clubNotice && (
+        <div
+          data-testid="club-status-notice"
+          role="status"
+          style={{ maxWidth: '480px', margin: '6px auto 0 auto', padding: '0 18px' }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              backgroundColor: '#fff7ed',
+              border: '1px solid #fed7aa',
+              borderRadius: '12px',
+              padding: '9px 12px',
+              fontSize: '12px',
+              fontWeight: 700,
+              color: '#9a3412',
+            }}
+          >
+            <span>{clubNotice}</span>
+            <button
+              type="button"
+              onClick={() => setClubNotice(null)}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#9a3412',
+                fontWeight: 900,
+                fontSize: '11px',
+                cursor: 'pointer',
+              }}
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+
       <main>
         {isCoachPortalTab(currentTab) && (
           <CoachPortalScreen
@@ -684,11 +907,18 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
           <ClubsScreen
             membership={clubMembership}
             availableClubs={accessibleClubs}
+            region={userRegion}
+            isSubscriber={planStatus.isPro}
+            homeClubChangedAt={authUser.homeClubChangedAt ?? authUser.lastClubJoinedAt ?? null}
+            clubSwitchExempt={authUser.clubSwitchExempt === true}
+            creditUsedThisMonth={creditUsedThisMonth}
             onMembershipChange={(next) => {
               setClubMembership(next);
               setActivityVersion((v) => v + 1);
             }}
             onJoinClubInCloud={handleJoinClubInCloud}
+            onLeaveClubInCloud={handleLeaveClubInCloud}
+            onOpenPlans={() => handleSelectTab('plans')}
             onActivityLogged={() => setActivityVersion((v) => v + 1)}
           />
         )}
@@ -700,6 +930,7 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
             voiceCoach={voiceCoach}
             onChangeVoiceCoach={handleChangeVoiceCoach}
             planStatus={planStatus}
+            aiReviewsRemaining={aiReviewStatus.remaining}
             userName={userName || authUser.name}
             gearMode={gearMode}
             onChangeGearMode={handleChangeGearMode}
@@ -719,6 +950,7 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
             voiceCoach={voiceCoach}
             onChangeVoiceCoach={handleChangeVoiceCoach}
             planStatus={planStatus}
+            aiReviewsRemaining={aiReviewStatus.remaining}
             userName={userName || authUser.name}
             healthAccepted={healthAccepted}
             onAcceptHealth={() => setHealthAccepted(true)}
@@ -751,6 +983,8 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
           <TalkToCoachScreen
             lastRound={currentReview ?? undefined}
             planStatus={planStatus}
+            region={userRegion}
+            creditUsedThisMonth={creditUsedThisMonth}
             onOpenPlans={() => handleSelectTab('plans')}
             onBackHome={() => handleSelectTab('home')}
           />
@@ -760,12 +994,27 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
           renderDarkWrapper(
             <PlansScreen
               planStatus={planStatus}
+              region={userRegion}
+              aiReviewsRemaining={aiReviewStatus.remaining}
+              creditUsedThisMonth={creditUsedThisMonth}
               accessBlockedMessage={accessBlockedNotice}
               onUnlockPro={handleUnlockPro}
               onDeactivatePro={handleDeactivatePro}
               onOpenCoachReview={() => handleSelectTab('talk')}
             />,
           )}
+
+        {currentTab === 'admin' && (
+          <AdminScreen
+            user={authUser}
+            isAdmin={isAdmin}
+            backend={backend}
+            onClubsChanged={() => {
+              void refreshClubsForUser(authUser);
+            }}
+            onClose={() => handleSelectTab(accountDivision === 'coach' ? 'coach_club' : 'home')}
+          />
+        )}
 
         {currentTab === 'profile' && (
           <ProfileScreen
@@ -774,6 +1023,8 @@ export const App: React.FC<AppProps> = ({ initialUser, storeBackend }) => {
             voiceCoach={voiceCoach}
             gearMode={gearMode}
             stance={stance}
+            country={userCountry}
+            onChangeCountry={handleChangeCountry}
             onChangeName={handleChangeUserName}
             onChangeVoiceCoach={handleChangeVoiceCoach}
             onChangeGearMode={handleChangeGearMode}

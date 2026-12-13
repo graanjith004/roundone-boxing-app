@@ -42,16 +42,27 @@ import {
   FirestoreUserDoc,
   StoreBackend,
   addClubVideoAsCoach,
+  createLimitlessInviteAsCoach,
   deleteClubVideoAsCoach,
+  disableClub,
+  enableClub,
   getConsentedStudentMonitorRows,
   getDefaultStoreBackend,
   inviteStudentByEmailAsCoach,
   isClubOwner,
   removeStudentFromClubAsCoach,
+  revokeClubInviteAsCoach,
   seedLimitlessBoxingClub,
   updateClubVideoAsCoach,
   updateOwnedClub,
 } from '../lib/firestoreStore';
+import {
+  buildInviteLink,
+  buildInviteMessage,
+  buildMailtoInviteUrl,
+  buildWhatsAppInviteUrl,
+  formatShortUtcDate,
+} from '../lib/clubInvites';
 import { SKIP_SHEET_COPY } from '../lib/i18n';
 import type { SkipReasonId } from '../lib/skipReasons';
 
@@ -212,8 +223,25 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
   const [videoMinutes, setVideoMinutes] = useState('5');
   const [videoError, setVideoError] = useState<string | null>(null);
 
-  // Student invite state
+  // Student invite & removal confirmation state
+  const [inviteMethod, setInviteMethod] = useState<'email' | 'phone'>('email');
   const [inviteEmail, setInviteEmail] = useState('');
+  const [invitePhone, setInvitePhone] = useState('');
+  const [lastInviteShare, setLastInviteShare] = useState<{
+    label: string;
+    link: string;
+    actionUrl: string;
+    actionLabel: string;
+  } | null>(null);
+  const [pendingRemoveMember, setPendingRemoveMember] = useState<{
+    uid: string;
+    email: string;
+    name: string;
+  } | null>(null);
+
+  // Club disable/enable confirmation state
+  const [confirmDisableClub, setConfirmDisableClub] = useState<boolean>(false);
+  const [disableReason, setDisableReason] = useState<string>('');
 
   // Limitless Boxing Move Set curation state
   const [partnerMoveIdx, setPartnerMoveIdx] = useState<number>(0);
@@ -231,7 +259,12 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
     clubs[0] ??
     null;
 
-  const canEditSelected = selectedClub ? isClubOwner(selectedClub, resolvedActor) : false;
+  const isSelectedClubDisabled = selectedClub?.status === 'disabled';
+  const isDisabledByAdmin = isSelectedClubDisabled && selectedClub?.disabledBy === 'admin';
+  const canEditSelected = selectedClub
+    ? isClubOwner(selectedClub, resolvedActor) && !isSelectedClubDisabled
+    : false;
+  const isSelectedOwner = selectedClub ? isClubOwner(selectedClub, resolvedActor) : false;
 
   const loadData = async () => {
     try {
@@ -396,23 +429,90 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
     }
   };
 
+  const getAppBaseUrl = (): string => {
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      return window.location.origin;
+    }
+    return 'https://roundone-ai-live.web.app';
+  };
+
   const handleInviteStudent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedClub) return;
     setErrorMsg(null);
     setToast(null);
+    setLastInviteShare(null);
     try {
-      const inv = await inviteStudentByEmailAsCoach(
-        resolvedActor,
-        selectedClub.id,
-        inviteEmail,
-        storeBackend,
-      );
+      const isLimitless = selectedClub.id === LIMITLESS_BOXING_CLUB_ID;
+      let inv: FirestoreInviteDoc;
+
+      if (isLimitless) {
+        inv = await createLimitlessInviteAsCoach(
+          resolvedActor,
+          inviteMethod === 'phone'
+            ? { method: 'phone', phone: invitePhone }
+            : { method: 'email', email: inviteEmail },
+          storeBackend,
+        );
+      } else {
+        inv = await inviteStudentByEmailAsCoach(
+          resolvedActor,
+          selectedClub.id,
+          inviteEmail,
+          storeBackend,
+        );
+      }
+
       setInvites((prev) => [inv, ...prev.filter((i) => i.id !== inv.id)]);
       setInviteEmail('');
-      setToast(`Invited ${inv.email} to ${selectedClub.name}. They will join automatically on sign-in.`);
+      setInvitePhone('');
+
+      if (isLimitless && inv.code) {
+        const inviteLink = buildInviteLink(getAppBaseUrl(), LIMITLESS_BOXING_CLUB_ID, inv.code);
+        const message = buildInviteMessage(selectedClub.name, inviteLink);
+        if (inv.method === 'phone' && inv.phone) {
+          const waUrl = buildWhatsAppInviteUrl(inv.phone, message);
+          setLastInviteShare({
+            label: inv.phone,
+            link: inviteLink,
+            actionUrl: waUrl,
+            actionLabel: 'Open WhatsApp',
+          });
+          if (typeof window !== 'undefined' && typeof window.open === 'function') {
+            window.open(waUrl, '_blank', 'noopener,noreferrer');
+          }
+          setToast(`Invite created for ${inv.phone}. Share via WhatsApp below (valid 14 days).`);
+        } else if (inv.email) {
+          const mailtoUrl = buildMailtoInviteUrl(inv.email, message, selectedClub.name);
+          setLastInviteShare({
+            label: inv.email,
+            link: inviteLink,
+            actionUrl: mailtoUrl,
+            actionLabel: 'Open Email',
+          });
+          if (typeof window !== 'undefined' && typeof window.open === 'function') {
+            window.open(mailtoUrl, '_self');
+          }
+          setToast(`Invite created for ${inv.email}. Share via email below (valid 14 days).`);
+        }
+      } else {
+        setToast(`Invited ${inv.email ?? inv.id} to ${selectedClub.name}.`);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not invite student.');
+    }
+  };
+
+  const handleRevokeInvite = async (inv: FirestoreInviteDoc) => {
+    if (!selectedClub) return;
+    setErrorMsg(null);
+    setToast(null);
+    try {
+      const revoked = await revokeClubInviteAsCoach(resolvedActor, selectedClub.id, inv.id, storeBackend);
+      setInvites((prev) => prev.map((i) => (i.id === revoked.id ? revoked : i)));
+      setToast(`Revoked invite for ${inv.email ?? inv.phone ?? inv.id}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not revoke invite.');
     }
   };
 
@@ -422,13 +522,53 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
     try {
       await removeStudentFromClubAsCoach(resolvedActor, selectedClub.id, target, storeBackend);
       if (target.uid) setMembers((prev) => prev.filter((m) => m.uid !== target.uid));
-      if (target.email) {
+      if (target.email && !target.uid) {
         setInvites((prev) => prev.filter((i) => i.email !== target.email?.toLowerCase()));
       }
       setConsentedRows((prev) => prev.filter((m) => m.uid !== target.uid));
+      setPendingRemoveMember(null);
       setToast(`Removed ${target.name || target.email || 'student'} from ${selectedClub.name}.`);
+      onStoreChanged?.();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not remove student.');
+    }
+  };
+
+  const handleDisableSelectedClub = async () => {
+    if (!selectedClub) return;
+    setErrorMsg(null);
+    setToast(null);
+    try {
+      const updated = await disableClub(
+        resolvedActor,
+        selectedClub.id,
+        { reason: disableReason, asRole: 'owner' },
+        storeBackend,
+      );
+      setClubs((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setInvites((prev) =>
+        prev.map((inv) => (inv.status === 'pending' ? { ...inv, status: 'revoked' } : inv)),
+      );
+      setConfirmDisableClub(false);
+      setDisableReason('');
+      setToast(`${updated.name} is now disabled.`);
+      onStoreChanged?.();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not disable club.');
+    }
+  };
+
+  const handleEnableSelectedClub = async () => {
+    if (!selectedClub) return;
+    setErrorMsg(null);
+    setToast(null);
+    try {
+      const updated = await enableClub(resolvedActor, selectedClub.id, storeBackend);
+      setClubs((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setToast(`${updated.name} is active again.`);
+      onStoreChanged?.();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not enable club.');
     }
   };
 
@@ -632,16 +772,52 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                 gap: '10px',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Building2 size={16} color="#2557ff" />
-                <span style={{ fontSize: '14px', fontWeight: 900, color: '#111318' }}>
-                  Edit {selectedClub.name}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Building2 size={16} color="#2557ff" />
+                  <span style={{ fontSize: '14px', fontWeight: 900, color: '#111318' }}>
+                    Edit {selectedClub.name}
+                  </span>
+                </div>
+                <span
+                  data-testid="coach-club-status-badge"
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 900,
+                    padding: '3px 9px',
+                    borderRadius: '999px',
+                    backgroundColor: isSelectedClubDisabled ? '#fee2e2' : '#dcfce7',
+                    color: isSelectedClubDisabled ? '#b91c1c' : '#15803d',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {isSelectedClubDisabled ? 'disabled' : 'active'}
                 </span>
               </div>
 
-              {!canEditSelected && (
+              {!isSelectedOwner && (
                 <div style={{ fontSize: '12px', color: '#b91c1c', fontWeight: 700 }}>
                   You can only edit clubs you own.
+                </div>
+              )}
+
+              {isSelectedClubDisabled && (
+                <div
+                  data-testid="coach-club-disabled-banner"
+                  style={{
+                    backgroundColor: '#fff1f2',
+                    border: '1px solid #fecaca',
+                    borderRadius: '12px',
+                    padding: '10px 12px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: '#991b1b',
+                  }}
+                >
+                  {isDisabledByAdmin
+                    ? 'Disabled by RoundOne. Contact support.'
+                    : `${selectedClub.name} is currently disabled. Re-enable it below to edit details, schedule, or videos.`}
+                  {selectedClub.disabledReason ? ` (${selectedClub.disabledReason})` : ''}
                 </div>
               )}
 
@@ -730,6 +906,156 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
             </div>
           )}
 
+          {/* Owner Disable / Re-enable Club Controls */}
+          {selectedClub && isSelectedOwner && (
+            <section
+              data-testid="coach-club-status-controls"
+              style={{
+                backgroundColor: '#ffffff',
+                border: '1px solid #eceff5',
+                borderRadius: '20px',
+                padding: '16px',
+                boxShadow: '0 6px 18px rgba(15, 23, 42, 0.04)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318' }}>
+                Club Availability
+              </div>
+
+              {!isSelectedClubDisabled ? (
+                !confirmDisableClub ? (
+                  <>
+                    <input
+                      type="text"
+                      value={disableReason}
+                      onChange={(e) => setDisableReason(e.target.value)}
+                      placeholder="Reason (optional)"
+                      aria-label="Reason for disabling club"
+                      data-testid="owner-disable-reason-input"
+                      style={{
+                        minHeight: '38px',
+                        borderRadius: '10px',
+                        border: '1px solid #dce3ee',
+                        padding: '0 10px',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDisableClub(true)}
+                      data-testid="owner-disable-club-btn"
+                      style={{
+                        minHeight: '42px',
+                        borderRadius: '12px',
+                        border: '1px solid #fecaca',
+                        backgroundColor: '#fff1f2',
+                        color: '#dc2626',
+                        fontSize: '13px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Disable Club
+                    </button>
+                  </>
+                ) : (
+                  <div
+                    data-testid="owner-disable-club-confirm"
+                    style={{
+                      backgroundColor: '#fff1f2',
+                      border: '1px solid #fca5a5',
+                      borderRadius: '14px',
+                      padding: '12px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                    }}
+                  >
+                    <div style={{ fontSize: '13px', fontWeight: 900, color: '#991b1b' }}>
+                      Disable {selectedClub.name}?
+                    </div>
+                    <p style={{ margin: 0, fontSize: '12px', color: '#7f1d1d', lineHeight: 1.45 }}>
+                      {selectedClub.name} will be hidden from club lists, pending invites will be revoked, and members can join another club straight away. Videos and training history are kept safely.
+                    </p>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDisableClub(false)}
+                        style={{
+                          flex: 1,
+                          minHeight: '38px',
+                          borderRadius: '10px',
+                          border: '1px solid #e2e8f0',
+                          backgroundColor: '#ffffff',
+                          color: '#111318',
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDisableSelectedClub}
+                        data-testid="confirm-disable-club-btn"
+                        style={{
+                          flex: 1.3,
+                          minHeight: '38px',
+                          borderRadius: '10px',
+                          border: 'none',
+                          backgroundColor: '#dc2626',
+                          color: '#ffffff',
+                          fontSize: '12px',
+                          fontWeight: 900,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Confirm Disable
+                      </button>
+                    </div>
+                  </div>
+                )
+              ) : isDisabledByAdmin ? (
+                <div
+                  data-testid="club-disabled-by-admin-notice"
+                  style={{
+                    backgroundColor: '#fff1f2',
+                    border: '1px solid #fecaca',
+                    borderRadius: '12px',
+                    padding: '12px',
+                    fontSize: '13px',
+                    fontWeight: 800,
+                    color: '#991b1b',
+                  }}
+                >
+                  Disabled by RoundOne. Contact support.
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleEnableSelectedClub}
+                  data-testid="owner-enable-club-btn"
+                  style={{
+                    minHeight: '42px',
+                    borderRadius: '12px',
+                    border: 'none',
+                    backgroundColor: '#16a34a',
+                    color: '#ffffff',
+                    fontSize: '13px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Enable {selectedClub.name}
+                </button>
+              )}
+            </section>
+          )}
+
           {showLimitlessSeedBtn && (
             <button
               type="button"
@@ -757,6 +1083,24 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
       {/* ================================================================= */}
       {activeSection === 'videos' && (
         <div data-testid="coach-videos-section" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {isSelectedClubDisabled && (
+            <div
+              data-testid="coach-videos-disabled-notice"
+              style={{
+                backgroundColor: '#fff1f2',
+                border: '1px solid #fecaca',
+                borderRadius: '14px',
+                padding: '10px 12px',
+                fontSize: '12px',
+                fontWeight: 700,
+                color: '#991b1b',
+              }}
+            >
+              {isDisabledByAdmin
+                ? 'Disabled by RoundOne. Contact support. Videos cannot be edited.'
+                : 'This club is disabled. Videos cannot be edited until re-enabled.'}
+            </div>
+          )}
           <form
             onSubmit={handleSaveVideo}
             data-testid="coach-video-form"
@@ -874,17 +1218,18 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
               )}
               <button
                 type="submit"
+                disabled={isSelectedClubDisabled}
                 data-testid="coach-video-submit-btn"
                 style={{
                   flex: 1.5,
                   minHeight: '40px',
                   borderRadius: '10px',
                   border: 'none',
-                  backgroundColor: '#2557ff',
+                  backgroundColor: isSelectedClubDisabled ? '#cbd5e1' : '#2557ff',
                   color: '#ffffff',
                   fontSize: '13px',
                   fontWeight: 800,
-                  cursor: 'pointer',
+                  cursor: isSelectedClubDisabled ? 'not-allowed' : 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -1177,25 +1522,73 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
           >
             <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <UserPlus size={15} color="#2557ff" />
-              Add Student by Email
+              {selectedClub?.id === LIMITLESS_BOXING_CLUB_ID
+                ? 'Invite Student (Free Limitless Join)'
+                : 'Add Student by Email'}
             </div>
+
+            {selectedClub?.id === LIMITLESS_BOXING_CLUB_ID && (
+              <div style={{ display: 'flex', gap: '6px' }}>
+                {(['email', 'phone'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setInviteMethod(m)}
+                    data-testid={`invite-method-${m}`}
+                    style={{
+                      flex: 1,
+                      minHeight: '32px',
+                      borderRadius: '10px',
+                      border: inviteMethod === m ? '1.5px solid #2557ff' : '1px solid #e2e8f0',
+                      backgroundColor: inviteMethod === m ? '#eef2ff' : '#f8fafc',
+                      color: inviteMethod === m ? '#2557ff' : '#64748b',
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {m === 'email' ? 'By Email (mailto:)' : 'By Mobile (WhatsApp)'}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div style={{ display: 'flex', gap: '8px' }}>
-              <input
-                type="email"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="student@gmail.com"
-                aria-label="Student email"
-                data-testid="invite-student-email-input"
-                style={{
-                  flex: 1,
-                  minHeight: '40px',
-                  borderRadius: '10px',
-                  border: '1px solid #dce3ee',
-                  padding: '0 12px',
-                  fontSize: '13px',
-                }}
-              />
+              {selectedClub?.id === LIMITLESS_BOXING_CLUB_ID && inviteMethod === 'phone' ? (
+                <input
+                  type="tel"
+                  value={invitePhone}
+                  onChange={(e) => setInvitePhone(e.target.value)}
+                  placeholder="+91 98765 43210"
+                  aria-label="Student mobile number"
+                  data-testid="invite-student-phone-input"
+                  style={{
+                    flex: 1,
+                    minHeight: '40px',
+                    borderRadius: '10px',
+                    border: '1px solid #dce3ee',
+                    padding: '0 12px',
+                    fontSize: '13px',
+                  }}
+                />
+              ) : (
+                <input
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="student@gmail.com"
+                  aria-label="Student email"
+                  data-testid="invite-student-email-input"
+                  style={{
+                    flex: 1,
+                    minHeight: '40px',
+                    borderRadius: '10px',
+                    border: '1px solid #dce3ee',
+                    padding: '0 12px',
+                    fontSize: '13px',
+                  }}
+                />
+              )}
               <button
                 type="submit"
                 data-testid="invite-student-submit-btn"
@@ -1215,6 +1608,52 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                 Invite
               </button>
             </div>
+
+            {lastInviteShare && (
+              <div
+                data-testid="invite-share-banner"
+                style={{
+                  backgroundColor: '#eef2ff',
+                  border: '1px solid #c7d2fe',
+                  borderRadius: '12px',
+                  padding: '10px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                  fontSize: '11px',
+                  color: '#1e3a8a',
+                }}
+              >
+                <div style={{ fontWeight: 800 }}>
+                  Invite link for {lastInviteShare.label} (valid 14 days, single-use):
+                </div>
+                <div style={{ wordBreak: 'break-all', fontFamily: 'monospace', fontSize: '10px', color: '#334155' }}>
+                  {lastInviteShare.link}
+                </div>
+                <a
+                  href={lastInviteShare.actionUrl}
+                  target={lastInviteShare.actionUrl.startsWith('https://') ? '_blank' : undefined}
+                  rel={lastInviteShare.actionUrl.startsWith('https://') ? 'noopener noreferrer' : undefined}
+                  data-testid="invite-share-action-link"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minHeight: '32px',
+                    padding: '4px 12px',
+                    borderRadius: '9px',
+                    backgroundColor: '#2557ff',
+                    color: '#ffffff',
+                    fontWeight: 800,
+                    fontSize: '11px',
+                    textDecoration: 'none',
+                    alignSelf: 'flex-start',
+                  }}
+                >
+                  {lastInviteShare.actionLabel}
+                </a>
+              </div>
+            )}
           </form>
 
           {/* Active Club Members */}
@@ -1236,55 +1675,128 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {members.map((m) => (
-                  <div
-                    key={m.uid}
-                    data-testid={`club-student-row-${m.uid}`}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '10px',
-                      backgroundColor: '#f8fafc',
-                      border: '1px solid #e2e8f0',
-                      borderRadius: '12px',
-                      padding: '10px 12px',
-                    }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: '13px', fontWeight: 800, color: '#111318' }}>{m.name}</div>
-                      <div style={{ fontSize: '11px', color: '#64748b' }}>{m.email}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveStudent({ uid: m.uid, email: m.email, name: m.name })}
-                      data-testid={`remove-student-btn-${m.uid}`}
+                {members.map((m) => {
+                  const isConfirming = pendingRemoveMember?.uid === m.uid;
+                  return (
+                    <div
+                      key={m.uid}
+                      data-testid={`club-student-row-${m.uid}`}
                       style={{
-                        minHeight: '32px',
-                        padding: '4px 10px',
-                        borderRadius: '9px',
-                        border: '1px solid #fecaca',
-                        backgroundColor: '#fff1f2',
-                        color: '#dc2626',
-                        fontSize: '11px',
-                        fontWeight: 800,
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                        backgroundColor: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '12px',
+                        padding: '10px 12px',
                       }}
                     >
-                      <UserMinus size={12} /> Remove
-                    </button>
-                  </div>
-                ))}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '13px', fontWeight: 800, color: '#111318' }}>{m.name}</div>
+                          <div style={{ fontSize: '11px', color: '#64748b' }}>{m.email}</div>
+                        </div>
+                        {!isConfirming && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPendingRemoveMember({ uid: m.uid, email: m.email, name: m.name })
+                            }
+                            data-testid={`remove-student-btn-${m.uid}`}
+                            style={{
+                              minHeight: '32px',
+                              padding: '4px 10px',
+                              borderRadius: '9px',
+                              border: '1px solid #fecaca',
+                              backgroundColor: '#fff1f2',
+                              color: '#dc2626',
+                              fontSize: '11px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                            }}
+                          >
+                            <UserMinus size={12} /> Remove
+                          </button>
+                        )}
+                      </div>
+                      {isConfirming && (
+                        <div
+                          data-testid={`remove-student-confirm-${m.uid}`}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                            backgroundColor: '#fff1f2',
+                            border: '1px solid #fca5a5',
+                            borderRadius: '10px',
+                            padding: '8px 10px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span style={{ fontSize: '11px', fontWeight: 700, color: '#991b1b' }}>
+                            Remove {m.name} from {selectedClub?.name ?? 'this club'}?
+                          </span>
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <button
+                              type="button"
+                              onClick={() => setPendingRemoveMember(null)}
+                              style={{
+                                minHeight: '28px',
+                                padding: '2px 9px',
+                                borderRadius: '7px',
+                                border: '1px solid #e2e8f0',
+                                backgroundColor: '#ffffff',
+                                color: '#111318',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveStudent({ uid: m.uid, email: m.email, name: m.name })}
+                              data-testid={`confirm-remove-student-${m.uid}`}
+                              style={{
+                                minHeight: '28px',
+                                padding: '2px 9px',
+                                borderRadius: '7px',
+                                border: 'none',
+                                backgroundColor: '#dc2626',
+                                color: '#ffffff',
+                                fontSize: '11px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Confirm Remove
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </section>
 
-          {/* Pending Email Invites */}
+          {/* Pending Invites (Email & Phone) */}
           {invites.filter((i) => i.status === 'pending').length > 0 && (
             <section
+              data-testid="pending-invites-section"
               style={{
                 backgroundColor: '#ffffff',
                 border: '1px solid #eceff5',
@@ -1294,49 +1806,94 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
               }}
             >
               <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318', marginBottom: '10px' }}>
-                Pending Invites
+                Pending Invites ({invites.filter((i) => i.status === 'pending').length})
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {invites
                   .filter((i) => i.status === 'pending')
-                  .map((inv) => (
-                    <div
-                      key={inv.id}
-                      data-testid={`pending-invite-row-${inv.email}`}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        backgroundColor: '#f8fafc',
-                        border: '1px solid #e2e8f0',
-                        borderRadius: '12px',
-                        padding: '9px 12px',
-                      }}
-                    >
-                      <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>
-                        {inv.email}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveStudent({ email: inv.email })}
-                        data-testid={`remove-invite-btn-${inv.email}`}
+                  .map((inv) => {
+                    const targetLabel = inv.phone || inv.email || inv.id;
+                    const inviteLink =
+                      inv.code && selectedClub
+                        ? buildInviteLink(getAppBaseUrl(), selectedClub.id, inv.code)
+                        : null;
+                    const shareHref =
+                      inviteLink && selectedClub
+                        ? inv.method === 'phone' && inv.phone
+                          ? buildWhatsAppInviteUrl(inv.phone, buildInviteMessage(selectedClub.name, inviteLink))
+                          : inv.email
+                            ? buildMailtoInviteUrl(inv.email, buildInviteMessage(selectedClub.name, inviteLink), selectedClub.name)
+                            : null
+                        : null;
+                    return (
+                      <div
+                        key={inv.id}
+                        data-testid={`pending-invite-row-${inv.id}`}
                         style={{
-                          minHeight: '28px',
-                          padding: '3px 8px',
-                          borderRadius: '8px',
-                          border: '1px solid #fecaca',
-                          backgroundColor: '#fff1f2',
-                          color: '#dc2626',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          backgroundColor: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: '12px',
+                          padding: '9px 12px',
                         }}
                       >
-                        Cancel
-                      </button>
-                    </div>
-                  ))}
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '12px', fontWeight: 700, color: '#111318' }}>
+                            {targetLabel}
+                          </div>
+                          <div style={{ fontSize: '10px', color: '#64748b' }}>
+                            {inv.method === 'phone' ? 'WhatsApp' : 'Email'}
+                            {inv.expiresAt ? ` · Expires ${formatShortUtcDate(inv.expiresAt)}` : ''}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                          {shareHref && (
+                            <a
+                              href={shareHref}
+                              target={shareHref.startsWith('https://') ? '_blank' : undefined}
+                              rel={shareHref.startsWith('https://') ? 'noopener noreferrer' : undefined}
+                              style={{
+                                minHeight: '28px',
+                                padding: '3px 8px',
+                                borderRadius: '8px',
+                                border: '1px solid #c7d2fe',
+                                backgroundColor: '#eef2ff',
+                                color: '#2557ff',
+                                fontSize: '11px',
+                                fontWeight: 800,
+                                textDecoration: 'none',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                              }}
+                            >
+                              {inv.method === 'phone' ? 'WhatsApp' : 'Email'}
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRevokeInvite(inv)}
+                            data-testid={`revoke-invite-btn-${inv.id}`}
+                            style={{
+                              minHeight: '28px',
+                              padding: '3px 8px',
+                              borderRadius: '8px',
+                              border: '1px solid #fecaca',
+                              backgroundColor: '#fff1f2',
+                              color: '#dc2626',
+                              fontSize: '11px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Revoke
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
               </div>
             </section>
           )}

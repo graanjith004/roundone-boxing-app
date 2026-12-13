@@ -4,8 +4,8 @@ import {
   COACH_SHARE_EXCLUDED,
   COACH_SHARE_INCLUDED,
   FREE_FOREVER_FEATURES,
+  MAX_MONTHLY_AI_REVIEWS,
   MS_PER_DAY,
-  PLAN_PRICING,
   PLAN_STORAGE_KEY,
   StorageLike,
   TRIAL_DAYS,
@@ -14,15 +14,23 @@ import {
   calculateDaysLeft,
   canShowCoachLinks,
   createCoachConsentState,
+  getMonthlyAiReviewStatus,
   isDebugUrl,
   isFreeForeverFeature,
   loadOrInitPlan,
+  recordMonthlyAiReview,
   revokeCoachConsent,
   setProPlan,
   setSimulateDay31,
   setSubscriptionStatus,
+  syncPlanWithProfile,
   unlockProPlan,
 } from '../plan';
+import { getPrices } from '../../config/pricing';
+import {
+  canUseLiveTrackingForSession,
+  isProgramSessionUnlocked,
+} from '../featureAccess';
 
 function makeMemoryStorage(): StorageLike {
   const map = new Map<string, string>();
@@ -140,7 +148,7 @@ describe('day-31 lock, Pro unlock & free-forever features', () => {
     expect(reset.isDay31Locked).toBe(true);
   });
 
-  it('keeps all free-forever features unlocked and matches prototype pricing constants', () => {
+  it('keeps all free-forever features unlocked and reads regional prices from pricing.ts', () => {
     for (const feat of FREE_FOREVER_FEATURES) {
       expect(isFreeForeverFeature(feat.id)).toBe(true);
     }
@@ -153,12 +161,89 @@ describe('day-31 lock, Pro unlock & free-forever features', () => {
       'activity',
       'achievements',
     ]);
-    expect(PLAN_PRICING.free.priceLabel).toBe('₹0');
-    expect(PLAN_PRICING.pro.monthlyInr).toBe(199);
-    expect(PLAN_PRICING.pro.yearlyInr).toBe(1499);
-    expect(PLAN_PRICING.coachReview.reviewInr).toBe(499);
-    expect(PLAN_PRICING.coachReview.liveCallInr).toBe(999);
+    expect(getPrices('IN').subscriptionMonthly).toBe(249);
+    expect(getPrices('IN').subscriptionYearly).toBe(1999);
+    expect(getPrices('IN').trialDays).toBe(30);
+    expect(getPrices('HIGH').trialDays).toBe(14);
+    expect(getPrices('LOW').trialDays).toBe(14);
     expect(BILLING_PREVIEW_MESSAGE).toBe('Billing preview: no payment is charged yet');
+  });
+
+  it('enforces regional trial length (30 days IN, 14 days LOW/HIGH), never resets trial on country change, and locks sessions past Session 1 on expiry', () => {
+    const startIso = '2026-01-01T00:00:00.000Z';
+    expect(calculateDaysLeft(startIso, DAY_0 + 13 * MS_PER_DAY, false, 'HIGH')).toBe(1);
+    expect(calculateDaysLeft(startIso, DAY_0 + 14 * MS_PER_DAY, false, 'HIGH')).toBe(0);
+    expect(calculateDaysLeft(startIso, DAY_0 + 14 * MS_PER_DAY, false, 'LOW')).toBe(0);
+    expect(calculateDaysLeft(startIso, DAY_0 + 14 * MS_PER_DAY, false, 'IN')).toBe(16);
+
+    const storage = makeMemoryStorage();
+    const syncedIn = syncPlanWithProfile(
+      { trialStartIso: startIso, isSubscribed: false, country: 'IN' },
+      storage,
+      DAY_0 + 10 * MS_PER_DAY,
+    );
+    expect(syncedIn.trialStartIso).toBe(startIso);
+    expect(syncedIn.daysLeft).toBe(20);
+
+    // Changing country to US keeps the exact same trialStartIso and recomputes remaining days on 14-day trial
+    const syncedUs = syncPlanWithProfile(
+      { trialStartIso: startIso, isSubscribed: false, country: 'US' },
+      storage,
+      DAY_0 + 10 * MS_PER_DAY,
+    );
+    expect(syncedUs.trialStartIso).toBe(startIso);
+    expect(syncedUs.daysLeft).toBe(4);
+    expect(syncedUs.region).toBe('HIGH');
+
+    // After trial expires: ONLY Session 1 of first program ('boxing-foundations') stays unlocked with live tracking
+    const expiredHigh = syncPlanWithProfile(
+      { trialStartIso: startIso, isSubscribed: false, country: 'US' },
+      storage,
+      DAY_0 + 15 * MS_PER_DAY,
+    );
+    expect(expiredHigh.subscriptionStatus).toBe('expired');
+    expect(isProgramSessionUnlocked(expiredHigh, 'boxing-foundations', 1)).toBe(true);
+    expect(canUseLiveTrackingForSession(expiredHigh, 'boxing-foundations', 1)).toBe(true);
+    expect(isProgramSessionUnlocked(expiredHigh, 'boxing-foundations', 2)).toBe(false);
+    expect(canUseLiveTrackingForSession(expiredHigh, 'boxing-foundations', 2)).toBe(false);
+    expect(isProgramSessionUnlocked(expiredHigh, 'hooks-and-pivots', 1)).toBe(false);
+    expect(isProgramSessionUnlocked(expiredHigh, 'defence-and-counter', 1)).toBe(false);
+
+    // During active trial: all sessions unlocked
+    expect(isProgramSessionUnlocked(syncedUs, 'hooks-and-pivots', 3)).toBe(true);
+  });
+
+  it('tracks up to 30 AI round reviews per calendar month and resets in a new month', () => {
+    const storage = makeMemoryStorage();
+    const janMs = Date.parse('2026-01-15T10:00:00.000Z');
+    const febMs = Date.parse('2026-02-01T00:00:00.000Z');
+
+    let usage = { monthKey: '2026-01', count: 0 };
+    expect(getMonthlyAiReviewStatus(usage, janMs).remaining).toBe(MAX_MONTHLY_AI_REVIEWS);
+    expect(getMonthlyAiReviewStatus(usage, janMs).label).toBe('AI reviews left this month: 30');
+
+    for (let i = 0; i < 30; i += 1) {
+      const res = recordMonthlyAiReview(usage, storage, janMs);
+      expect(res.recorded).toBe(true);
+      usage = res.usage;
+    }
+
+    const atLimit = getMonthlyAiReviewStatus(usage, janMs);
+    expect(atLimit.used).toBe(30);
+    expect(atLimit.remaining).toBe(0);
+    expect(atLimit.canSubmit).toBe(false);
+    expect(atLimit.label).toBe('AI reviews left this month: 0');
+
+    // 31st review in same month is blocked
+    const blocked = recordMonthlyAiReview(usage, storage, janMs);
+    expect(blocked.recorded).toBe(false);
+    expect(blocked.status.remaining).toBe(0);
+
+    // Next calendar month resets counter to 30
+    const nextMonth = getMonthlyAiReviewStatus(usage, febMs);
+    expect(nextMonth.used).toBe(0);
+    expect(nextMonth.remaining).toBe(30);
+    expect(nextMonth.canSubmit).toBe(true);
   });
 
   it('transitions cleanly between active and expired subscription status without reinstall', () => {

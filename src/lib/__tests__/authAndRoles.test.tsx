@@ -8,6 +8,7 @@ import { ConsentPromptModal } from '../../components/ConsentPromptModal';
 import { ClubsScreen } from '../../screens/ClubsScreen';
 import { CoachPortalScreen } from '../../screens/CoachPortalScreen';
 import { CoachViewScreen } from '../../screens/CoachViewScreen';
+import { AdminScreen } from '../../screens/AdminScreen';
 import { HomeScreen } from '../../screens/HomeScreen';
 import { ProfileScreen } from '../../screens/ProfileScreen';
 import { ProgressScreen } from '../../screens/ProgressScreen';
@@ -17,19 +18,24 @@ import {
   LIMITLESS_BOXING_CLUB_ID,
 } from '../../data/clubs';
 import {
+  FirestoreAdminDoc,
   FirestoreClubDoc,
   FirestoreClubMemberDoc,
   FirestoreInviteDoc,
   FirestoreUserDoc,
   StoreAuthorizationError,
   addClubVideoAsCoach,
+  canJoinAnotherClub,
   createCoachClubForUser,
   createMemoryStoreBackend,
   deleteClubVideoAsCoach,
   deleteUserAccountData,
+  disableClub,
+  enableClub,
   getConsentedStudentMonitorRows,
   getYouTubeEmbedUrl,
   inviteStudentByEmailAsCoach,
+  joinClubAsUser,
   recordConsentedSessionSummary,
   removeStudentFromClubAsCoach,
   setCoachShareConsent,
@@ -44,14 +50,17 @@ import {
   canCreateClubMember,
   canDeleteClubInvite,
   canDeleteClubMember,
+  canReadAdminDoc,
   canReadClub,
   canReadUserDoc,
   canReadUserSession,
   canUpdateClubInvite,
   canUpdateClubMember,
+  canWriteAdminDoc,
   canWriteClub,
   canWriteClubVideoOrInvite,
   canWriteUserDoc,
+  isRoundOneAdmin,
 } from '../rulesLogic';
 
 const FORBIDDEN_SAMPLE_TEXT = [
@@ -829,7 +838,510 @@ describe('Delete my account & Firestore security rules predicates', () => {
       "clubId != 'limitless-boxing' && request.resource.data.ownerUid == request.auth.uid",
     );
     expect(rulesText).not.toContain('isClubOwnerData(request.resource.data)');
-    expect(rulesText).toContain('allow create, delete: if isClubOwner(clubId);');
+    expect(rulesText).toContain('allow create: if isClubActive(clubId) && isClubOwner(clubId)');
+    expect(rulesText).toContain('allow delete: if isClubActive(clubId) && isClubOwner(clubId);');
     expect(rulesText).toContain('hasOwnerInvite(clubId)');
+    expect(rulesText).toContain('match /admins/{adminUid}');
+    expect(rulesText).toContain('allow create, update, delete: if false;');
+  });
+});
+
+describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () => {
+  it('owner removes a member: clears primaryClubId, hides training summary, keeps invite used, shows notice once, bypasses 30-day switch limit', async () => {
+    const backend = createMemoryStoreBackend(true);
+    const owner = await syncUserOnSignIn(
+      { uid: 'owner-1', email: 'owner@example.com', displayName: 'Owner' },
+      backend,
+      ['owner@example.com'],
+    );
+    const otherCoach = await syncUserOnSignIn(
+      { uid: 'owner-2', email: 'othercoach@example.com', displayName: 'Other Coach' },
+      backend,
+      ['owner@example.com'],
+    );
+    const { club: secondClub } = await createCoachClubForUser(
+      otherCoach,
+      {
+        name: 'Bay Boxing Club',
+        area: 'Adyar',
+        openHours: '6 AM - 9 PM',
+        monthlyFeeInr: 1500,
+        tagline: 'Clean boxing',
+      },
+      backend,
+    );
+
+    await inviteStudentByEmailAsCoach(owner, LIMITLESS_BOXING_CLUB_ID, 'boxer@example.com', backend);
+    let student = await syncUserOnSignIn(
+      { uid: 'stud-1', email: 'boxer@example.com', displayName: 'Meera' },
+      backend,
+      ['owner@example.com'],
+    );
+    student = { ...student, isSubscribed: true };
+    await backend.setUser(student);
+    student = await setCoachShareConsent(student, true, backend);
+    await recordConsentedSessionSummary(
+      student,
+      {
+        date: '2026-12-12',
+        finishedAt: '2026-12-12T10:00:00.000Z',
+        programId: 'boxing-foundations',
+        programName: 'Boxing Foundations',
+        sessionNumber: 1,
+        minutes: 10,
+        cameraScoreSummary: { avgScore: 85, punches: 30 },
+        skipReasons: [],
+      },
+      backend,
+    );
+
+    // Before removal: voluntary switch within 30 days is blocked
+    expect(canJoinAnotherClub(student, secondClub.id).allowed).toBe(false);
+    await expect(joinClubAsUser(student, secondClub.id, backend)).rejects.toThrow(StoreAuthorizationError);
+
+    // Coach removes member
+    await removeStudentFromClubAsCoach(
+      owner,
+      LIMITLESS_BOXING_CLUB_ID,
+      { uid: student.uid, email: student.email },
+      backend,
+    );
+
+    // Member doc deleted, primaryClubId cleared, coach no longer sees summary
+    expect(await backend.getClubMember(LIMITLESS_BOXING_CLUB_ID, student.uid)).toBeNull();
+    const updatedUserDoc = await backend.getUser(student.uid);
+    expect(updatedUserDoc?.primaryClubId).toBeNull();
+    expect(await getConsentedStudentMonitorRows(owner, LIMITLESS_BOXING_CLUB_ID, backend)).toHaveLength(0);
+
+    // Old invite stays 'accepted' (used) — signing in does NOT auto-rejoin Limitless Boxing
+    const invites = await backend.listInvites(LIMITLESS_BOXING_CLUB_ID);
+    expect(invites.find((i) => i.email === 'boxer@example.com')?.status).toBe('accepted');
+
+    const firstOpen = await syncUserOnSignIn(
+      { uid: student.uid, email: student.email, displayName: 'Meera' },
+      backend,
+      ['owner@example.com'],
+    );
+    expect(firstOpen.clubIds).not.toContain(LIMITLESS_BOXING_CLUB_ID);
+    expect(firstOpen.primaryClubId).toBeNull();
+    expect(firstOpen.pendingClubNotice?.message).toBe(
+      'You are no longer a member of Limitless Boxing.',
+    );
+
+    // Second app open: notice appears once only
+    const secondOpen = await syncUserOnSignIn(
+      { uid: student.uid, email: student.email, displayName: 'Meera' },
+      backend,
+      ['owner@example.com'],
+    );
+    expect(secondOpen.pendingClubNotice).toBeNull();
+
+    // Removed user can join another club straight away (30-day switch limit bypassed)
+    const joinedSecond = await joinClubAsUser(secondOpen, secondClub.id, backend);
+    expect(joinedSecond.primaryClubId).toBe(secondClub.id);
+
+    // To rejoin Limitless Boxing, coach must send a new pending invite
+    const newInvite = await inviteStudentByEmailAsCoach(
+      owner,
+      LIMITLESS_BOXING_CLUB_ID,
+      'boxer@example.com',
+      backend,
+    );
+    expect(newInvite.status).toBe('pending');
+  });
+
+  it('admin removes a member; normal member or another club owner is denied', async () => {
+    const adminDoc: FirestoreAdminDoc = { uid: 'admin-1', active: true };
+    const backend = createMemoryStoreBackend(true, [adminDoc]);
+
+    const owner = await syncUserOnSignIn(
+      { uid: 'owner-1', email: 'owner@example.com', displayName: 'Owner' },
+      backend,
+      ['owner@example.com'],
+    );
+    const otherCoach = await syncUserOnSignIn(
+      { uid: 'owner-2', email: 'other@example.com', displayName: 'Other' },
+      backend,
+      ['owner@example.com'],
+    );
+    const adminUser = await syncUserOnSignIn(
+      { uid: 'admin-1', email: 'admin@example.com', displayName: 'Admin' },
+      backend,
+      ['owner@example.com'],
+    );
+
+    await inviteStudentByEmailAsCoach(owner, LIMITLESS_BOXING_CLUB_ID, 'm1@example.com', backend);
+    await inviteStudentByEmailAsCoach(owner, LIMITLESS_BOXING_CLUB_ID, 'm2@example.com', backend);
+    const member1 = await syncUserOnSignIn(
+      { uid: 'm-1', email: 'm1@example.com', displayName: 'Member One' },
+      backend,
+      ['owner@example.com'],
+    );
+    const member2 = await syncUserOnSignIn(
+      { uid: 'm-2', email: 'm2@example.com', displayName: 'Member Two' },
+      backend,
+      ['owner@example.com'],
+    );
+
+    // Normal member trying to remove someone -> denied
+    await expect(
+      removeStudentFromClubAsCoach(
+        member2,
+        LIMITLESS_BOXING_CLUB_ID,
+        { uid: member1.uid, email: member1.email },
+        backend,
+      ),
+    ).rejects.toThrow(StoreAuthorizationError);
+
+    // Another club's owner trying to remove someone -> denied
+    await expect(
+      removeStudentFromClubAsCoach(
+        otherCoach,
+        LIMITLESS_BOXING_CLUB_ID,
+        { uid: member1.uid, email: member1.email },
+        backend,
+      ),
+    ).rejects.toThrow(StoreAuthorizationError);
+
+    // Admin CAN remove any member
+    await removeStudentFromClubAsCoach(
+      adminUser,
+      LIMITLESS_BOXING_CLUB_ID,
+      { uid: member1.uid, email: member1.email },
+      backend,
+    );
+    expect(await backend.getClubMember(LIMITLESS_BOXING_CLUB_ID, member1.uid)).toBeNull();
+    expect((await backend.getUser(member1.uid))?.primaryClubId).toBeNull();
+  });
+
+  it('owner disables and re-enables own club; revokes pending invites, hides from lists, blocks video/club edits, preserves history', async () => {
+    const backend = createMemoryStoreBackend(true);
+    const owner = await syncUserOnSignIn(
+      { uid: 'owner-1', email: 'owner@example.com', displayName: 'Owner' },
+      backend,
+      ['owner@example.com'],
+    );
+    const vid = await addClubVideoAsCoach(
+      owner,
+      LIMITLESS_BOXING_CLUB_ID,
+      {
+        title: 'Pivot Drill',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        level: 'Beginner',
+        category: 'Footwork',
+        durationMin: 4,
+      },
+      backend,
+    );
+    await inviteStudentByEmailAsCoach(owner, LIMITLESS_BOXING_CLUB_ID, 'pending@example.com', backend);
+
+    const disabled = await disableClub(
+      owner,
+      LIMITLESS_BOXING_CLUB_ID,
+      { reason: 'Renovation', asRole: 'owner' },
+      backend,
+    );
+    expect(disabled.status).toBe('disabled');
+    expect(disabled.disabledBy).toBe('owner');
+    expect(disabled.disabledByUid).toBe(owner.uid);
+    expect(disabled.disabledReason).toBe('Renovation');
+
+    // Pending invite became 'revoked'
+    const invites = await backend.listInvites(LIMITLESS_BOXING_CLUB_ID);
+    expect(invites.find((i) => i.email === 'pending@example.com')?.status).toBe('revoked');
+
+    // Hidden from normal user's club list
+    const randomUser = await syncUserOnSignIn(
+      { uid: 'u-rand', email: 'rand@example.com', displayName: 'Rand' },
+      backend,
+      ['owner@example.com'],
+    );
+    expect(await backend.listClubsForUser(randomUser)).toHaveLength(0);
+
+    // Owner cannot edit club, schedule, or videos while disabled
+    await expect(
+      updateOwnedClub(owner, LIMITLESS_BOXING_CLUB_ID, { tagline: 'New' }, backend),
+    ).rejects.toThrow(StoreAuthorizationError);
+    await expect(
+      addClubVideoAsCoach(
+        owner,
+        LIMITLESS_BOXING_CLUB_ID,
+        {
+          title: 'Blocked',
+          url: 'https://youtu.be/dQw4w9WgXcQ',
+          level: 'Beginner',
+          category: 'Technique',
+          durationMin: 3,
+        },
+        backend,
+      ),
+    ).rejects.toThrow(StoreAuthorizationError);
+
+    // Videos & club are never deleted
+    expect(await backend.listClubVideos(LIMITLESS_BOXING_CLUB_ID)).toHaveLength(1);
+    expect((await backend.listClubVideos(LIMITLESS_BOXING_CLUB_ID))[0].id).toBe(vid.id);
+
+    // Joining a disabled club is denied
+    await expect(joinClubAsUser(randomUser, LIMITLESS_BOXING_CLUB_ID, backend)).rejects.toThrow(
+      StoreAuthorizationError,
+    );
+
+    // Owner re-enables own club
+    const reenabled = await enableClub(owner, LIMITLESS_BOXING_CLUB_ID, backend);
+    expect(reenabled.status).toBe('active');
+    expect(await backend.listClubsForUser(randomUser)).toHaveLength(1);
+    expect(await backend.listClubVideos(LIMITLESS_BOXING_CLUB_ID)).toHaveLength(1);
+  });
+
+  it('owner cannot re-enable an admin-disabled club, and members of a disabled club see notice once and join another club straight away', async () => {
+    const adminDoc: FirestoreAdminDoc = { uid: 'admin-1', active: true };
+    const backend = createMemoryStoreBackend(true, [adminDoc]);
+
+    const owner = await syncUserOnSignIn(
+      { uid: 'owner-1', email: 'owner@example.com', displayName: 'Owner' },
+      backend,
+      ['owner@example.com'],
+    );
+    const adminUser = await syncUserOnSignIn(
+      { uid: 'admin-1', email: 'admin@example.com', displayName: 'Admin' },
+      backend,
+      ['owner@example.com'],
+    );
+    const otherCoach = await syncUserOnSignIn(
+      { uid: 'owner-2', email: 'other@example.com', displayName: 'Other' },
+      backend,
+      ['owner@example.com'],
+    );
+    const { club: activeClub } = await createCoachClubForUser(
+      otherCoach,
+      {
+        name: 'Marina Gym',
+        area: 'Santhome',
+        openHours: '6 AM - 9 PM',
+        monthlyFeeInr: 1600,
+        tagline: 'Sparring',
+      },
+      backend,
+    );
+
+    await inviteStudentByEmailAsCoach(owner, LIMITLESS_BOXING_CLUB_ID, 'stud@example.com', backend);
+    let member = await syncUserOnSignIn(
+      { uid: 's-1', email: 'stud@example.com', displayName: 'Stud' },
+      backend,
+      ['owner@example.com'],
+    );
+    member = { ...member, isSubscribed: true };
+    await backend.setUser(member);
+    member = await setCoachShareConsent(member, true, backend);
+    await recordConsentedSessionSummary(
+      member,
+      {
+        date: '2026-12-12',
+        finishedAt: '2026-12-12T11:00:00.000Z',
+        programId: 'boxing-foundations',
+        programName: 'Boxing Foundations',
+        sessionNumber: 1,
+        minutes: 15,
+        cameraScoreSummary: { avgScore: 90, punches: 50 },
+        skipReasons: [],
+      },
+      backend,
+    );
+
+    // Admin disables Limitless Boxing
+    const adminDisabled = await disableClub(
+      adminUser,
+      LIMITLESS_BOXING_CLUB_ID,
+      { reason: 'Policy check', asRole: 'admin' },
+      backend,
+    );
+    expect(adminDisabled.status).toBe('disabled');
+    expect(adminDisabled.disabledBy).toBe('admin');
+
+    // Owner trying to re-enable admin-disabled club -> denied with exact message
+    await expect(enableClub(owner, LIMITLESS_BOXING_CLUB_ID, backend)).rejects.toThrow(
+      'Disabled by RoundOne. Contact support.',
+    );
+
+    // Member history & videos preserved, primaryClubId cleared, notice shown once
+    expect(await backend.listUserSessions(member.uid)).toHaveLength(1);
+    const onFirstOpen = await syncUserOnSignIn(
+      { uid: member.uid, email: member.email, displayName: 'Stud' },
+      backend,
+      ['owner@example.com'],
+    );
+    expect(onFirstOpen.primaryClubId).toBeNull();
+    expect(onFirstOpen.pendingClubNotice?.message).toBe('This club is no longer active');
+
+    const onSecondOpen = await syncUserOnSignIn(
+      { uid: member.uid, email: member.email, displayName: 'Stud' },
+      backend,
+      ['owner@example.com'],
+    );
+    expect(onSecondOpen.pendingClubNotice).toBeNull();
+
+    // Member of disabled club can join another active club straight away (no 30-day wait)
+    const joinedOther = await joinClubAsUser(onSecondOpen, activeClub.id, backend);
+    expect(joinedOther.primaryClubId).toBe(activeClub.id);
+
+    // Owner sees "Disabled by RoundOne. Contact support." in Club tab, while Admin screen shows Enable/Disable
+    const ownerPortalHtml = renderToStaticMarkup(
+      <CoachPortalScreen
+        role="coach"
+        section="club"
+        coachUser={owner}
+        initialClubs={[adminDisabled]}
+        onChangeSection={noop}
+      />,
+    );
+    expect(ownerPortalHtml).toContain('Disabled by RoundOne. Contact support.');
+    expect(ownerPortalHtml).not.toContain('owner-enable-club-btn');
+
+    const adminScreenHtml = renderToStaticMarkup(
+      <AdminScreen
+        user={adminUser}
+        isAdmin
+        backend={backend}
+        initialClubs={[adminDisabled, activeClub]}
+      />,
+    );
+    expect(adminScreenHtml).toContain('Clubs Administration');
+    expect(adminScreenHtml).toContain('Enable');
+    expect(adminScreenHtml).toContain('Disable');
+
+    const nonAdminHtml = renderToStaticMarkup(
+      <AdminScreen user={member} isAdmin={false} backend={backend} />,
+    );
+    expect(nonAdminHtml).toContain('Admin Access Required');
+    expect(nonAdminHtml).not.toContain('Clubs Administration');
+  });
+
+  it('enforces rulesLogic predicates for admins/, member removal, and disabled clubs', () => {
+    const admins: FirestoreAdminDoc[] = [{ uid: 'admin-1', active: true }];
+    const adminAuth = { uid: 'admin-1', email: 'a@example.com' };
+    const ownerAuth = { uid: 'owner-1', email: 'owner@example.com' };
+    const otherOwnerAuth = { uid: 'owner-2', email: 'other@example.com' };
+    const memberAuth = { uid: 'mem-1', email: 'mem@example.com' };
+
+    const activeClub: FirestoreClubDoc = {
+      id: 'club-a',
+      name: 'Club A',
+      area: 'Adyar',
+      city: 'Chennai',
+      openHours: '6 AM - 9 PM',
+      monthlyFeeInr: 1500,
+      tagline: 'Box',
+      about: 'Box',
+      ownerUid: 'owner-1',
+      ownerEmails: ['owner@example.com'],
+      coaches: [],
+      status: 'active',
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+    const ownerDisabledClub: FirestoreClubDoc = {
+      ...activeClub,
+      status: 'disabled',
+      disabledBy: 'owner',
+      disabledByUid: 'owner-1',
+    };
+    const adminDisabledClub: FirestoreClubDoc = {
+      ...activeClub,
+      status: 'disabled',
+      disabledBy: 'admin',
+      disabledByUid: 'admin-1',
+    };
+
+    // Non-admin (and admin) writing to admins/ is always denied
+    expect(isRoundOneAdmin(adminAuth, admins)).toBe(true);
+    expect(isRoundOneAdmin(memberAuth, admins)).toBe(false);
+    expect(canReadAdminDoc(memberAuth, 'admin-1')).toBe(false);
+    expect(canReadAdminDoc(adminAuth, 'admin-1')).toBe(true);
+    expect(canWriteAdminDoc(memberAuth, 'mem-1')).toBe(false);
+    expect(canWriteAdminDoc(ownerAuth, 'owner-1')).toBe(false);
+    expect(canWriteAdminDoc(adminAuth, 'admin-1')).toBe(false);
+
+    // Deleting member: owner & admin allowed; random member or another club's owner denied
+    expect(canDeleteClubMember(ownerAuth, activeClub, 'mem-1', admins)).toBe(true);
+    expect(canDeleteClubMember(adminAuth, activeClub, 'mem-1', admins)).toBe(true);
+    expect(canDeleteClubMember({ uid: 'mem-2', email: 'm2@example.com' }, activeClub, 'mem-1', admins)).toBe(false);
+    expect(canDeleteClubMember(otherOwnerAuth, activeClub, 'mem-1', admins)).toBe(false);
+
+    // Owner disabling and re-enabling own club
+    expect(
+      canWriteClub(ownerAuth, activeClub, { status: 'disabled', disabledBy: 'owner', disabledByUid: 'owner-1' }, admins),
+    ).toBe(true);
+    expect(
+      canWriteClub(ownerAuth, ownerDisabledClub, { status: 'active' }, admins),
+    ).toBe(true);
+
+    // Owner trying to re-enable admin-disabled club -> denied; admin -> allowed
+    expect(canWriteClub(ownerAuth, adminDisabledClub, { status: 'active' }, admins)).toBe(false);
+    expect(canWriteClub(adminAuth, adminDisabledClub, { status: 'active' }, admins)).toBe(true);
+
+    // Owner cannot edit videos on disabled club
+    expect(canWriteClubVideoOrInvite(ownerAuth, ownerDisabledClub)).toBe(false);
+
+    // Joining a disabled club -> denied even with pending invite
+    const pendingInvite: FirestoreInviteDoc = {
+      id: 'mem@example.com',
+      clubId: activeClub.id,
+      email: 'mem@example.com',
+      invitedByUid: 'owner-1',
+      status: 'pending',
+      createdAt: '2026-12-12T00:00:00.000Z',
+    };
+    expect(
+      canCreateClubMember(
+        memberAuth,
+        ownerDisabledClub,
+        'mem-1',
+        { uid: 'mem-1', clubId: activeClub.id, email: 'mem@example.com' },
+        [pendingInvite],
+      ),
+    ).toBe(false);
+
+    // Used ('accepted') invite cannot be reused to rejoin
+    expect(
+      canCreateClubMember(
+        memberAuth,
+        activeClub,
+        'mem-1',
+        { uid: 'mem-1', clubId: activeClub.id, email: 'mem@example.com' },
+        [{ ...pendingInvite, status: 'accepted' }],
+      ),
+    ).toBe(false);
+
+    // Removed member's session can no longer be read by coach
+    const targetUser: FirestoreUserDoc = {
+      uid: 'mem-1',
+      name: 'Mem',
+      email: 'mem@example.com',
+      role: 'boxer',
+      clubIds: [],
+      primaryClubId: null,
+      coachShareConsent: true,
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+    expect(
+      canReadUserSession(
+        ownerAuth,
+        targetUser,
+        {
+          id: 'sess-1',
+          uid: 'mem-1',
+          clubId: activeClub.id,
+          date: '2026-12-12',
+          finishedAt: '2026-12-12T10:00:00.000Z',
+          programId: 'p1',
+          programName: 'P1',
+          sessionNumber: 1,
+          minutes: 10,
+          cameraScoreSummary: null,
+          skipReasons: [],
+        },
+        activeClub,
+        [],
+      ),
+    ).toBe(false);
   });
 });

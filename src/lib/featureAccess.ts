@@ -15,6 +15,7 @@ export type AppTab =
   | 'coach_videos'
   | 'coach_students'
   | 'coach_monitor'
+  | 'admin'
   | 'talk'
   | 'plans';
 
@@ -38,15 +39,23 @@ export interface SubscriptionSnapshot {
 }
 
 export interface FeatureFlags {
-  /** Enabled only when subscription is active (or in trial). */
+  /** Enabled when subscription is active or in free trial (for direct Box & full sessions). */
   aiCameraEnabled: boolean;
   /** Controls access to the Box direct live-camera training feature. */
   boxDirectTrainingEnabled: boolean;
-  /** Coach Talk screen is accessible to all users so subscribers get discounted rates + Live Calls and non-subscribers see standard rates & locked subscriber-only services. */
+  /** Coach Talk screen is accessible to all users. */
   talkToCoachEnabled: boolean;
-  /** True when user receives discounted coaching rates and access to subscriber-exclusive Live Calls. */
+  /** True only for active subscribers (not free trial): unlocks monthly coach credit & club joining. */
   coachSubscriberBenefitsEnabled: boolean;
-  /** Day 1 guided training program (warm-up, drill demos, rounds timer, cool-down) stays available. */
+  /** True only for active subscribers (isPro === true). */
+  isSubscribed: boolean;
+  /** True only when the user can join clubs via subscription (active subscribers, NOT trial). */
+  canJoinClubBySubscription: boolean;
+  /** True only when the user is eligible for the monthly coach credit (active subscribers, NOT trial). */
+  coachCreditEligible: boolean;
+  /** True during trial or active subscription; when false, only Session 1 of Program 1 is unlocked. */
+  allSessionsUnlocked: boolean;
+  /** Day 1 / Session 1 guided training program stays available. */
   guidedProgramEnabled: boolean;
 }
 
@@ -56,13 +65,17 @@ export interface AccessDecision {
   reason?: string;
 }
 
+export const FIRST_PROGRAM_ID = 'boxing-foundations';
+export const SUBSCRIBE_TO_CONTINUE_MESSAGE = 'Subscribe to continue';
+export const SUBSCRIBE_TO_JOIN_CLUB_MESSAGE = 'Subscribe to join this club';
+
 export const PREMIUM_FEATURE_MESSAGE = 'Available with Premium Subscription.';
 
 export const SUBSCRIPTION_LOCK_MESSAGE =
-  'Available with Premium Subscription. Enable Subscription or subscribe to AI Coach Pro to unlock Box, Talk, and AI Camera scoring.';
+  'Available with Premium Subscription. Subscribe to unlock all sessions, Box, and AI Camera scoring.';
 
 export const TALK_LOCK_MESSAGE =
-  'Available with Premium Subscription. Enable Subscription or subscribe to AI Coach Pro to unlock Talk to Coach.';
+  'Available with Premium Subscription. Subscribe to unlock subscriber coach benefits.';
 
 export const AI_CAMERA_LOCK_MESSAGE =
   'Available with Premium Subscription. AI camera functionality is disabled while your subscription is inactive.';
@@ -87,13 +100,44 @@ export function getSubscriptionSnapshot(
  */
 export function getFeatureFlags(planStatus: PlanStatus | null | undefined): FeatureFlags {
   const { active } = getSubscriptionSnapshot(planStatus);
+  const isSubscribed = Boolean(planStatus?.isPro);
   return {
     aiCameraEnabled: active,
     boxDirectTrainingEnabled: active,
     talkToCoachEnabled: true,
-    coachSubscriberBenefitsEnabled: active,
+    coachSubscriberBenefitsEnabled: isSubscribed,
+    isSubscribed,
+    canJoinClubBySubscription: isSubscribed,
+    coachCreditEligible: isSubscribed,
+    allSessionsUnlocked: active,
     guidedProgramEnabled: true,
   };
+}
+
+/**
+ * After the free trial expires without subscribing, only Session 1 of the first program
+ * ('boxing-foundations') remains unlocked. All other sessions require subscribing.
+ */
+export function isProgramSessionUnlocked(
+  planStatus: PlanStatus | null | undefined,
+  programId: string,
+  sessionNumber: number,
+): boolean {
+  if (getFeatureFlags(planStatus).allSessionsUnlocked) return true;
+  return programId === FIRST_PROGRAM_ID && sessionNumber === 1;
+}
+
+/**
+ * Live tracking is available on all sessions during trial or subscription,
+ * and remains available ONLY on Session 1 of the first program after trial expiry.
+ */
+export function canUseLiveTrackingForSession(
+  planStatus: PlanStatus | null | undefined,
+  programId: string,
+  sessionNumber: number,
+): boolean {
+  if (getFeatureFlags(planStatus).aiCameraEnabled) return true;
+  return programId === FIRST_PROGRAM_ID && sessionNumber === 1;
 }
 
 export function isSubscriptionActive(planStatus: PlanStatus | null | undefined): boolean {
@@ -190,6 +234,7 @@ export function parseRequestedTabFromLocation(search: string, hash: string): App
     raw === 'coach_videos' ||
     raw === 'coach_students' ||
     raw === 'coach_monitor' ||
+    raw === 'admin' ||
     raw === 'talk' ||
     raw === 'plans'
   ) {

@@ -128,7 +128,7 @@ export function joinClub(
   const normalizedClubId = normalizeClubId(clubId) ?? clubId;
   const normalizedPlanId = planId ? normalizePlanId(planId) : undefined;
   const club = resolvedClub ?? getClubById(normalizedClubId);
-  if (!club) return null;
+  if (!club || club.status === 'disabled') return null;
   const plan =
     (normalizedPlanId ? club.membershipPlans.find((p) => p.id === normalizedPlanId) : undefined) ??
     club.membershipPlans.find((p) => p.recommended) ??
@@ -222,6 +222,9 @@ export function filterClubs(
 
   return clubs
     .filter((club) => {
+      if (club.status === 'disabled') {
+        return false;
+      }
       if (area && area !== 'all' && club.area.toLowerCase() !== area) {
         return false;
       }

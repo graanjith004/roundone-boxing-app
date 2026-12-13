@@ -76,6 +76,8 @@ export interface WorkoutScreenProps {
   workout?: WorkoutPlan;
   language?: Language;
   planStatus?: PlanStatus;
+  /** True for Session 1 of the first program so live tracking stays enabled even after trial expiry. */
+  allowFreeSessionLiveTracking?: boolean;
   userName?: string;
   /** Session-wide hand gear style ('bare' default or 'gloves'). Fixed once the session starts. */
   gearMode?: GearMode;
@@ -169,6 +171,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
   workout,
   language = 'en',
   planStatus,
+  allowFreeSessionLiveTracking = false,
   userName = DEFAULT_USER_NAME,
   gearMode = DEFAULT_GEAR_MODE,
   onChangeGearMode,
@@ -193,10 +196,20 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
 
   const displayName = sanitizeUserName(userName);
   const safeInitialIndex = Math.max(0, Math.min(SEGMENTS.length - 1, initialSegmentIndex));
-  const aiCameraEnabled = getFeatureFlags(planStatus).aiCameraEnabled;
+  const effectiveCameraPlanStatus: PlanStatus | undefined =
+    allowFreeSessionLiveTracking && planStatus && !getFeatureFlags(planStatus).aiCameraEnabled
+      ? {
+          ...planStatus,
+          daysLeft: Math.max(1, planStatus.daysLeft),
+          subscriptionStatus: 'trial',
+          aiTrackingUnlocked: true,
+          isDay31Locked: false,
+        }
+      : planStatus;
+  const aiCameraEnabled = getFeatureFlags(effectiveCameraPlanStatus).aiCameraEnabled;
   const aiCameraLocked = !aiCameraEnabled;
-  const planStatusRef = useRef<PlanStatus | undefined>(planStatus);
-  planStatusRef.current = planStatus;
+  const planStatusRef = useRef<PlanStatus | undefined>(effectiveCameraPlanStatus);
+  planStatusRef.current = effectiveCameraPlanStatus;
 
   const [phase, setPhase] = useState<WorkoutPhase>(startImmediately ? 'intro' : 'overview');
   const [segmentIndex, setSegmentIndex] = useState(safeInitialIndex);

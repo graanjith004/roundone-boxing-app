@@ -76,7 +76,7 @@ import { LightingGuidanceOverlay } from '../components/LightingGuidanceOverlay';
 import { JabScorePanel } from '../components/JabScorePanel';
 import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
 import { HealthDisclaimer } from '../components/HealthDisclaimer';
-import { PlanStatus } from '../lib/plan';
+import { MAX_MONTHLY_AI_REVIEWS, PlanStatus } from '../lib/plan';
 import {
   SUBSCRIPTION_LOCK_MESSAGE,
   assertAiCameraAccess,
@@ -93,6 +93,7 @@ interface LiveCoachScreenProps {
   voiceCoach?: VoiceCoach;
   onChangeVoiceCoach?: (voice: VoiceCoach) => void;
   planStatus: PlanStatus;
+  aiReviewsRemaining?: number;
   userName?: string;
   healthAccepted?: boolean;
   onAcceptHealth?: () => void;
@@ -130,6 +131,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   voiceCoach,
   onChangeVoiceCoach,
   planStatus,
+  aiReviewsRemaining = MAX_MONTHLY_AI_REVIEWS,
   userName = DEFAULT_USER_NAME,
   healthAccepted,
   onAcceptHealth,
@@ -919,6 +921,12 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
         cameraSummary.uppercut_count
       : punchTrackerRef.current.getCount();
 
+    if (planStatusRef.current.isPro && aiReviewsRemaining <= 0) {
+      setIsSubmitting(false);
+      setCameraError('AI reviews left this month: 0. Your monthly limit of 30 AI round reviews resets next month.');
+      return;
+    }
+
     const review = await dataService.submitRoundReview({
       durationSec: Math.max(1, elapsedRef.current),
       punchCount: totalPunches,
@@ -1058,6 +1066,19 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px', fontWeight: 600 }}>
             {displayName} &bull; Live AI camera scoring &amp; feedback
           </div>
+          {planStatus.isPro && (
+            <div
+              data-testid="live-ai-reviews-remaining"
+              style={{
+                fontSize: '11px',
+                color: aiReviewsRemaining > 0 ? '#2557ff' : '#dc2626',
+                marginTop: '3px',
+                fontWeight: 800,
+              }}
+            >
+              AI reviews left this month: {aiReviewsRemaining}
+            </div>
+          )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <button

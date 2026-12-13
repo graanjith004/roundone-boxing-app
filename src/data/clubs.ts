@@ -128,6 +128,12 @@ export interface BoxingClub {
   ownerUid?: string;
   /** Lowercase emails allowed to manage this club (used for Limitless Boxing owners) */
   ownerEmails?: string[];
+  /** Club availability status ('active' by default; 'disabled' when suspended by owner/admin) */
+  status?: 'active' | 'disabled';
+  disabledBy?: 'owner' | 'admin' | null;
+  disabledByUid?: string | null;
+  disabledAt?: string | null;
+  disabledReason?: string | null;
 }
 
 export const LIMITLESS_BOXING_CLUB_ID = 'limitless-boxing';

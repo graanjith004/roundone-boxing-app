@@ -14,6 +14,7 @@ import { GearMode } from '../lib/userProfile';
 import { Stance } from '../live/reference';
 import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
 import { CreateCoachClubInput, FirestoreUserDoc } from '../lib/firestoreStore';
+import { COUNTRY_OPTIONS, normalizeCountryCode } from '../config/pricing';
 
 export interface ProfileScreenProps {
   user: FirestoreUserDoc;
@@ -21,6 +22,8 @@ export interface ProfileScreenProps {
   voiceCoach: VoiceCoach;
   gearMode: GearMode;
   stance: Stance;
+  country?: string;
+  onChangeCountry?: (nextCountry: string) => Promise<void> | void;
   onChangeName: (nextName: string) => Promise<void> | void;
   onChangeVoiceCoach: (next: VoiceCoach) => void;
   onChangeGearMode: (next: GearMode) => void;
@@ -39,6 +42,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   voiceCoach,
   gearMode,
   stance,
+  country,
+  onChangeCountry,
   onChangeName,
   onChangeVoiceCoach,
   onChangeGearMode,
@@ -324,6 +329,34 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           >
             {language === 'en' ? 'English (Switch to தமிழ்)' : 'தமிழ் (Switch to English)'}
           </button>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+          <span style={{ fontSize: '13px', fontWeight: 800, color: '#111318' }}>Country</span>
+          <select
+            aria-label="Country"
+            data-testid="profile-country-select"
+            value={normalizeCountryCode(country ?? user.country ?? 'IN')}
+            onChange={(e) => onChangeCountry?.(e.target.value)}
+            style={{
+              minHeight: '34px',
+              padding: '4px 10px',
+              borderRadius: '10px',
+              border: '1px solid #e2e8f0',
+              backgroundColor: '#f8fafc',
+              color: '#111318',
+              fontSize: '12px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              maxWidth: '200px',
+            }}
+          >
+            {COUNTRY_OPTIONS.map((opt) => (
+              <option key={opt.code} value={opt.code}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </div>
       </section>
 

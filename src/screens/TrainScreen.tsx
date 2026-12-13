@@ -15,7 +15,12 @@ import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
 import { HealthDisclaimer } from '../components/HealthDisclaimer';
 import { VoiceCoach, audioQueue, loadVoiceCoach, saveVoiceCoach } from '../lib/audioQueue';
 import { PlanStatus, loadOrInitPlan } from '../lib/plan';
-import { getFeatureFlags } from '../lib/featureAccess';
+import {
+  SUBSCRIBE_TO_CONTINUE_MESSAGE,
+  canUseLiveTrackingForSession,
+  getFeatureFlags,
+  isProgramSessionUnlocked,
+} from '../lib/featureAccess';
 import { resolveClubFrameUrl } from '../data/clubs';
 import {
   TRAINING_PROGRAMS,
@@ -53,6 +58,7 @@ interface TrainScreenProps {
   voiceCoach?: VoiceCoach;
   onChangeVoiceCoach?: (voice: VoiceCoach) => void;
   planStatus?: PlanStatus;
+  aiReviewsRemaining?: number;
   userName?: string;
   gearMode?: GearMode;
   onChangeGearMode?: (mode: GearMode) => void;
@@ -87,6 +93,7 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
   voiceCoach,
   onChangeVoiceCoach,
   planStatus,
+  aiReviewsRemaining,
   userName = DEFAULT_USER_NAME,
   gearMode = DEFAULT_GEAR_MODE,
   onChangeGearMode,
@@ -162,6 +169,11 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
   ) => {
     const session = program.sessions.find((s) => s.sessionNumber === sessionNumber);
     if (!session) return;
+
+    if (!isProgramSessionUnlocked(resolvedPlanStatus, program.id, sessionNumber)) {
+      onOpenPlans?.();
+      return;
+    }
 
     if (!isHealthAccepted) {
       setHealthRequiredWarning(true);
@@ -257,6 +269,11 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
           workout={activeSession.workout}
           language={language}
           planStatus={resolvedPlanStatus}
+          allowFreeSessionLiveTracking={canUseLiveTrackingForSession(
+            resolvedPlanStatus,
+            activeSession.programId,
+            activeSession.sessionNumber,
+          )}
           userName={activeUserName}
           gearMode={activeSession.gearMode}
           onChangeGearMode={(next) => {
@@ -377,6 +394,7 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
             voiceCoach={activeVoiceCoach}
             onChangeVoiceCoach={handleVoiceCoachChange}
             planStatus={resolvedPlanStatus}
+            aiReviewsRemaining={aiReviewsRemaining}
             userName={activeUserName}
             healthAccepted={isHealthAccepted}
             onAcceptHealth={handleAcceptHealth}
@@ -759,7 +777,12 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
                         const done = progSummary.completedSessionNumbers.includes(
                           session.sessionNumber,
                         );
-                        const isNext = !done && session.sessionNumber === nextSessionNum;
+                        const unlocked = isProgramSessionUnlocked(
+                          resolvedPlanStatus,
+                          selectedProgram.id,
+                          session.sessionNumber,
+                        );
+                        const isNext = unlocked && !done && session.sessionNumber === nextSessionNum;
                         const totalSec = getWorkoutTotalSeconds(session.workout);
 
                         return (
@@ -770,6 +793,7 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
                               handleStartProgramSession(selectedProgram, session.sessionNumber)
                             }
                             data-testid={`program-session-row-${session.sessionNumber}`}
+                            data-locked={unlocked ? 'false' : 'true'}
                             style={{
                               width: '100%',
                               textAlign: 'left',
@@ -779,17 +803,21 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
                               gap: '10px',
                               padding: '10px 12px',
                               borderRadius: '12px',
-                              border: `1px solid ${done ? '#86efac' : isNext ? '#93c5fd' : '#e2e8f0'}`,
-                              backgroundColor: done
-                                ? '#f0fdf4'
-                                : isNext
-                                  ? '#eef2ff'
-                                  : '#f8fafc',
+                              border: `1px solid ${!unlocked ? '#fecaca' : done ? '#86efac' : isNext ? '#93c5fd' : '#e2e8f0'}`,
+                              backgroundColor: !unlocked
+                                ? '#fff7f7'
+                                : done
+                                  ? '#f0fdf4'
+                                  : isNext
+                                    ? '#eef2ff'
+                                    : '#f8fafc',
                               cursor: 'pointer',
                             }}
                           >
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                              {done ? (
+                              {!unlocked ? (
+                                <Lock size={16} color="#dc2626" style={{ flexShrink: 0 }} />
+                              ) : done ? (
                                 <CheckCircle2 size={18} color="#16a34a" style={{ flexShrink: 0 }} />
                               ) : (
                                 <span
@@ -815,9 +843,10 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
                                   {copy.sessionLabel(session.sessionNumber)} &bull;{' '}
                                   {copy.weekLabel(session.week)}
                                 </div>
-                                <div style={{ fontSize: '11px', color: '#64748b' }}>
-                                  {copy.roundsCount(session.roundCount)} &bull;{' '}
-                                  {formatRoundTimer(totalSec)}
+                                <div style={{ fontSize: '11px', color: !unlocked ? '#b91c1c' : '#64748b' }}>
+                                  {!unlocked
+                                    ? SUBSCRIBE_TO_CONTINUE_MESSAGE
+                                    : `${copy.roundsCount(session.roundCount)} · ${formatRoundTimer(totalSec)}`}
                                 </div>
                               </div>
                             </div>
@@ -830,23 +859,29 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
                                 padding: '3px 9px',
                                 borderRadius: '999px',
                                 whiteSpace: 'nowrap',
-                                backgroundColor: done
-                                  ? '#dcfce7'
-                                  : isNext
-                                    ? '#2557ff'
-                                    : '#e2e8f0',
-                                color: done
-                                  ? '#15803d'
-                                  : isNext
-                                    ? '#ffffff'
-                                    : '#475569',
+                                backgroundColor: !unlocked
+                                  ? '#fee2e2'
+                                  : done
+                                    ? '#dcfce7'
+                                    : isNext
+                                      ? '#2557ff'
+                                      : '#e2e8f0',
+                                color: !unlocked
+                                  ? '#b91c1c'
+                                  : done
+                                    ? '#15803d'
+                                    : isNext
+                                      ? '#ffffff'
+                                      : '#475569',
                               }}
                             >
-                              {done
-                                ? copy.doneBadge
-                                : isNext
-                                  ? copy.nextBadge
-                                  : copy.upcomingBadge}
+                              {!unlocked
+                                ? SUBSCRIBE_TO_CONTINUE_MESSAGE
+                                : done
+                                  ? copy.doneBadge
+                                  : isNext
+                                    ? copy.nextBadge
+                                    : copy.upcomingBadge}
                             </span>
                           </button>
                         );
@@ -875,34 +910,57 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
                       </div>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => handleStartProgramSession(selectedProgram, nextSessionNum)}
-                      aria-disabled={!isHealthAccepted}
-                      className="touch-target"
-                      data-testid="program-start-session-btn"
-                      style={{
-                        width: '100%',
-                        minHeight: '52px',
-                        backgroundColor: isHealthAccepted ? '#2557ff' : '#cbd5e1',
-                        color: isHealthAccepted ? '#ffffff' : '#64748b',
-                        border: 'none',
-                        borderRadius: '16px',
-                        fontSize: '15px',
-                        fontWeight: 800,
-                        cursor: isHealthAccepted ? 'pointer' : 'not-allowed',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '8px',
-                        boxShadow: isHealthAccepted
-                          ? '0 10px 24px rgba(37, 87, 255, 0.28)'
-                          : 'none',
-                      }}
-                    >
-                      {isHealthAccepted ? <Play size={18} fill="#ffffff" /> : <Lock size={16} />}
-                      {copy.startSession(nextSessionNum)}
-                    </button>
+                    {(() => {
+                      const nextUnlocked = isProgramSessionUnlocked(
+                        resolvedPlanStatus,
+                        selectedProgram.id,
+                        nextSessionNum,
+                      );
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => handleStartProgramSession(selectedProgram, nextSessionNum)}
+                          aria-disabled={nextUnlocked && !isHealthAccepted}
+                          className="touch-target"
+                          data-testid="program-start-session-btn"
+                          style={{
+                            width: '100%',
+                            minHeight: '52px',
+                            backgroundColor: !nextUnlocked
+                              ? '#111318'
+                              : isHealthAccepted
+                                ? '#2557ff'
+                                : '#cbd5e1',
+                            color: !nextUnlocked || isHealthAccepted ? '#ffffff' : '#64748b',
+                            border: 'none',
+                            borderRadius: '16px',
+                            fontSize: '15px',
+                            fontWeight: 800,
+                            cursor: !nextUnlocked || isHealthAccepted ? 'pointer' : 'not-allowed',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '8px',
+                            boxShadow:
+                              nextUnlocked && isHealthAccepted
+                                ? '0 10px 24px rgba(37, 87, 255, 0.28)'
+                                : 'none',
+                          }}
+                        >
+                          {!nextUnlocked ? (
+                            <>
+                              <Lock size={16} />
+                              {SUBSCRIBE_TO_CONTINUE_MESSAGE}
+                            </>
+                          ) : (
+                            <>
+                              {isHealthAccepted ? <Play size={18} fill="#ffffff" /> : <Lock size={16} />}
+                              {copy.startSession(nextSessionNum)}
+                            </>
+                          )}
+                        </button>
+                      );
+                    })()}
                   </div>
                 </section>
               );
