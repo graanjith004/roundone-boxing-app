@@ -29,8 +29,8 @@ const noop = () => undefined;
 const limitlessMembership: ClubMembership = {
   clubId: 'limitless-boxing',
   planId: 'lb-monthly',
-  planName: 'Limitless Boxing Monthly Pass',
-  priceInr: 1750,
+  planName: 'Limitless Boxing Club Access',
+  priceInr: 0,
   memberId: 'R1-LB-1001',
   joinedAt: '2026-12-08T00:00:00.000Z',
   status: 'active',
@@ -208,10 +208,23 @@ describe('UI render smoke tests', () => {
     );
     expect(activeBox).toContain('data-testid="box-direct-screen"');
 
-    const expiredBox = renderToStaticMarkup(
+    const expiredBoxFreeSession1 = renderToStaticMarkup(
       <LiveCoachScreen planStatus={expired} onFinishRound={noop} onOpenPlans={noop} onBackHome={noop} />,
     );
-    expect(expiredBox).toContain('data-testid="box-access-blocked"');
+    expect(expiredBoxFreeSession1).toContain('data-testid="box-direct-screen"');
+    expect(expiredBoxFreeSession1).toContain('data-testid="box-session1-free-banner"');
+    expect(expiredBoxFreeSession1).toContain('Subscribe to continue');
+
+    const hardBlockedBox = renderToStaticMarkup(
+      <LiveCoachScreen
+        planStatus={expired}
+        allowFreeSession1={false}
+        onFinishRound={noop}
+        onOpenPlans={noop}
+        onBackHome={noop}
+      />,
+    );
+    expect(hardBlockedBox).toContain('data-testid="box-access-blocked"');
 
     const bare = renderToStaticMarkup(
       <WorkoutScreen planStatus={active} gearMode="bare" initialSegmentIndex={1} startImmediately onOpenPlans={noop} />,

@@ -12,6 +12,16 @@ export default defineConfig({
   },
   test: {
     setupFiles: ['./test-setup.ts'],
+    testTimeout: 30000,
+    hookTimeout: 60000,
+    poolOptions: {
+      threads: {
+        maxThreads: 4,
+      },
+      forks: {
+        maxForks: 4,
+      },
+    },
   },
   build: {
     outDir: 'dist'

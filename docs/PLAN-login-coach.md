@@ -3,9 +3,9 @@
 ## 1. Files to Add / Change / Clean
 
 ### Added
-- `.env.example` — Template for `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, `VITE_LIMITLESS_OWNER_EMAILS`.
+- `.env.example` — Template for `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`.
 - `firestore.rules` — Security rules for `users/{uid}`, `users/{uid}/sessions/{sessionId}`, `clubs/{clubId}`, `clubs/{clubId}/videos/{videoId}`, `clubs/{clubId}/invites/{inviteId}`, and `clubs/{clubId}/members/{memberUid}`.
-- `src/lib/firebase.ts` — Firebase App, Auth (Google sign-in, sign-out, deleteUser), and Firestore initialization from `VITE_FIREBASE_*` env vars, plus `VITE_LIMITLESS_OWNER_EMAILS` helper.
+- `src/lib/firebase.ts` — Firebase App, Auth (Google sign-in, sign-out, deleteUser), and Firestore initialization from `VITE_FIREBASE_*` env vars.
 - `src/lib/firestoreStore.ts` — Pure domain models + Firestore / mock-friendly persistence for users, clubs (including Limitless Boxing seed), coach videos (YouTube / Google Drive URL validation, edit, delete), email invites, member consent, and consented session summaries.
 - `src/lib/rulesLogic.ts` — Pure mirror of `firestore.rules` predicates for unit-testing rule logic without needing network/emulator when Java/emulator is unavailable.
 - `src/components/AuthGateScreen.tsx` — Signed-out first screen ("RoundOne AI", one-liner, "Continue with Google", health disclaimer).

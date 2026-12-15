@@ -1,6 +1,7 @@
 import {
   Firestore,
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
@@ -8,6 +9,7 @@ import {
   query,
   setDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   BoxingClub,
@@ -17,13 +19,15 @@ import {
   LIMITLESS_BOXING_CLUB,
   LIMITLESS_BOXING_CLUB_ID,
 } from '../data/clubs';
+import { AuthUserSummary, getFirestoreDb } from './firebase';
 import {
-  AuthUserSummary,
-  getFirestoreDb,
-  getLimitlessOwnerEmails,
-  isLimitlessOwnerEmail,
-} from './firebase';
-import { detectCountry, normalizeCountryCode } from '../config/pricing';
+  CLUB_PLAN_MAX_STUDENTS,
+  CLUB_PLAN_PRICE_MONTHLY_INR,
+  CLUB_PLAN_TRIAL_DAYS,
+  ClubPlanStatus,
+  detectCountry,
+  normalizeCountryCode,
+} from '../config/pricing';
 import { MS_PER_DAY, MonthlyAiReviewUsage, recordMonthlyAiReview } from './plan';
 import {
   INVITE_EXPIRY_DAYS,
@@ -41,6 +45,14 @@ export type AccountRole = 'boxer' | 'coach';
 export type ClubStatus = 'active' | 'disabled';
 export type ClubDisabledBy = 'owner' | 'admin';
 
+export const CLUB_SWITCH_COOLDOWN_DAYS = 30;
+export const MAX_OWNED_CLUBS_PER_USER = 3;
+export const CLUB_CREATION_COOLDOWN_MS = 60 * 60 * 1000; // 1 hour
+export const CLAIM_CODE_EXPIRY_DAYS = 14;
+export const CLUB_FULL_MESSAGE = 'This club is full. Ask your coach.';
+export const INVALID_CLAIM_CODE_MESSAGE =
+  'This claim code is invalid or has expired. Ask a RoundOne admin for a new one.';
+
 export interface FirestoreAdminDoc {
   uid: string;
   active: boolean;
@@ -52,8 +64,6 @@ export interface PendingClubNotice {
   clubName: string;
   message: string;
 }
-
-export const CLUB_SWITCH_COOLDOWN_DAYS = 30;
 
 export interface SessionSkipReasonSummary {
   reason: string;
@@ -67,6 +77,7 @@ export interface FirestoreUserDoc {
   email: string;
   role: AccountRole;
   clubIds: string[];
+  ownedClubIds?: string[];
   primaryClubId: string | null;
   coachShareConsent: boolean | null;
   country?: string;
@@ -75,6 +86,7 @@ export interface FirestoreUserDoc {
   homeClubChangedAt?: string | null;
   homeClubChangedAtMs?: number | null;
   lastClubJoinedAt?: string | null;
+  lastClubCreatedAtMs?: number | null;
   clubSwitchExempt?: boolean;
   joinedInviteCode?: string | null;
   aiReviewUsage?: MonthlyAiReviewUsage | null;
@@ -105,7 +117,15 @@ export interface FirestoreClubDoc {
   disabledByUid?: string | null;
   disabledAt?: string | null;
   disabledReason?: string | null;
+  planStatus?: ClubPlanStatus;
+  trialEndsAt?: string | null;
+  trialEndsAtMs?: number | null;
+  pricePerMonthInr?: number;
+  billingPreview?: boolean;
+  studentCount?: number;
+  claimedWithCode?: string | null;
   createdAt: string;
+  createdAtMs?: number;
   updatedAt?: string;
 }
 
@@ -139,6 +159,22 @@ export interface FirestoreInviteDoc {
   createdAt: string;
   expiresAt?: string;
   expiresAtMs?: number;
+}
+
+export type ClaimCodeStatus = 'pending' | 'used' | 'revoked';
+
+export interface FirestoreClaimCodeDoc {
+  code: string;
+  clubId: string;
+  clubName: string;
+  createdByUid: string;
+  status: ClaimCodeStatus;
+  usedByUid?: string | null;
+  usedByEmail?: string | null;
+  usedAt?: string | null;
+  createdAt: string;
+  expiresAt: string;
+  expiresAtMs: number;
 }
 
 export interface FirestoreClubMemberDoc {
@@ -196,8 +232,22 @@ export interface StoreBackend {
 
   getClub(clubId: string): Promise<FirestoreClubDoc | null>;
   setClub(club: FirestoreClubDoc): Promise<void>;
+  createClubAtomic(
+    club: FirestoreClubDoc,
+    ownerMember: FirestoreClubMemberDoc,
+    updatedUser: FirestoreUserDoc,
+  ): Promise<void>;
   listClubsForUser(user: FirestoreUserDoc): Promise<FirestoreClubDoc[]>;
   listAllClubs(): Promise<FirestoreClubDoc[]>;
+
+  getClaimCode(code: string): Promise<FirestoreClaimCodeDoc | null>;
+  setClaimCode(claim: FirestoreClaimCodeDoc): Promise<void>;
+  listClaimCodes(clubId?: string): Promise<FirestoreClaimCodeDoc[]>;
+  redeemClaimCodeAtomic(
+    claim: FirestoreClaimCodeDoc,
+    updatedClub: FirestoreClubDoc,
+    updatedUser: FirestoreUserDoc,
+  ): Promise<void>;
 
   listClubVideos(clubId: string): Promise<FirestoreClubVideoDoc[]>;
   setClubVideo(clubId: string, video: FirestoreClubVideoDoc): Promise<void>;
@@ -232,6 +282,95 @@ export function normalizeEmail(email: string | null | undefined): string {
 
 export function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+}
+
+export function buildDefaultClubPlan(nowMs: number = Date.now()): {
+  planStatus: ClubPlanStatus;
+  trialEndsAt: string;
+  trialEndsAtMs: number;
+  pricePerMonthInr: number;
+  billingPreview: boolean;
+} {
+  const trialEndsAtMs = nowMs + CLUB_PLAN_TRIAL_DAYS * MS_PER_DAY;
+  return {
+    planStatus: 'trial',
+    trialEndsAt: new Date(trialEndsAtMs).toISOString(),
+    trialEndsAtMs,
+    pricePerMonthInr: CLUB_PLAN_PRICE_MONTHLY_INR,
+    billingPreview: true,
+  };
+}
+
+export function isClubPlanEntitled(
+  club:
+    | Pick<FirestoreClubDoc, 'status' | 'planStatus' | 'trialEndsAt' | 'trialEndsAtMs'>
+    | null
+    | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!club || club.status === 'disabled') return false;
+  if (club.planStatus === 'active') return true;
+  if (club.planStatus === 'past_due' || club.planStatus === 'cancelled') return false;
+  // Trial (or legacy club without explicit planStatus)
+  if (typeof club.trialEndsAtMs === 'number' && Number.isFinite(club.trialEndsAtMs)) {
+    return nowMs < club.trialEndsAtMs;
+  }
+  if (club.trialEndsAt) {
+    const parsed = Date.parse(club.trialEndsAt);
+    if (Number.isFinite(parsed)) {
+      return nowMs < parsed;
+    }
+  }
+  return true;
+}
+
+export function getClubTrialDaysLeft(
+  club: Pick<FirestoreClubDoc, 'planStatus' | 'trialEndsAt' | 'trialEndsAtMs'> | null | undefined,
+  nowMs: number = Date.now(),
+): number {
+  if (!club) return 0;
+  if (club.planStatus && club.planStatus !== 'trial') return 0;
+  const endMs =
+    typeof club.trialEndsAtMs === 'number' && Number.isFinite(club.trialEndsAtMs)
+      ? club.trialEndsAtMs
+      : club.trialEndsAt
+        ? Date.parse(club.trialEndsAt)
+        : NaN;
+  if (!Number.isFinite(endMs)) return CLUB_PLAN_TRIAL_DAYS;
+  if (nowMs >= endMs) return 0;
+  return Math.max(1, Math.ceil((endMs - nowMs) / MS_PER_DAY));
+}
+
+export function buildFallbackLocalUser(
+  authUser: AuthUserSummary,
+  nowMs: number = Date.now(),
+): FirestoreUserDoc {
+  const nowIso = new Date(nowMs).toISOString();
+  return {
+    uid: authUser.uid,
+    name: authUser.displayName || '',
+    email: normalizeEmail(authUser.email),
+    role: 'boxer',
+    clubIds: [],
+    ownedClubIds: [],
+    primaryClubId: null,
+    coachShareConsent: null,
+    country: detectCountry(),
+    trialStartIso: nowIso,
+    isSubscribed: false,
+    homeClubChangedAt: null,
+    homeClubChangedAtMs: null,
+    lastClubJoinedAt: null,
+    lastClubCreatedAtMs: null,
+    clubSwitchExempt: false,
+    joinedInviteCode: null,
+    aiReviewUsage: null,
+    coachCreditUsedMonth: null,
+    pendingClubNotice: null,
+    notifiedDisabledClubIds: [],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
 }
 
 export function extractYouTubeVideoId(rawUrl: string): string | null {
@@ -308,10 +447,57 @@ export function isClubOwner(
   return Boolean(email && club.ownerEmails.map(normalizeEmail).includes(email));
 }
 
+export function countClubStudents(
+  club: Pick<FirestoreClubDoc, 'ownerUid' | 'ownerEmails'>,
+  members: readonly Pick<FirestoreClubMemberDoc, 'uid' | 'email'>[],
+): number {
+  return members.filter((m) => !isClubOwner(club, m)).length;
+}
+
+export async function getClubStudentCount(
+  club: FirestoreClubDoc,
+  backend: StoreBackend,
+): Promise<number> {
+  const storedCount =
+    typeof club.studentCount === 'number' && Number.isFinite(club.studentCount)
+      ? Math.max(0, Math.floor(club.studentCount))
+      : 0;
+  try {
+    const members = await backend.listClubMembers(club.id);
+    return Math.max(storedCount, countClubStudents(club, members));
+  } catch {
+    return storedCount;
+  }
+}
+
+async function adjustClubStudentCount(
+  club: FirestoreClubDoc,
+  delta: 1 | -1,
+  backend: StoreBackend,
+  nowIso: string = new Date().toISOString(),
+): Promise<void> {
+  const baseCount =
+    typeof club.studentCount === 'number' && Number.isFinite(club.studentCount)
+      ? Math.max(0, Math.floor(club.studentCount))
+      : 0;
+  const nextCount = Math.max(0, baseCount + delta);
+  await backend
+    .setClub({
+      ...club,
+      studentCount: nextCount,
+      updatedAt: nowIso,
+    })
+    .catch(() => undefined);
+}
+
 export function buildLimitlessClubSeedDoc(
-  ownerEmailsOverride?: string[],
+  ownerEmails: readonly string[] = [],
+  nowMs: number = Date.now(),
 ): FirestoreClubDoc {
-  const ownerEmails = ownerEmailsOverride ?? getLimitlessOwnerEmails();
+  const cleanEmails = Array.from(
+    new Set(ownerEmails.map(normalizeEmail).filter((e) => isValidEmail(e))),
+  );
+  const plan = buildDefaultClubPlan(nowMs);
   return {
     id: LIMITLESS_BOXING_CLUB_ID,
     name: LIMITLESS_BOXING_CLUB.name,
@@ -322,8 +508,8 @@ export function buildLimitlessClubSeedDoc(
     monthlyFeeInr: LIMITLESS_BOXING_CLUB.monthlyFeeInr,
     tagline: LIMITLESS_BOXING_CLUB.tagline,
     about: LIMITLESS_BOXING_CLUB.about,
-    ownerUid: ownerEmails[0] ? `owner:${ownerEmails[0]}` : 'limitless-owner',
-    ownerEmails,
+    ownerUid: cleanEmails[0] ? `owner:${cleanEmails[0]}` : 'limitless-owner',
+    ownerEmails: cleanEmails,
     coaches: LIMITLESS_BOXING_CLUB.coaches,
     schedule: LIMITLESS_BOXING_CLUB.schedule,
     isPartnerClub: true,
@@ -332,7 +518,11 @@ export function buildLimitlessClubSeedDoc(
     disabledByUid: null,
     disabledAt: null,
     disabledReason: null,
-    createdAt: '2026-12-01T00:00:00.000Z',
+    studentCount: 0,
+    ...plan,
+    createdAt: new Date(nowMs).toISOString(),
+    createdAtMs: nowMs,
+    updatedAt: new Date(nowMs).toISOString(),
   };
 }
 
@@ -369,7 +559,7 @@ export function toBoxingClubModel(
     memberCount: base?.memberCount ?? 0,
     tagline: docData.tagline,
     about: docData.about,
-    monthlyFeeInr: docData.monthlyFeeInr,
+    monthlyFeeInr: docData.monthlyFeeInr ?? 0,
     openHours: docData.openHours,
     specialties: base?.specialties ?? ['Beginner-Friendly'],
     accentColor: '#2557ff',
@@ -378,12 +568,12 @@ export function toBoxingClubModel(
     schedule: docData.schedule ?? base?.schedule ?? [],
     membershipPlans: base?.membershipPlans ?? [
       {
-        id: `${docData.id}-monthly`,
-        name: `${docData.name} Monthly`,
-        priceInr: docData.monthlyFeeInr,
-        cadenceLabel: 'per month',
+        id: `${docData.id}-member`,
+        name: `${docData.name} Member`,
+        priceInr: 0,
+        cadenceLabel: 'Included with club',
         recommended: true,
-        perks: ['Club video library', 'Coach feedback & progress sharing'],
+        perks: ['Club video library', 'All programs & live tracking', 'Coach feedback & progress sharing'],
       },
     ],
     trainingVideos: [...extraVideos, ...(base?.trainingVideos ?? [])],
@@ -397,6 +587,12 @@ export function toBoxingClubModel(
     disabledByUid: docData.disabledByUid ?? null,
     disabledAt: docData.disabledAt ?? null,
     disabledReason: docData.disabledReason ?? null,
+    planStatus: docData.planStatus ?? 'trial',
+    trialEndsAt: docData.trialEndsAt ?? null,
+    trialEndsAtMs: docData.trialEndsAtMs ?? null,
+    pricePerMonthInr: docData.pricePerMonthInr ?? CLUB_PLAN_PRICE_MONTHLY_INR,
+    billingPreview: docData.billingPreview ?? true,
+    studentCount: docData.studentCount ?? 0,
   };
 }
 
@@ -407,10 +603,12 @@ export function toBoxingClubModel(
 export function createMemoryStoreBackend(
   seedLimitless = true,
   seedAdmins: readonly FirestoreAdminDoc[] = [],
+  seedLimitlessOwners: readonly string[] = [],
 ): StoreBackend {
   const admins = new Map<string, FirestoreAdminDoc>();
   const users = new Map<string, FirestoreUserDoc>();
   const clubs = new Map<string, FirestoreClubDoc>();
+  const claimCodes = new Map<string, FirestoreClaimCodeDoc>();
   const videos = new Map<string, Map<string, FirestoreClubVideoDoc>>();
   const invites = new Map<string, Map<string, FirestoreInviteDoc>>();
   const members = new Map<string, Map<string, FirestoreClubMemberDoc>>();
@@ -421,8 +619,21 @@ export function createMemoryStoreBackend(
   }
 
   if (seedLimitless) {
-    clubs.set(LIMITLESS_BOXING_CLUB_ID, buildLimitlessClubSeedDoc());
+    clubs.set(LIMITLESS_BOXING_CLUB_ID, buildLimitlessClubSeedDoc(seedLimitlessOwners));
   }
+
+  const cloneUser = (user: FirestoreUserDoc): FirestoreUserDoc => ({
+    ...user,
+    clubIds: [...user.clubIds],
+    ownedClubIds: user.ownedClubIds ? [...user.ownedClubIds] : undefined,
+    notifiedDisabledClubIds: user.notifiedDisabledClubIds ? [...user.notifiedDisabledClubIds] : undefined,
+  });
+
+  const cloneClub = (club: FirestoreClubDoc): FirestoreClubDoc => ({
+    ...club,
+    ownerEmails: [...club.ownerEmails],
+    schedule: club.schedule ? [...club.schedule] : undefined,
+  });
 
   return {
     async isAdmin(uid) {
@@ -432,11 +643,7 @@ export function createMemoryStoreBackend(
       return users.get(uid) ?? null;
     },
     async setUser(user) {
-      users.set(user.uid, {
-        ...user,
-        clubIds: [...user.clubIds],
-        notifiedDisabledClubIds: user.notifiedDisabledClubIds ? [...user.notifiedDisabledClubIds] : undefined,
-      });
+      users.set(user.uid, cloneUser(user));
     },
     async deleteUserDoc(uid) {
       users.delete(uid);
@@ -445,11 +652,16 @@ export function createMemoryStoreBackend(
       return clubs.get(clubId) ?? null;
     },
     async setClub(club) {
-      clubs.set(club.id, {
-        ...club,
-        ownerEmails: [...club.ownerEmails],
-        schedule: club.schedule ? [...club.schedule] : undefined,
+      clubs.set(club.id, cloneClub(club));
+    },
+    async createClubAtomic(club, ownerMember, updatedUser) {
+      clubs.set(club.id, cloneClub(club));
+      if (!members.has(club.id)) members.set(club.id, new Map());
+      members.get(club.id)!.set(ownerMember.uid, {
+        ...ownerMember,
+        skipReasons: [...ownerMember.skipReasons],
       });
+      users.set(updatedUser.uid, cloneUser(updatedUser));
     },
     async listClubsForUser(user) {
       const result: FirestoreClubDoc[] = [];
@@ -464,6 +676,21 @@ export function createMemoryStoreBackend(
     },
     async listAllClubs() {
       return Array.from(clubs.values());
+    },
+    async getClaimCode(code) {
+      return claimCodes.get(code) ?? null;
+    },
+    async setClaimCode(claim) {
+      claimCodes.set(claim.code, { ...claim });
+    },
+    async listClaimCodes(clubId) {
+      const all = Array.from(claimCodes.values());
+      return clubId ? all.filter((c) => c.clubId === clubId) : all;
+    },
+    async redeemClaimCodeAtomic(claim, updatedClub, updatedUser) {
+      claimCodes.set(claim.code, { ...claim });
+      clubs.set(updatedClub.id, cloneClub(updatedClub));
+      users.set(updatedUser.uid, cloneUser(updatedUser));
     },
     async listClubVideos(clubId) {
       return Array.from(videos.get(clubId)?.values() ?? []);
@@ -490,10 +717,14 @@ export function createMemoryStoreBackend(
     },
     async findInvitesByEmail(email) {
       const clean = normalizeEmail(email);
+      if (!clean) return [];
       const matches: FirestoreInviteDoc[] = [];
       for (const clubMap of invites.values()) {
         for (const inv of clubMap.values()) {
-          if (normalizeEmail(inv.email) === clean || normalizeEmail(inv.id) === clean) {
+          if (
+            inv.status === 'pending' &&
+            (normalizeEmail(inv.email) === clean || normalizeEmail(inv.id) === clean)
+          ) {
             matches.push(inv);
           }
         }
@@ -557,8 +788,17 @@ export function createFirestoreStoreBackend(db: Firestore): StoreBackend {
     async setClub(club) {
       await setDoc(doc(db, 'clubs', club.id), club, { merge: true });
     },
+    async createClubAtomic(club, ownerMember, updatedUser) {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'clubs', club.id), club);
+      batch.set(doc(db, 'clubs', club.id, 'members', ownerMember.uid), ownerMember);
+      batch.set(doc(db, 'users', updatedUser.uid), updatedUser, { merge: true });
+      await batch.commit();
+    },
     async listClubsForUser(user) {
-      const ids = Array.from(new Set([LIMITLESS_BOXING_CLUB_ID, ...user.clubIds]));
+      const ids = Array.from(
+        new Set([LIMITLESS_BOXING_CLUB_ID, ...user.clubIds, ...(user.ownedClubIds ?? [])]),
+      );
       const loaded = await Promise.all(
         ids.map(async (id) => {
           try {
@@ -577,6 +817,27 @@ export function createFirestoreStoreBackend(db: Firestore): StoreBackend {
     async listAllClubs() {
       const snap = await getDocs(collection(db, 'clubs'));
       return snap.docs.map((d) => d.data() as FirestoreClubDoc);
+    },
+    async getClaimCode(code) {
+      const snap = await getDoc(doc(db, 'clubClaimCodes', code));
+      return snap.exists() ? (snap.data() as FirestoreClaimCodeDoc) : null;
+    },
+    async setClaimCode(claim) {
+      await setDoc(doc(db, 'clubClaimCodes', claim.code), claim, { merge: true });
+    },
+    async listClaimCodes(clubId) {
+      const ref = collection(db, 'clubClaimCodes');
+      const snap = clubId
+        ? await getDocs(query(ref, where('clubId', '==', clubId)))
+        : await getDocs(ref);
+      return snap.docs.map((d) => d.data() as FirestoreClaimCodeDoc);
+    },
+    async redeemClaimCodeAtomic(claim, updatedClub, updatedUser) {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'clubClaimCodes', claim.code), claim, { merge: true });
+      batch.set(doc(db, 'clubs', updatedClub.id), updatedClub, { merge: true });
+      batch.set(doc(db, 'users', updatedUser.uid), updatedUser, { merge: true });
+      await batch.commit();
     },
     async listClubVideos(clubId) {
       const snap = await getDocs(collection(db, 'clubs', clubId, 'videos'));
@@ -605,26 +866,14 @@ export function createFirestoreStoreBackend(db: Firestore): StoreBackend {
     async findInvitesByEmail(email) {
       const clean = normalizeEmail(email);
       if (!clean) return [];
-      // Check Limitless Boxing + query any club invite if indexed/permitted
-      const limitlessInvite = await getDoc(
-        doc(db, 'clubs', LIMITLESS_BOXING_CLUB_ID, 'invites', clean),
-      ).catch(() => null);
-      const results: FirestoreInviteDoc[] = [];
-      if (limitlessInvite?.exists()) {
-        results.push(limitlessInvite.data() as FirestoreInviteDoc);
-      }
-      try {
-        const clubsSnap = await getDocs(
-          query(collection(db, 'clubs'), where('ownerEmails', 'array-contains', clean)),
-        );
-        for (const c of clubsSnap.docs) {
-          const inv = await getDoc(doc(db, 'clubs', c.id, 'invites', clean)).catch(() => null);
-          if (inv?.exists()) results.push(inv.data() as FirestoreInviteDoc);
-        }
-      } catch {
-        // Collection queries may be restricted by rules; direct club invite lookups still run
-      }
-      return results;
+      const snap = await getDocs(
+        query(
+          collectionGroup(db, 'invites'),
+          where('email', '==', clean),
+          where('status', '==', 'pending'),
+        ),
+      );
+      return snap.docs.map((d) => d.data() as FirestoreInviteDoc);
     },
     async listClubMembers(clubId) {
       const snap = await getDocs(collection(db, 'clubs', clubId, 'members'));
@@ -670,7 +919,7 @@ export function resetSharedMemoryBackend(): void {
 }
 
 // ============================================================================
-// DOMAIN OPERATIONS (Auth sync, Limitless owner, Coach Club/Videos/Students/Monitor)
+// DOMAIN OPERATIONS
 // ============================================================================
 
 export function canJoinAnotherClub(
@@ -709,21 +958,17 @@ export function canJoinAnotherClub(
 export async function syncUserOnSignIn(
   authUser: AuthUserSummary,
   backend: StoreBackend = getDefaultStoreBackend(),
-  ownerEmailsOverride?: string[],
 ): Promise<FirestoreUserDoc> {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const cleanEmail = normalizeEmail(authUser.email);
   const existing = await backend.getUser(authUser.uid);
 
-  const isLimitlessOwner = isLimitlessOwnerEmail(
-    cleanEmail,
-    ownerEmailsOverride ? ownerEmailsOverride.join(',') : undefined,
-  );
-
   const clubIds = new Set<string>(existing?.clubIds ?? []);
+  const ownedClubIds = new Set<string>(existing?.ownedClubIds ?? []);
   let role: AccountRole = existing?.role ?? 'boxer';
   let primaryClubId = existing?.primaryClubId ?? null;
+  let coachShareConsent = existing?.coachShareConsent ?? null;
   let homeClubChangedAt = existing?.homeClubChangedAt ?? existing?.lastClubJoinedAt ?? null;
   let homeClubChangedAtMs =
     existing?.homeClubChangedAtMs ??
@@ -731,6 +976,7 @@ export async function syncUserOnSignIn(
       ? Date.parse(homeClubChangedAt)
       : null);
   let lastClubJoinedAt = existing?.lastClubJoinedAt ?? homeClubChangedAt;
+  const lastClubCreatedAtMs = existing?.lastClubCreatedAtMs ?? null;
   let clubSwitchExempt = existing?.clubSwitchExempt ?? false;
   let joinedInviteCode = existing?.joinedInviteCode ?? null;
   let pendingNotice: PendingClubNotice | null = existing?.pendingClubNotice ?? null;
@@ -744,132 +990,160 @@ export async function syncUserOnSignIn(
       : nowIso;
   const isSubscribed = existing?.isSubscribed === true;
 
-  if (isLimitlessOwner) {
+  // Read-only Limitless owner check from Firestore club document (never writes to the club on sign-in)
+  const limitlessClub = await backend.getClub(LIMITLESS_BOXING_CLUB_ID).catch(() => null);
+  if (
+    limitlessClub &&
+    isClubOwner(limitlessClub, { uid: authUser.uid, email: cleanEmail })
+  ) {
     role = 'coach';
     clubIds.add(LIMITLESS_BOXING_CLUB_ID);
+    ownedClubIds.add(LIMITLESS_BOXING_CLUB_ID);
     primaryClubId = primaryClubId ?? LIMITLESS_BOXING_CLUB_ID;
-
-    // Ensure Limitless Boxing doc exists and includes this owner
-    const existingLimitless = await backend.getClub(LIMITLESS_BOXING_CLUB_ID);
-    if (!existingLimitless) {
-      const seed = buildLimitlessClubSeedDoc(ownerEmailsOverride);
-      if (!seed.ownerEmails.includes(cleanEmail) && cleanEmail) {
-        seed.ownerEmails.push(cleanEmail);
-      }
-      seed.ownerUid = authUser.uid;
-      await backend.setClub(seed);
-    } else if (cleanEmail && !existingLimitless.ownerEmails.includes(cleanEmail)) {
-      await backend.setClub({
-        ...existingLimitless,
-        ownerEmails: [...existingLimitless.ownerEmails, cleanEmail],
-      });
-    }
   }
 
-  // Detect clubs where the user was removed or the club was disabled
+  // Informational membership checks (wrapped so one read failure never blocks sign-in)
   const membershipCheckIds = new Set<string>(clubIds);
   if (primaryClubId) membershipCheckIds.add(primaryClubId);
   for (const cId of membershipCheckIds) {
-    const club = await backend.getClub(cId).catch(() => null);
-    if (!club) continue;
-    const actorIsOwner = isClubOwner(club, { uid: authUser.uid, email: cleanEmail });
-    if (actorIsOwner) continue;
+    try {
+      const club = await backend.getClub(cId).catch(() => null);
+      if (!club) continue;
+      const actorIsOwner = isClubOwner(club, { uid: authUser.uid, email: cleanEmail });
+      if (actorIsOwner) {
+        ownedClubIds.add(cId);
+        continue;
+      }
 
-    if (club.status === 'disabled') {
-      if (primaryClubId === cId) primaryClubId = null;
-      clubIds.delete(cId);
-      clubSwitchExempt = true;
-      if (!notifiedDisabledClubIds.has(cId)) {
-        notifiedDisabledClubIds.add(cId);
+      if (club.status === 'disabled') {
+        if (primaryClubId === cId) primaryClubId = null;
+        clubIds.delete(cId);
+        clubSwitchExempt = true;
+        if (!notifiedDisabledClubIds.has(cId)) {
+          notifiedDisabledClubIds.add(cId);
+          if (!pendingNotice) {
+            pendingNotice = {
+              type: 'disabled',
+              clubId: cId,
+              clubName: club.name,
+              message: 'This club is no longer active',
+            };
+          }
+        }
+        continue;
+      }
+
+      const member = await backend.getClubMember(cId, authUser.uid).catch(() => undefined);
+      // Only treat as removed when the lookup succeeded and returned null (not on read error)
+      if (member === null) {
+        if (primaryClubId === cId) primaryClubId = null;
+        clubIds.delete(cId);
+        clubSwitchExempt = true;
+        coachShareConsent = null;
         if (!pendingNotice) {
           pendingNotice = {
-            type: 'disabled',
+            type: 'removed',
             clubId: cId,
             clubName: club.name,
-            message: 'This club is no longer active',
+            message: `You are no longer a member of ${club.name}.`,
           };
         }
       }
-      continue;
-    }
-
-    const member = await backend.getClubMember(cId, authUser.uid).catch(() => null);
-    if (!member) {
-      if (primaryClubId === cId) primaryClubId = null;
-      clubIds.delete(cId);
-      clubSwitchExempt = true;
-      if (!pendingNotice) {
-        pendingNotice = {
-          type: 'removed',
-          clubId: cId,
-          clubName: club.name,
-          message: `You are no longer a member of ${club.name}.`,
-        };
-      }
+    } catch {
+      // Informational check failure never blocks sign-in
     }
   }
 
-  // Check pending email invites so invited students auto-join active clubs on sign-in.
-  // Free join without a subscription applies to Limitless Boxing ONLY; other clubs require active subscription.
-  // Used ('accepted'), 'revoked', or expired invites never auto-rejoin.
+  // Check pending email invites across ANY club via collection-group query.
+  // Students invited by a club coach join without needing a personal subscription (the club pays).
   if (cleanEmail) {
-    const matchingInvites = await backend.findInvitesByEmail(cleanEmail);
-    for (const inv of matchingInvites) {
-      if (inv.status !== 'pending') continue;
-      if (inv.expiresAt && !Number.isNaN(Date.parse(inv.expiresAt)) && nowMs >= Date.parse(inv.expiresAt)) {
-        continue;
-      }
-      const isLimitlessFreeJoin = inv.clubId === LIMITLESS_BOXING_CLUB_ID;
-      if (!isLimitlessFreeJoin && !isSubscribed) {
-        continue;
-      }
-      const invClub = await backend.getClub(inv.clubId).catch(() => null);
-      if (!invClub || invClub.status === 'disabled') continue;
+    try {
+      const matchingInvites = await backend.findInvitesByEmail(cleanEmail).catch(() => []);
+      for (const inv of matchingInvites) {
+        try {
+          if (inv.status !== 'pending') continue;
+          const expiresMs =
+            typeof inv.expiresAtMs === 'number'
+              ? inv.expiresAtMs
+              : inv.expiresAt
+                ? Date.parse(inv.expiresAt)
+                : NaN;
+          if (Number.isFinite(expiresMs) && nowMs >= expiresMs) {
+            continue;
+          }
+          const invClub = await backend.getClub(inv.clubId).catch(() => null);
+          if (!invClub || invClub.status === 'disabled') continue;
 
-      const switchCheck = canJoinAnotherClub(
-        { primaryClubId, homeClubChangedAt, lastClubJoinedAt, clubSwitchExempt },
-        inv.clubId,
-        new Date(nowMs),
-      );
-      if (!switchCheck.allowed) continue;
+          const existingMember = await backend.getClubMember(inv.clubId, authUser.uid).catch(() => null);
+          const actorIsClubOwner = isClubOwner(invClub, { uid: authUser.uid, email: cleanEmail });
+          if (!existingMember && !actorIsClubOwner) {
+            const currentStudents = await getClubStudentCount(invClub, backend);
+            if (currentStudents >= CLUB_PLAN_MAX_STUDENTS) {
+              if (!pendingNotice) {
+                pendingNotice = {
+                  type: 'removed',
+                  clubId: inv.clubId,
+                  clubName: invClub.name,
+                  message: CLUB_FULL_MESSAGE,
+                };
+              }
+              continue;
+            }
+          }
 
-      if (role !== 'coach') {
-        clubIds.clear();
-      }
-      clubIds.add(inv.clubId);
-      primaryClubId = inv.clubId;
-      homeClubChangedAt = nowIso;
-      homeClubChangedAtMs = nowMs;
-      lastClubJoinedAt = nowIso;
-      clubSwitchExempt = false;
-      joinedInviteCode = inv.code ?? inv.id;
-      await backend.setInvite(inv.clubId, {
-        ...inv,
-        status: 'accepted',
-        acceptedByUid: authUser.uid,
-        acceptedAt: nowIso,
-      });
+          const switchCheck = canJoinAnotherClub(
+            { primaryClubId, homeClubChangedAt, lastClubJoinedAt, clubSwitchExempt },
+            inv.clubId,
+            new Date(nowMs),
+          );
+          if (!switchCheck.allowed) continue;
 
-      const existingMember = await backend.getClubMember(inv.clubId, authUser.uid);
-      if (!existingMember) {
-        await backend.setClubMember(inv.clubId, {
-          uid: authUser.uid,
-          clubId: inv.clubId,
-          name: existing?.name || authUser.displayName || cleanEmail.split('@')[0] || 'Boxer',
-          email: cleanEmail,
-          coachShareConsent: existing?.coachShareConsent === true,
-          sessionsCompleted: 0,
-          lastSessionDate: null,
-          programProgressSummary: '0/6 sessions',
-          latestJabCrossScore: null,
-          skipReasons: [],
-          joinedAt: nowIso,
-          inviteCode: inv.code ?? inv.id,
-          joinedViaInvite: true,
-        });
+          if (role !== 'coach') {
+            clubIds.clear();
+          }
+          clubIds.add(inv.clubId);
+          primaryClubId = inv.clubId;
+          homeClubChangedAt = nowIso;
+          homeClubChangedAtMs = nowMs;
+          lastClubJoinedAt = nowIso;
+          clubSwitchExempt = false;
+          joinedInviteCode = inv.code ?? inv.id;
+
+          await backend.setInvite(inv.clubId, {
+            ...inv,
+            status: 'accepted',
+            acceptedByUid: authUser.uid,
+            acceptedAt: nowIso,
+          });
+
+          if (!existingMember) {
+            await backend.setClubMember(inv.clubId, {
+              uid: authUser.uid,
+              clubId: inv.clubId,
+              name: existing?.name || authUser.displayName || cleanEmail.split('@')[0] || 'Boxer',
+              email: cleanEmail,
+              coachShareConsent: coachShareConsent === true,
+              sessionsCompleted: 0,
+              lastSessionDate: null,
+              programProgressSummary: '0/6 sessions',
+              latestJabCrossScore: null,
+              skipReasons: [],
+              joinedAt: nowIso,
+              inviteCode: inv.code ?? inv.id,
+              joinedViaInvite: true,
+            });
+            if (!actorIsClubOwner) {
+              await adjustClubStudentCount(invClub, 1, backend, nowIso);
+            }
+          }
+          // One home club at a time for boxers
+          if (role !== 'coach') break;
+        } catch {
+          // One invite failure never blocks sign-in
+        }
       }
-      // One home club at a time for boxers
-      if (role !== 'coach') break;
+    } catch {
+      // Informational invite lookup failure never blocks sign-in
     }
   }
 
@@ -886,14 +1160,16 @@ export async function syncUserOnSignIn(
     email: cleanEmail,
     role,
     clubIds: normalizedClubIds,
+    ownedClubIds: Array.from(ownedClubIds),
     primaryClubId,
-    coachShareConsent: existing?.coachShareConsent ?? null,
+    coachShareConsent,
     country,
     trialStartIso,
     isSubscribed,
     homeClubChangedAt,
     homeClubChangedAtMs,
     lastClubJoinedAt,
+    lastClubCreatedAtMs,
     clubSwitchExempt,
     joinedInviteCode,
     aiReviewUsage: existing?.aiReviewUsage ?? null,
@@ -911,32 +1187,87 @@ export async function syncUserOnSignIn(
   };
 }
 
-export async function seedLimitlessBoxingClub(
+// ============================================================================
+// ADMIN: LIMITLESS BOXING SEED & OWNER EMAIL MANAGEMENT
+// ============================================================================
+
+export async function seedLimitlessBoxingClubAsAdmin(
   actor: FirestoreUserDoc,
   backend: StoreBackend = getDefaultStoreBackend(),
-  ownerEmailsOverride?: string[],
+  nowMs: number = Date.now(),
 ): Promise<FirestoreClubDoc> {
-  const isOwner = isLimitlessOwnerEmail(
-    actor.email,
-    ownerEmailsOverride ? ownerEmailsOverride.join(',') : undefined,
-  );
-  if (!isOwner && actor.role !== 'coach') {
-    throw new StoreAuthorizationError('Only a Limitless Boxing owner can seed Limitless Boxing.');
+  const admin = await backend.isAdmin(actor.uid);
+  if (!admin) {
+    throw new StoreAuthorizationError('Only a RoundOne admin can seed Limitless Boxing.');
   }
-  const seed = buildLimitlessClubSeedDoc(ownerEmailsOverride);
-  const email = normalizeEmail(actor.email);
-  if (email && !seed.ownerEmails.includes(email)) {
-    seed.ownerEmails.push(email);
+  const existing = await backend.getClub(LIMITLESS_BOXING_CLUB_ID).catch(() => null);
+  const preservedEmails = existing?.ownerEmails ?? [];
+  const seed = buildLimitlessClubSeedDoc(preservedEmails, nowMs);
+  if (existing?.ownerUid && existing.ownerUid !== 'limitless-owner') {
+    seed.ownerUid = existing.ownerUid;
   }
-  seed.ownerUid = actor.uid;
   await backend.setClub(seed);
   return seed;
 }
+
+export async function addLimitlessOwnerEmailAsAdmin(
+  actor: FirestoreUserDoc,
+  rawEmail: string,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<FirestoreClubDoc> {
+  const admin = await backend.isAdmin(actor.uid);
+  if (!admin) {
+    throw new StoreAuthorizationError('Only a RoundOne admin can update Limitless owners.');
+  }
+  const email = normalizeEmail(rawEmail);
+  if (!isValidEmail(email)) {
+    throw new Error('Please enter a valid owner email address.');
+  }
+  const existing =
+    (await backend.getClub(LIMITLESS_BOXING_CLUB_ID)) ?? buildLimitlessClubSeedDoc([]);
+  const nextEmails = Array.from(new Set([...existing.ownerEmails.map(normalizeEmail), email]));
+  const updated: FirestoreClubDoc = {
+    ...existing,
+    ownerEmails: nextEmails,
+    updatedAt: new Date().toISOString(),
+  };
+  await backend.setClub(updated);
+  return updated;
+}
+
+export async function removeLimitlessOwnerEmailAsAdmin(
+  actor: FirestoreUserDoc,
+  rawEmail: string,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<FirestoreClubDoc> {
+  const admin = await backend.isAdmin(actor.uid);
+  if (!admin) {
+    throw new StoreAuthorizationError('Only a RoundOne admin can update Limitless owners.');
+  }
+  const email = normalizeEmail(rawEmail);
+  const existing = await backend.getClub(LIMITLESS_BOXING_CLUB_ID);
+  if (!existing) {
+    throw new Error('Limitless Boxing club has not been seeded yet.');
+  }
+  const nextEmails = existing.ownerEmails.map(normalizeEmail).filter((e) => e !== email);
+  const updated: FirestoreClubDoc = {
+    ...existing,
+    ownerEmails: nextEmails,
+    updatedAt: new Date().toISOString(),
+  };
+  await backend.setClub(updated);
+  return updated;
+}
+
+// ============================================================================
+// COACH SELF-REGISTRATION (ATOMIC) & ONE-TIME CLAIM CODES
+// ============================================================================
 
 export async function createCoachClubForUser(
   user: FirestoreUserDoc,
   input: CreateCoachClubInput,
   backend: StoreBackend = getDefaultStoreBackend(),
+  nowMs: number = Date.now(),
 ): Promise<{ user: FirestoreUserDoc; club: FirestoreClubDoc }> {
   const name = input.name.trim().slice(0, 60);
   const area = input.area.trim().slice(0, 40);
@@ -948,15 +1279,42 @@ export async function createCoachClubForUser(
     throw new Error('Club name and area are required.');
   }
 
+  // Enforce max 3 owned clubs per user
+  const existingOwnedIds = new Set<string>(user.ownedClubIds ?? []);
+  if (existingOwnedIds.size === 0 && user.role === 'coach' && user.clubIds.length > 0) {
+    const existingClubs = await backend.listClubsForUser(user).catch(() => []);
+    for (const c of existingClubs) {
+      if (isClubOwner(c, user)) existingOwnedIds.add(c.id);
+    }
+  }
+  if (existingOwnedIds.size >= MAX_OWNED_CLUBS_PER_USER) {
+    throw new StoreAuthorizationError(
+      `You can own at most ${MAX_OWNED_CLUBS_PER_USER} clubs.`,
+    );
+  }
+
+  // Enforce 1 club per hour rate limit
+  if (
+    typeof user.lastClubCreatedAtMs === 'number' &&
+    Number.isFinite(user.lastClubCreatedAtMs) &&
+    nowMs < user.lastClubCreatedAtMs + CLUB_CREATION_COOLDOWN_MS
+  ) {
+    throw new StoreAuthorizationError(
+      'You can create at most 1 club per hour. Please try again later.',
+    );
+  }
+
   const slug =
     name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
       .slice(0, 24) || 'club';
-  const clubId = `club-${slug}-${Date.now().toString(36).slice(-4)}`;
-  const nowIso = new Date().toISOString();
+  const suffix = Math.random().toString(36).slice(2, 6);
+  const clubId = `club-${slug}-${nowMs.toString(36).slice(-4)}${suffix}`;
+  const nowIso = new Date(nowMs).toISOString();
   const email = normalizeEmail(user.email);
+  const plan = buildDefaultClubPlan(nowMs);
 
   const club: FirestoreClubDoc = {
     id: clubId,
@@ -976,24 +1334,146 @@ export async function createCoachClubForUser(
         experience: 'Club Owner',
       },
     ],
+    status: 'active',
+    disabledBy: null,
+    disabledByUid: null,
+    disabledAt: null,
+    disabledReason: null,
+    studentCount: 0,
+    ...plan,
     createdAt: nowIso,
+    createdAtMs: nowMs,
     updatedAt: nowIso,
   };
 
-  await backend.setClub(club);
+  const ownerMember: FirestoreClubMemberDoc = {
+    uid: user.uid,
+    clubId,
+    name: user.name || email.split('@')[0] || 'Head Coach',
+    email,
+    coachShareConsent: false,
+    sessionsCompleted: 0,
+    lastSessionDate: null,
+    programProgressSummary: 'Club Owner',
+    latestJabCrossScore: null,
+    skipReasons: [],
+    joinedAt: nowIso,
+  };
 
+  // Preserve any existing student club memberships in clubIds; coach's own club does not trigger a home-club switch
   const nextClubIds = Array.from(new Set([...user.clubIds, clubId]));
+  const nextOwnedClubIds = Array.from(new Set([...existingOwnedIds, clubId]));
   const nextUser: FirestoreUserDoc = {
     ...user,
     role: 'coach',
     clubIds: nextClubIds,
+    ownedClubIds: nextOwnedClubIds,
     primaryClubId: clubId,
+    lastClubCreatedAtMs: nowMs,
     updatedAt: nowIso,
   };
-  await backend.setUser(nextUser);
 
+  await backend.createClubAtomic(club, ownerMember, nextUser);
   return { user: nextUser, club };
 }
+
+export async function createClubClaimCodeAsAdmin(
+  actor: FirestoreUserDoc,
+  clubId: string,
+  backend: StoreBackend = getDefaultStoreBackend(),
+  nowMs: number = Date.now(),
+): Promise<FirestoreClaimCodeDoc> {
+  const admin = await backend.isAdmin(actor.uid);
+  if (!admin) {
+    throw new StoreAuthorizationError('Only a RoundOne admin can create club claim codes.');
+  }
+  const club = await backend.getClub(clubId);
+  if (!club) {
+    throw new Error('Club not found.');
+  }
+  const code = generateInviteCode(24);
+  const createdAt = new Date(nowMs).toISOString();
+  const expiresAtMs = nowMs + CLAIM_CODE_EXPIRY_DAYS * MS_PER_DAY;
+  const claim: FirestoreClaimCodeDoc = {
+    code,
+    clubId: club.id,
+    clubName: club.name,
+    createdByUid: actor.uid,
+    status: 'pending',
+    usedByUid: null,
+    usedByEmail: null,
+    usedAt: null,
+    createdAt,
+    expiresAt: new Date(expiresAtMs).toISOString(),
+    expiresAtMs,
+  };
+  await backend.setClaimCode(claim);
+  return claim;
+}
+
+export async function redeemClubClaimCode(
+  user: FirestoreUserDoc,
+  rawCode: string,
+  backend: StoreBackend = getDefaultStoreBackend(),
+  nowMs: number = Date.now(),
+): Promise<{ user: FirestoreUserDoc; club: FirestoreClubDoc; claim: FirestoreClaimCodeDoc }> {
+  const code = rawCode.trim();
+  if (!code || code.length < 20) {
+    throw new StoreAuthorizationError(INVALID_CLAIM_CODE_MESSAGE);
+  }
+  const claim = await backend.getClaimCode(code);
+  if (!claim || claim.status !== 'pending' || nowMs >= claim.expiresAtMs) {
+    throw new StoreAuthorizationError(INVALID_CLAIM_CODE_MESSAGE);
+  }
+  const club = await backend.getClub(claim.clubId);
+  if (!club) {
+    throw new StoreAuthorizationError(INVALID_CLAIM_CODE_MESSAGE);
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const cleanEmail = normalizeEmail(user.email);
+  const nextOwnerEmails = Array.from(
+    new Set([...club.ownerEmails.map(normalizeEmail), ...(cleanEmail ? [cleanEmail] : [])]),
+  );
+  const isPlaceholderOwner =
+    !club.ownerUid ||
+    club.ownerUid === 'limitless-owner' ||
+    club.ownerUid.startsWith('owner:');
+
+  const updatedClaim: FirestoreClaimCodeDoc = {
+    ...claim,
+    status: 'used',
+    usedByUid: user.uid,
+    usedByEmail: cleanEmail,
+    usedAt: nowIso,
+  };
+
+  const updatedClub: FirestoreClubDoc = {
+    ...club,
+    ownerUid: isPlaceholderOwner ? user.uid : club.ownerUid,
+    ownerEmails: nextOwnerEmails,
+    claimedWithCode: code,
+    updatedAt: nowIso,
+  };
+
+  const nextClubIds = Array.from(new Set([...user.clubIds, club.id]));
+  const nextOwnedClubIds = Array.from(new Set([...(user.ownedClubIds ?? []), club.id]));
+  const updatedUser: FirestoreUserDoc = {
+    ...user,
+    role: 'coach',
+    clubIds: nextClubIds,
+    ownedClubIds: nextOwnedClubIds,
+    primaryClubId: club.id,
+    updatedAt: nowIso,
+  };
+
+  await backend.redeemClaimCodeAtomic(updatedClaim, updatedClub, updatedUser);
+  return { user: updatedUser, club: updatedClub, claim: updatedClaim };
+}
+
+// ============================================================================
+// CLUB DETAILS, CLUB PLAN PREVIEW, AND VIDEOS
+// ============================================================================
 
 export async function updateOwnedClub(
   actor: FirestoreUserDoc,
@@ -1035,6 +1515,30 @@ export async function updateOwnedClub(
 
   await backend.setClub(next);
   return next;
+}
+
+export async function updateClubPlanPreviewAsCoach(
+  actor: FirestoreUserDoc,
+  clubId: string,
+  nextPlanStatus: ClubPlanStatus,
+  backend: StoreBackend = getDefaultStoreBackend(),
+  nowMs: number = Date.now(),
+): Promise<FirestoreClubDoc> {
+  const club = await backend.getClub(clubId);
+  if (!club) throw new Error('Club not found.');
+  const admin = await backend.isAdmin(actor.uid);
+  if (!isClubOwner(club, actor) && !admin) {
+    throw new StoreAuthorizationError('Only the club owner can update the club plan.');
+  }
+  const updated: FirestoreClubDoc = {
+    ...club,
+    planStatus: nextPlanStatus,
+    pricePerMonthInr: CLUB_PLAN_PRICE_MONTHLY_INR,
+    billingPreview: true,
+    updatedAt: new Date(nowMs).toISOString(),
+  };
+  await backend.setClub(updated);
+  return updated;
 }
 
 export async function addClubVideoAsCoach(
@@ -1144,10 +1648,14 @@ export async function deleteClubVideoAsCoach(
   await backend.deleteClubVideo(clubId, videoId);
 }
 
-export async function inviteStudentByEmailAsCoach(
+// ============================================================================
+// UNIVERSAL CLUB INVITES (EMAIL & MOBILE/WHATSAPP FOR EVERY CLUB)
+// ============================================================================
+
+export async function createClubInviteAsCoach(
   actor: FirestoreUserDoc,
   clubId: string,
-  rawEmail: string,
+  input: { method: InviteMethod; email?: string; phone?: string; defaultCountryCode?: string },
   backend: StoreBackend = getDefaultStoreBackend(),
   nowMs: number = Date.now(),
 ): Promise<FirestoreInviteDoc> {
@@ -1157,51 +1665,6 @@ export async function inviteStudentByEmailAsCoach(
   const club = await backend.getClub(clubId);
   if (!club || !isClubOwner(club, actor)) {
     throw new StoreAuthorizationError('You can only invite students to clubs you own.');
-  }
-  if (club.status === 'disabled') {
-    throw new StoreAuthorizationError('Cannot invite students while club is disabled.');
-  }
-
-  const email = normalizeEmail(rawEmail);
-  if (!isValidEmail(email)) {
-    throw new Error('Please enter a valid student email address.');
-  }
-
-  const createdAt = new Date(nowMs).toISOString();
-  const expiresAtMs = nowMs + INVITE_EXPIRY_DAYS * MS_PER_DAY;
-  const expiresAt = new Date(expiresAtMs).toISOString();
-  const code = generateInviteCode(24);
-  const inviteId = clubId === LIMITLESS_BOXING_CLUB_ID ? code : email;
-
-  const invite: FirestoreInviteDoc = {
-    id: inviteId,
-    clubId,
-    method: 'email',
-    email,
-    code,
-    invitedByUid: actor.uid,
-    status: 'pending',
-    createdAt,
-    expiresAt,
-    expiresAtMs,
-  };
-
-  await backend.setInvite(clubId, invite);
-  return invite;
-}
-
-export async function createLimitlessInviteAsCoach(
-  actor: FirestoreUserDoc,
-  input: { method: InviteMethod; email?: string; phone?: string; defaultCountryCode?: string },
-  backend: StoreBackend = getDefaultStoreBackend(),
-  nowMs: number = Date.now(),
-): Promise<FirestoreInviteDoc> {
-  if (actor.role !== 'coach') {
-    throw new StoreAuthorizationError('Only coaches can invite students.');
-  }
-  const club = await backend.getClub(LIMITLESS_BOXING_CLUB_ID);
-  if (!club || !isClubOwner(club, actor)) {
-    throw new StoreAuthorizationError('Only a Limitless Boxing coach can create Limitless invites.');
   }
   if (club.status === 'disabled') {
     throw new StoreAuthorizationError('Cannot invite students while club is disabled.');
@@ -1219,7 +1682,7 @@ export async function createLimitlessInviteAsCoach(
     }
     const invite: FirestoreInviteDoc = {
       id: code,
-      clubId: LIMITLESS_BOXING_CLUB_ID,
+      clubId,
       method: 'phone',
       phone,
       code,
@@ -1229,7 +1692,7 @@ export async function createLimitlessInviteAsCoach(
       expiresAt,
       expiresAtMs,
     };
-    await backend.setInvite(LIMITLESS_BOXING_CLUB_ID, invite);
+    await backend.setInvite(clubId, invite);
     return invite;
   }
 
@@ -1239,7 +1702,7 @@ export async function createLimitlessInviteAsCoach(
   }
   const invite: FirestoreInviteDoc = {
     id: code,
-    clubId: LIMITLESS_BOXING_CLUB_ID,
+    clubId,
     method: 'email',
     email,
     code,
@@ -1249,8 +1712,27 @@ export async function createLimitlessInviteAsCoach(
     expiresAt,
     expiresAtMs,
   };
-  await backend.setInvite(LIMITLESS_BOXING_CLUB_ID, invite);
+  await backend.setInvite(clubId, invite);
   return invite;
+}
+
+export async function inviteStudentByEmailAsCoach(
+  actor: FirestoreUserDoc,
+  clubId: string,
+  rawEmail: string,
+  backend: StoreBackend = getDefaultStoreBackend(),
+  nowMs: number = Date.now(),
+): Promise<FirestoreInviteDoc> {
+  return createClubInviteAsCoach(actor, clubId, { method: 'email', email: rawEmail }, backend, nowMs);
+}
+
+export async function createLimitlessInviteAsCoach(
+  actor: FirestoreUserDoc,
+  input: { method: InviteMethod; email?: string; phone?: string; defaultCountryCode?: string },
+  backend: StoreBackend = getDefaultStoreBackend(),
+  nowMs: number = Date.now(),
+): Promise<FirestoreInviteDoc> {
+  return createClubInviteAsCoach(actor, LIMITLESS_BOXING_CLUB_ID, input, backend, nowMs);
 }
 
 export async function revokeClubInviteAsCoach(
@@ -1296,7 +1778,6 @@ export async function redeemClubInviteByCode(
 
   let invite = await backend.getInvite(clubId, cleanCode);
   if (!invite) {
-    // Also support lookup when an email-keyed invite has a matching code field
     const allInvites = await backend.listInvites(clubId).catch(() => []);
     invite = allInvites.find((i) => i.code === cleanCode) ?? null;
   }
@@ -1317,12 +1798,17 @@ export async function redeemClubInviteByCode(
     throw new StoreAuthorizationError(INVALID_INVITE_MESSAGE);
   }
 
-  // Free join applies to Limitless Boxing ONLY. Every other club needs an active subscription.
-  const isLimitlessFreeJoin = clubId === LIMITLESS_BOXING_CLUB_ID;
-  if (!isLimitlessFreeJoin && user.isSubscribed !== true) {
-    throw new StoreAuthorizationError('Subscribe to join this club');
+  // Enforce 25-student cap on the club plan (existing member or club owner does not consume a new slot)
+  const existingTargetMember = await backend.getClubMember(clubId, user.uid).catch(() => null);
+  const actorIsOwner = isClubOwner(club, user);
+  if (!existingTargetMember && !actorIsOwner) {
+    const currentStudents = await getClubStudentCount(club, backend);
+    if (currentStudents >= CLUB_PLAN_MAX_STUDENTS) {
+      throw new StoreAuthorizationError(CLUB_FULL_MESSAGE);
+    }
   }
 
+  // Invited students join any active club without needing a personal subscription (the club pays).
   const now = new Date(nowMs);
   const switchCheck = canJoinAnotherClub(user, clubId, now);
   if (!switchCheck.allowed) {
@@ -1332,7 +1818,11 @@ export async function redeemClubInviteByCode(
   const nowIso = now.toISOString();
   const prevClubId = user.primaryClubId;
   if (prevClubId && prevClubId !== clubId && user.role !== 'coach') {
+    const prevClub = await backend.getClub(prevClubId).catch(() => null);
     await backend.deleteClubMember(prevClubId, user.uid).catch(() => undefined);
+    if (prevClub && !isClubOwner(prevClub, user)) {
+      await adjustClubStudentCount(prevClub, -1, backend, nowIso);
+    }
   }
 
   const acceptedInvite: FirestoreInviteDoc = {
@@ -1348,7 +1838,6 @@ export async function redeemClubInviteByCode(
       ? Array.from(new Set([...user.clubIds, clubId]))
       : [clubId];
 
-  // Free join gives club access ONLY: never modifies isSubscribed, coachCreditUsedMonth, or trialStartIso.
   const nextUser: FirestoreUserDoc = {
     ...user,
     clubIds: nextClubIds,
@@ -1378,6 +1867,10 @@ export async function redeemClubInviteByCode(
     joinedViaInvite: true,
   });
 
+  if (!existingTargetMember && !actorIsOwner) {
+    await adjustClubStudentCount(club, 1, backend, nowIso);
+  }
+
   return { user: nextUser, invite: acceptedInvite };
 }
 
@@ -1396,7 +1889,14 @@ export async function removeStudentFromClubAsCoach(
   }
 
   if (target.uid) {
+    const existingMember = await backend.getClubMember(clubId, target.uid).catch(() => null);
     await backend.deleteClubMember(clubId, target.uid);
+    if (
+      existingMember &&
+      !isClubOwner(club, { uid: target.uid, email: target.email ?? existingMember.email })
+    ) {
+      await adjustClubStudentCount(club, -1, backend);
+    }
     try {
       const targetUser = await backend.getUser(target.uid);
       if (targetUser) {
@@ -1405,6 +1905,7 @@ export async function removeStudentFromClubAsCoach(
           ...targetUser,
           clubIds: nextClubIds,
           primaryClubId: targetUser.primaryClubId === clubId ? null : targetUser.primaryClubId,
+          coachShareConsent: null,
           clubSwitchExempt: true,
           pendingClubNotice: {
             type: 'removed',
@@ -1416,7 +1917,7 @@ export async function removeStudentFromClubAsCoach(
         });
       }
     } catch {
-      // In Firestore rules where cross-user reads are restricted, syncUserOnSignIn clears primaryClubId on next open.
+      // In Firestore rules where cross-user reads are restricted, syncUserOnSignIn clears primaryClubId and consent on next open.
     }
   }
 
@@ -1442,7 +1943,6 @@ export async function removeStudentFromClubAsCoach(
         await backend.deleteInvite(clubId, cleanEmail);
       }
     } else {
-      // Keep the member's old invite as 'accepted' (used) so they cannot rejoin without a new invite
       for (const oldInvite of matching) {
         if (oldInvite.status === 'pending') {
           await backend.setInvite(clubId, { ...oldInvite, status: 'accepted' });
@@ -1590,8 +2090,17 @@ export async function joinClubAsUser(
   }
 
   const enforceSub = options.requireSubscription !== false;
-  if (enforceSub && user.isSubscribed !== true && !isClubOwner(club, user)) {
+  const actorIsOwner = isClubOwner(club, user);
+  if (enforceSub && user.isSubscribed !== true && !actorIsOwner) {
     throw new StoreAuthorizationError('Subscribe to join this club');
+  }
+
+  const existingMember = await backend.getClubMember(clubId, user.uid).catch(() => null);
+  if (!existingMember && !actorIsOwner) {
+    const currentStudents = await getClubStudentCount(club, backend);
+    if (currentStudents >= CLUB_PLAN_MAX_STUDENTS) {
+      throw new StoreAuthorizationError(CLUB_FULL_MESSAGE);
+    }
   }
 
   const switchCheck = canJoinAnotherClub(user, clubId, now);
@@ -1603,10 +2112,13 @@ export async function joinClubAsUser(
   const nowIso = now.toISOString();
   const prevClubId = user.primaryClubId;
   if (prevClubId && prevClubId !== clubId && user.role !== 'coach') {
+    const prevClub = await backend.getClub(prevClubId).catch(() => null);
     await backend.deleteClubMember(prevClubId, user.uid).catch(() => undefined);
+    if (prevClub && !isClubOwner(prevClub, user)) {
+      await adjustClubStudentCount(prevClub, -1, backend, nowIso);
+    }
   }
 
-  // One home club at a time for boxers
   const nextClubIds =
     user.role === 'coach'
       ? Array.from(new Set([...user.clubIds, clubId]))
@@ -1625,7 +2137,6 @@ export async function joinClubAsUser(
   };
   await backend.setUser(nextUser);
 
-  const existingMember = await backend.getClubMember(clubId, user.uid);
   if (!existingMember) {
     await backend.setClubMember(clubId, {
       uid: user.uid,
@@ -1640,6 +2151,9 @@ export async function joinClubAsUser(
       skipReasons: [],
       joinedAt: nowIso,
     });
+    if (!actorIsOwner) {
+      await adjustClubStudentCount(club, 1, backend, nowIso);
+    }
   }
   return nextUser;
 }
@@ -1662,7 +2176,12 @@ export async function leaveHomeClubAsUser(
 
   const nowMs = now.getTime();
   const nowIso = now.toISOString();
+  const existingClub = await backend.getClub(clubId).catch(() => null);
+  const existingMem = await backend.getClubMember(clubId, user.uid).catch(() => null);
   await backend.deleteClubMember(clubId, user.uid).catch(() => undefined);
+  if (existingClub && existingMem && !isClubOwner(existingClub, user)) {
+    await adjustClubStudentCount(existingClub, -1, backend, nowIso);
+  }
 
   const nextUser: FirestoreUserDoc = {
     ...user,
@@ -1688,7 +2207,6 @@ export async function updateUserCountry(
   const nextUser: FirestoreUserDoc = {
     ...user,
     country: cleanCountry,
-    // Never reset or extend trialStartIso when changing country
     trialStartIso: user.trialStartIso,
     updatedAt: new Date().toISOString(),
   };

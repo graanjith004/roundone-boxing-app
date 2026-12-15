@@ -1,4 +1,8 @@
 import coachConfigJson from '../config/coach.config.json';
+import {
+  CLUB_PLAN_PRICE_MONTHLY_INR,
+  ClubPlanStatus,
+} from '../config/pricing';
 import { resolvePublicUrl } from './workouts';
 
 export type ClubSpecialty =
@@ -134,6 +138,13 @@ export interface BoxingClub {
   disabledByUid?: string | null;
   disabledAt?: string | null;
   disabledReason?: string | null;
+  /** RoundOne club billing plan (preview only) */
+  planStatus?: ClubPlanStatus;
+  trialEndsAt?: string | null;
+  trialEndsAtMs?: number | null;
+  pricePerMonthInr?: number;
+  billingPreview?: boolean;
+  studentCount?: number;
 }
 
 export const LIMITLESS_BOXING_CLUB_ID = 'limitless-boxing';
@@ -345,8 +356,11 @@ export const LIMITLESS_BOXING_CLUB: BoxingClub = {
   tagline: 'Real-footage stance, footwork, straight punch, hook & counter training',
   about:
     'Limitless Boxing in Anna Nagar West, Chennai — featuring real looping coach move clips covering orthodox stance, double-leg footwork, straight 1-2 punches, lead hook pivot, weight shift, and side-step counters.',
-  monthlyFeeInr: 1750,
+  monthlyFeeInr: 0,
   openHours: '7:00 AM – 9:30 PM',
+  planStatus: 'trial',
+  pricePerMonthInr: CLUB_PLAN_PRICE_MONTHLY_INR,
+  billingPreview: true,
   specialties: ['Beginner-Friendly', 'Sparring', 'Conditioning'],
   accentColor: '#2557ff',
   isPartnerClub: true,
@@ -380,18 +394,15 @@ export const LIMITLESS_BOXING_CLUB: BoxingClub = {
   membershipPlans: [
     {
       id: 'lb-monthly',
-      name: 'Limitless Boxing Monthly Pass',
-      priceInr: 1750,
-      cadenceLabel: 'per month',
+      name: 'Limitless Boxing Club Access',
+      priceInr: 0,
+      cadenceLabel: 'Included with club',
       recommended: true,
-      perks: ['Full 30s Coach Move Set (6 looping video drills)', 'All daily stance, footwork & striking batches', 'Coach progress & drill assignments'],
-    },
-    {
-      id: 'lb-quarterly',
-      name: 'Fundamentals 3-Month Pack',
-      priceInr: 4600,
-      cadenceLabel: 'for 3 months',
-      perks: ['Save ₹650 over monthly', 'Unlimited coach move library access', 'Bi-weekly hook & footwork form checks'],
+      perks: [
+        'Full 30s Coach Move Set (6 looping video drills)',
+        'All boxing programs, sessions & live tracking included',
+        'Coach progress & drill assignments',
+      ],
     },
   ],
   moveSet: LIMITLESS_BOXING_MOVESET,

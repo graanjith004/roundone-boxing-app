@@ -37,12 +37,12 @@ describe('Subscription-based feature access', () => {
     expect(getFeatureFlags(day31).guidedProgramEnabled).toBe(true);
   });
 
-  it('expired subscription blocks direct navigation to Box and redirects to Plans', () => {
+  it('expired subscription keeps AI Box reachable for Session 1 free access while blocking other sessions', () => {
     const s = setSubscriptionStatus('expired', mem(), DAY_0);
-    expect(canNavigateToTab(s, 'live')).toBe(false);
+    expect(canNavigateToTab(s, 'live')).toBe(true);
     const r = resolveAuthorizedTab(s, 'live');
-    expect(r.blocked).toBe(true);
-    expect(r.tab).toBe('plans');
+    expect(r.blocked).toBe(false);
+    expect(r.tab).toBe('live');
     expect(resolveAuthorizedTab(s, 'home')).toEqual({ tab: 'home', blocked: false });
   });
 

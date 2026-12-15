@@ -187,13 +187,12 @@ describe('Part 2 & 3: Auth gate, first-name greeting, Limitless Boxing only, no 
   });
 });
 
-describe('Part 4: Roles — Create your club & Limitless Boxing owner emails', () => {
+describe('Part 4: Roles — Create your club & Limitless Boxing owner emails (from club doc)', () => {
   it('turns a boxer into a coach with one owned club via Create your club', async () => {
-    const backend = createMemoryStoreBackend();
+    const backend = createMemoryStoreBackend(true, [], ['sanmitra@example.com']);
     const boxer = await syncUserOnSignIn(
       { uid: 'u-1', email: 'boxer@example.com', displayName: 'Devika Menon' },
       backend,
-      ['sanmitra@example.com'],
     );
     expect(boxer.role).toBe('boxer');
     expect(boxer.clubIds).toEqual([]);
@@ -216,12 +215,14 @@ describe('Part 4: Roles — Create your club & Limitless Boxing owner emails', (
     expect(club.ownerEmails).toContain('boxer@example.com');
   });
 
-  it('grants coach role for Limitless Boxing on first sign-in for VITE_LIMITLESS_OWNER_EMAILS', async () => {
-    const backend = createMemoryStoreBackend();
+  it('grants coach role for Limitless Boxing on sign-in when email is in club ownerEmails (read from club doc, no env var)', async () => {
+    const backend = createMemoryStoreBackend(true, [], [
+      'sanmitra@example.com',
+      'bhuvanesh@example.com',
+    ]);
     const owner = await syncUserOnSignIn(
       { uid: 'u-sanmitra', email: 'Sanmitra@Example.com', displayName: 'Sanmitra' },
       backend,
-      ['sanmitra@example.com', 'bhuvanesh@example.com'],
     );
     expect(owner.role).toBe('coach');
     expect(owner.clubIds).toContain(LIMITLESS_BOXING_CLUB_ID);
@@ -243,7 +244,6 @@ describe('Part 5 & 6: Coach video CRUD, invites, ownership enforcement, consent 
     const coach = await syncUserOnSignIn(
       { uid: 'c-1', email: 'coach@example.com', displayName: 'Coach' },
       backend,
-      [],
     );
     const { user: coachUser, club } = await createCoachClubForUser(
       coach,
@@ -309,7 +309,6 @@ describe('Part 5 & 6: Coach video CRUD, invites, ownership enforcement, consent 
     const otherCoach = await syncUserOnSignIn(
       { uid: 'c-other', email: 'other@example.com', displayName: 'Other' },
       backend,
-      [],
     );
     const { user: otherCoachUser } = await createCoachClubForUser(
       otherCoach,
@@ -344,11 +343,10 @@ describe('Part 5 & 6: Coach video CRUD, invites, ownership enforcement, consent 
   });
 
   it('invites student by email (auto-joins on sign-in), removes membership only, and Monitor shows only consenting students', async () => {
-    const backend = createMemoryStoreBackend();
+    const backend = createMemoryStoreBackend(true, [], ['owner@example.com']);
     const owner = await syncUserOnSignIn(
       { uid: 'c-own', email: 'owner@example.com', displayName: 'Owner' },
       backend,
-      ['owner@example.com'],
     );
 
     // Invite two students by email
@@ -359,12 +357,10 @@ describe('Part 5 & 6: Coach video CRUD, invites, ownership enforcement, consent 
     let yesStudent = await syncUserOnSignIn(
       { uid: 's-yes', email: 'yes@example.com', displayName: 'Yes Student' },
       backend,
-      ['owner@example.com'],
     );
     let noStudent = await syncUserOnSignIn(
       { uid: 's-no', email: 'no@example.com', displayName: 'No Student' },
       backend,
-      ['owner@example.com'],
     );
     expect(yesStudent.clubIds).toContain(LIMITLESS_BOXING_CLUB_ID);
     expect(noStudent.clubIds).toContain(LIMITLESS_BOXING_CLUB_ID);
@@ -462,7 +458,6 @@ describe('Delete my account & Firestore security rules predicates', () => {
     let user = await syncUserOnSignIn(
       { uid: 'u-del', email: 'del@example.com', displayName: 'Del User' },
       backend,
-      [],
     );
     user = await setCoachShareConsent(user, true, backend);
     user = { ...user, clubIds: [LIMITLESS_BOXING_CLUB_ID], primaryClubId: LIMITLESS_BOXING_CLUB_ID };
@@ -607,46 +602,46 @@ describe('Delete my account & Firestore security rules predicates', () => {
     expect(canWriteClubVideoOrInvite({ uid: 'coach-2' }, privateClub)).toBe(true);
   });
 
-  it('restricts limitless-boxing creation to hardcoded rule owner emails and blocks self-adding via members or invites', () => {
-    const hardcodedLimitlessOwners = ['sanmitra@example.com', 'bhuvanesh@example.com'];
+  it('restricts limitless-boxing creation to admins only and blocks self-adding via members or invites', () => {
+    const admins: FirestoreAdminDoc[] = [{ uid: 'admin-1', active: true }];
 
-    // Creating 'limitless-boxing': ONLY allowed for emails in the rules allowlist, NEVER from request data
+    // Creating 'limitless-boxing': ONLY allowed for an active RoundOne admin, NEVER a normal user
     expect(
       canCreateClub(
         null,
         LIMITLESS_BOXING_CLUB_ID,
         { ownerUid: 'attacker', ownerEmails: ['attacker@example.com'] },
-        hardcodedLimitlessOwners,
+        { admins },
       ),
     ).toBe(false);
 
-    // Even when the user sets ownerUid == their uid AND puts their email in ownerEmails, creation is denied
+    // Even when a normal user sets ownerUid == their uid AND puts their email in ownerEmails, creation is denied
     expect(
       canCreateClub(
         { uid: 'attacker', email: 'attacker@example.com' },
         LIMITLESS_BOXING_CLUB_ID,
         { ownerUid: 'attacker', ownerEmails: ['attacker@example.com'] },
-        hardcodedLimitlessOwners,
+        { admins },
       ),
     ).toBe(false);
 
-    // When the rules allowlist is empty, nobody can create 'limitless-boxing'
+    // Without an admin doc, nobody can create 'limitless-boxing'
     expect(
       canCreateClub(
         { uid: 'coach-1', email: 'sanmitra@example.com' },
         LIMITLESS_BOXING_CLUB_ID,
         { ownerUid: 'coach-1', ownerEmails: ['sanmitra@example.com'] },
-        [],
+        { admins: [] },
       ),
     ).toBe(false);
 
-    // Allowed for an email written directly in the rules allowlist (case-insensitive), regardless of request data
+    // Allowed ONLY for an active RoundOne admin
     expect(
       canCreateClub(
-        { uid: 'coach-1', email: 'Sanmitra@Example.com' },
+        { uid: 'admin-1', email: 'admin@example.com' },
         LIMITLESS_BOXING_CLUB_ID,
-        { ownerUid: 'someone-else', ownerEmails: [] },
-        hardcodedLimitlessOwners,
+        { ownerUid: 'limitless-owner', ownerEmails: [] },
+        { admins },
       ),
     ).toBe(true);
 
@@ -656,7 +651,7 @@ describe('Delete my account & Firestore security rules predicates', () => {
         { uid: 'u-coach', email: 'newcoach@example.com' },
         'club-marina-1234',
         { ownerUid: 'u-coach', ownerEmails: ['newcoach@example.com'] },
-        hardcodedLimitlessOwners,
+        { admins },
       ),
     ).toBe(true);
     expect(
@@ -664,7 +659,7 @@ describe('Delete my account & Firestore security rules predicates', () => {
         { uid: 'u-coach', email: 'sanmitra@example.com' },
         'club-marina-1234',
         { ownerUid: 'other-uid', ownerEmails: ['sanmitra@example.com'] },
-        hardcodedLimitlessOwners,
+        { admins },
       ),
     ).toBe(false);
     expect(
@@ -672,7 +667,7 @@ describe('Delete my account & Firestore security rules predicates', () => {
         null,
         'club-marina-1234',
         { ownerUid: 'u-coach', ownerEmails: [] },
-        hardcodedLimitlessOwners,
+        { admins },
       ),
     ).toBe(false);
 
@@ -832,15 +827,15 @@ describe('Delete my account & Firestore security rules predicates', () => {
 
     // Verify firestore.rules itself enforces these exact invariants
     const rulesText = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'utf8');
-    expect(rulesText).toContain('function limitlessOwnerEmails()');
-    expect(rulesText).toContain("clubId == 'limitless-boxing' && isLimitlessOwner()");
-    expect(rulesText).toContain(
-      "clubId != 'limitless-boxing' && request.resource.data.ownerUid == request.auth.uid",
-    );
+    expect(rulesText).not.toContain('limitlessOwnerEmails');
+    expect(rulesText).toContain("clubId == 'limitless-boxing' && isAdmin()");
+    expect(rulesText).toContain("clubId != 'limitless-boxing'");
     expect(rulesText).not.toContain('isClubOwnerData(request.resource.data)');
     expect(rulesText).toContain('allow create: if isClubActive(clubId) && isClubOwner(clubId)');
     expect(rulesText).toContain('allow delete: if isClubActive(clubId) && isClubOwner(clubId);');
     expect(rulesText).toContain('hasOwnerInvite(clubId)');
+    expect(rulesText).toContain('match /{path=**}/invites/{inviteId}');
+    expect(rulesText).toContain('match /clubClaimCodes/{code}');
     expect(rulesText).toContain('match /admins/{adminUid}');
     expect(rulesText).toContain('allow create, update, delete: if false;');
   });
@@ -848,16 +843,14 @@ describe('Delete my account & Firestore security rules predicates', () => {
 
 describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () => {
   it('owner removes a member: clears primaryClubId, hides training summary, keeps invite used, shows notice once, bypasses 30-day switch limit', async () => {
-    const backend = createMemoryStoreBackend(true);
+    const backend = createMemoryStoreBackend(true, [], ['owner@example.com']);
     const owner = await syncUserOnSignIn(
       { uid: 'owner-1', email: 'owner@example.com', displayName: 'Owner' },
       backend,
-      ['owner@example.com'],
     );
     const otherCoach = await syncUserOnSignIn(
       { uid: 'owner-2', email: 'othercoach@example.com', displayName: 'Other Coach' },
       backend,
-      ['owner@example.com'],
     );
     const { club: secondClub } = await createCoachClubForUser(
       otherCoach,
@@ -875,7 +868,6 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
     let student = await syncUserOnSignIn(
       { uid: 'stud-1', email: 'boxer@example.com', displayName: 'Meera' },
       backend,
-      ['owner@example.com'],
     );
     student = { ...student, isSubscribed: true };
     await backend.setUser(student);
@@ -907,10 +899,11 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
       backend,
     );
 
-    // Member doc deleted, primaryClubId cleared, coach no longer sees summary
+    // Member doc deleted, primaryClubId and consent cleared, coach no longer sees summary
     expect(await backend.getClubMember(LIMITLESS_BOXING_CLUB_ID, student.uid)).toBeNull();
     const updatedUserDoc = await backend.getUser(student.uid);
     expect(updatedUserDoc?.primaryClubId).toBeNull();
+    expect(updatedUserDoc?.coachShareConsent).toBeNull();
     expect(await getConsentedStudentMonitorRows(owner, LIMITLESS_BOXING_CLUB_ID, backend)).toHaveLength(0);
 
     // Old invite stays 'accepted' (used) — signing in does NOT auto-rejoin Limitless Boxing
@@ -920,7 +913,6 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
     const firstOpen = await syncUserOnSignIn(
       { uid: student.uid, email: student.email, displayName: 'Meera' },
       backend,
-      ['owner@example.com'],
     );
     expect(firstOpen.clubIds).not.toContain(LIMITLESS_BOXING_CLUB_ID);
     expect(firstOpen.primaryClubId).toBeNull();
@@ -932,7 +924,6 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
     const secondOpen = await syncUserOnSignIn(
       { uid: student.uid, email: student.email, displayName: 'Meera' },
       backend,
-      ['owner@example.com'],
     );
     expect(secondOpen.pendingClubNotice).toBeNull();
 
@@ -952,22 +943,19 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
 
   it('admin removes a member; normal member or another club owner is denied', async () => {
     const adminDoc: FirestoreAdminDoc = { uid: 'admin-1', active: true };
-    const backend = createMemoryStoreBackend(true, [adminDoc]);
+    const backend = createMemoryStoreBackend(true, [adminDoc], ['owner@example.com']);
 
     const owner = await syncUserOnSignIn(
       { uid: 'owner-1', email: 'owner@example.com', displayName: 'Owner' },
       backend,
-      ['owner@example.com'],
     );
     const otherCoach = await syncUserOnSignIn(
       { uid: 'owner-2', email: 'other@example.com', displayName: 'Other' },
       backend,
-      ['owner@example.com'],
     );
     const adminUser = await syncUserOnSignIn(
       { uid: 'admin-1', email: 'admin@example.com', displayName: 'Admin' },
       backend,
-      ['owner@example.com'],
     );
 
     await inviteStudentByEmailAsCoach(owner, LIMITLESS_BOXING_CLUB_ID, 'm1@example.com', backend);
@@ -975,12 +963,10 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
     const member1 = await syncUserOnSignIn(
       { uid: 'm-1', email: 'm1@example.com', displayName: 'Member One' },
       backend,
-      ['owner@example.com'],
     );
     const member2 = await syncUserOnSignIn(
       { uid: 'm-2', email: 'm2@example.com', displayName: 'Member Two' },
       backend,
-      ['owner@example.com'],
     );
 
     // Normal member trying to remove someone -> denied
@@ -1015,11 +1001,10 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
   });
 
   it('owner disables and re-enables own club; revokes pending invites, hides from lists, blocks video/club edits, preserves history', async () => {
-    const backend = createMemoryStoreBackend(true);
+    const backend = createMemoryStoreBackend(true, [], ['owner@example.com']);
     const owner = await syncUserOnSignIn(
       { uid: 'owner-1', email: 'owner@example.com', displayName: 'Owner' },
       backend,
-      ['owner@example.com'],
     );
     const vid = await addClubVideoAsCoach(
       owner,
@@ -1054,7 +1039,6 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
     const randomUser = await syncUserOnSignIn(
       { uid: 'u-rand', email: 'rand@example.com', displayName: 'Rand' },
       backend,
-      ['owner@example.com'],
     );
     expect(await backend.listClubsForUser(randomUser)).toHaveLength(0);
 
@@ -1095,22 +1079,19 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
 
   it('owner cannot re-enable an admin-disabled club, and members of a disabled club see notice once and join another club straight away', async () => {
     const adminDoc: FirestoreAdminDoc = { uid: 'admin-1', active: true };
-    const backend = createMemoryStoreBackend(true, [adminDoc]);
+    const backend = createMemoryStoreBackend(true, [adminDoc], ['owner@example.com']);
 
     const owner = await syncUserOnSignIn(
       { uid: 'owner-1', email: 'owner@example.com', displayName: 'Owner' },
       backend,
-      ['owner@example.com'],
     );
     const adminUser = await syncUserOnSignIn(
       { uid: 'admin-1', email: 'admin@example.com', displayName: 'Admin' },
       backend,
-      ['owner@example.com'],
     );
     const otherCoach = await syncUserOnSignIn(
       { uid: 'owner-2', email: 'other@example.com', displayName: 'Other' },
       backend,
-      ['owner@example.com'],
     );
     const { club: activeClub } = await createCoachClubForUser(
       otherCoach,
@@ -1128,7 +1109,6 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
     let member = await syncUserOnSignIn(
       { uid: 's-1', email: 'stud@example.com', displayName: 'Stud' },
       backend,
-      ['owner@example.com'],
     );
     member = { ...member, isSubscribed: true };
     await backend.setUser(member);
@@ -1168,7 +1148,6 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
     const onFirstOpen = await syncUserOnSignIn(
       { uid: member.uid, email: member.email, displayName: 'Stud' },
       backend,
-      ['owner@example.com'],
     );
     expect(onFirstOpen.primaryClubId).toBeNull();
     expect(onFirstOpen.pendingClubNotice?.message).toBe('This club is no longer active');
@@ -1176,7 +1155,6 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
     const onSecondOpen = await syncUserOnSignIn(
       { uid: member.uid, email: member.email, displayName: 'Stud' },
       backend,
-      ['owner@example.com'],
     );
     expect(onSecondOpen.pendingClubNotice).toBeNull();
 

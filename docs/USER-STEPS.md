@@ -1,55 +1,61 @@
 # Firebase Setup Steps for RoundOne AI
 
-Follow these 5 steps in the Firebase Console and your local project before building and deploying.
+Follow these 7 plain-English steps in the Firebase Console and your local project before testing and deploying.
 
-## 1. Enable Google Sign-In (Firebase Authentication)
+## 1. Check Authorized Domains (Firebase Authentication)
 1. Open the [Firebase Console](https://console.firebase.google.com/) and select project **`roundone-ai-live`**.
-2. In the left menu, go to **Build → Authentication** and click **Get started**.
-3. Open the **Sign-in method** tab, click **Google**, turn **Enable** on, pick a support email, and click **Save**.
-4. Open the **Settings** tab → **Authorized domains**, and make sure both **`roundone-ai-live.web.app`** and **`localhost`** are listed (add any missing one).
+2. In the left menu, go to **Build → Authentication** (click **Get started** if you have not opened it before).
+3. Open the **Settings** tab → **Authorized domains**.
+4. Make sure all three of these domains are listed (add any missing one):
+   - **`roundone-ai-live.web.app`**
+   - **`roundone-ai-live.firebaseapp.com`**
+   - **`localhost`**
 
-## 2. Create the Firestore Database
-1. In the left menu, go to **Build → Firestore Database** and click **Create database**.
-2. Choose **Start in production mode** (we will deploy `firestore.rules` in step 4).
-3. Select a location near India, such as **`asia-south1`** (Mumbai), and click **Enable**.
-
-## 3. Copy Firebase Config and Owner Emails into `.env`
-1. Click the gear icon next to **Project Overview** → **Project settings**.
-2. Scroll to **Your apps**. If no Web app exists yet, click the **`</>` (Web)** icon, register the app (e.g. `roundone-web`), and continue.
-3. Copy the `firebaseConfig` values into your local `.env` file (create `.env` from `.env.example` if needed; never commit `.env`):
+## 2. Enable Google Sign-In
+1. Still under **Build → Authentication**, open the **Sign-in method** tab.
+2. Click **Google**, turn **Enable** on, choose a project support email, and click **Save**.
+3. Make sure your local `.env` (copied from `.env.example`, never committed) has your Firebase Web app values from **Project settings → Your apps**:
    ```env
    VITE_FIREBASE_API_KEY=...
-   VITE_FIREBASE_AUTH_DOMAIN=...
+   VITE_FIREBASE_AUTH_DOMAIN=roundone-ai-live.firebaseapp.com
    VITE_FIREBASE_PROJECT_ID=roundone-ai-live
    VITE_FIREBASE_APP_ID=...
-   VITE_LIMITLESS_OWNER_EMAILS=sanmitra@example.com,bhuvanesh@example.com
    ```
-4. Replace the emails in `VITE_LIMITLESS_OWNER_EMAILS` with Sanmitra's and Bhuvanesh's real Google sign-in email addresses (comma-separated).
 
-## 4. Build and Deploy Rules and Hosting
-Run the static build and deploy Firestore security rules + Hosting:
-```powershell
-npm run build:static
-firebase deploy --only firestore:rules,hosting
-```
+## 3. Create the Firestore Database and Deploy Rules, Indexes, and Hosting
+1. In the left menu, go to **Build → Firestore Database** and click **Create database**.
+2. Choose **Start in production mode** and pick location **`asia-south1`** (Mumbai), then click **Enable**.
+3. From your project folder, build the static app and deploy the Firestore rules, collection-group indexes, and Hosting:
+   ```powershell
+   npm run build:static
+   firebase deploy --only firestore:rules,firestore:indexes,hosting
+   ```
 
-## 5. Seed the Limitless Boxing Club
-1. Open the deployed site (or local app) and sign in with one of the Google accounts listed in `VITE_LIMITLESS_OWNER_EMAILS`.
-2. That account automatically receives the `coach` role for Limitless Boxing.
-3. Open the **Club** tab in the Coach bottom navigation and click **"Seed Limitless Boxing to Firestore"** once to write the `limitless-boxing` club document (timings, fee, 6 coach clips, and coaches) into Firestore.
-
-## 6. Grant RoundOne Admin Access (Firebase Console Only)
-Admin accounts are **never** configured in code or `.env`. To grant someone RoundOne admin access (to disable/enable any club or remove any member):
-1. Ask the user to sign in to RoundOne AI once with Google so their Firebase Auth **UID** exists.
-2. Open the [Firebase Console](https://console.firebase.google.com/) → **Build → Authentication → Users**, find their Google account, and copy their **User UID**.
-3. Go to **Build → Firestore Database → Data** and click **+ Start collection** (or open the **`admins`** collection if it already exists).
+## 4. Make Yourself an Admin
+Admin accounts are created in the Firebase Console only (never in code or `.env`):
+1. Open the app once and sign in with your Google account so your user record exists in Authentication.
+2. In the Firebase Console, go to **Build → Authentication → Users**, find your Google account, and copy your **User UID**.
+3. Go to **Build → Firestore Database → Data** and click **+ Start collection** (or open **`admins`** if it exists):
    - **Collection ID**: `admins`
-   - **Document ID**: paste the user's **UID**
+   - **Document ID**: paste your **User UID**
    - **Field**: `active` | **Type**: `boolean` | **Value**: `true`
-4. Click **Save**. On their next app load/sign-in, the **Admin** button appears in the top bar.
-5. To revoke admin access, change `active` to `false` or delete `admins/{uid}` in the Firebase Console. Users can never create or edit `admins/` from the app.
+4. Click **Save**. Refresh the app — the **Admin** button now appears in the top bar.
 
-## 7. How to Test Pricing
-1. **Change your country in Profile**: Tap your name in the top bar to open **Profile**, pick a different country in the **Country** dropdown (for example, India, United States, or Brazil), then open **Plans** or **Club** to see regional prices, currency (`₹` or `$`), trial length (30 days in India, 14 days elsewhere), and regional coach ladder items update immediately. Changing country never resets or extends your trial start date.
-2. **Simulate an expired trial**: Open the app with **`?debug=1`** in the URL (for example, `http://localhost:5173/?debug=1`). In the blue debug bar at the top, click **Sim Day 31: OFF** to toggle it **ON**. Only Session 1 of Boxing Foundations stays unlocked (with live tracking and drill demos), while all other sessions show **"Subscribe to continue"**.
-3. **Toggle preview subscribe**: Open **Plans** from the top bar and click **Subscribe** to activate subscription preview on your device and profile (no payment is charged — *"Billing preview: no payment is charged yet"*). All programs, the 30-review monthly counter, home club joining, and the monthly coach credit unlock immediately. Click **Cancel Subscription** on **Plans** (or **Reset Pro** in `?debug=1`) to turn it back off.
+## 5. Seed Limitless Boxing and Add the Two Coaches as Owners
+1. Sign in with your admin Google account and tap **Admin** in the top bar.
+2. In the **Limitless owners** section, click **Seed Limitless Boxing** once to write `clubs/limitless-boxing` to Firestore.
+3. In the same **Limitless owners** section, add each of the two Limitless coaches' Google email addresses and click **Add**.
+4. When those two coaches sign in with Google, they are automatically recognized as Limitless Boxing owners and get the Coach tabs (`Club`, `Videos`, `Students`, `Monitor`).
+
+## 6. Test a New Coach End-to-End
+1. Open a private/incognito window and sign in with a second Google account (a non-admin account).
+2. Tap your name in the top bar to open **Profile**.
+3. In **Are you a coach? Create your club.**, click **Create**, fill in a club name and area, and submit.
+4. You should land directly in the Coach section on your new club (with a 30-day club trial at ₹500/month in preview mode).
+5. Open the **Videos** tab and add a YouTube or Google Drive link.
+6. Open the **Students** tab and invite a student by email (`mailto:`) or mobile number (WhatsApp `wa.me` link). Opening that link while signed in as a student joins the club with full access included.
+
+## 7. Avoid Old Cached Builds
+Before testing a fresh deploy on your phone or laptop:
+- Open the site in a **private / incognito tab**, or
+- Clear site data (**Browser Settings → Site settings / Clear browsing data** for `roundone-ai-live.web.app`) and reload so you are not running an old cached build.

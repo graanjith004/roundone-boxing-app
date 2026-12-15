@@ -1,6 +1,29 @@
 export type PricingRegion = 'IN' | 'LOW' | 'HIGH';
 export type PricingCurrency = 'INR' | 'USD';
 export type CoachItemId = 'coach_tip' | 'video_review' | 'first_class' | 'sparring';
+export type ClubPlanStatus = 'trial' | 'active' | 'past_due' | 'cancelled';
+
+export interface ClubPlanPricing {
+  pricePerMonthInr: number;
+  trialDays: number;
+  maxStudents: number;
+  currency: 'INR';
+  symbol: '₹';
+}
+
+export const CLUB_PLAN_PRICE_MONTHLY_INR = 500;
+export const CLUB_PLAN_TRIAL_DAYS = 30;
+export const CLUB_PLAN_MAX_STUDENTS = 25;
+
+export function getClubPlanPricing(): ClubPlanPricing {
+  return {
+    pricePerMonthInr: CLUB_PLAN_PRICE_MONTHLY_INR,
+    trialDays: CLUB_PLAN_TRIAL_DAYS,
+    maxStudents: CLUB_PLAN_MAX_STUDENTS,
+    currency: 'INR',
+    symbol: '₹',
+  };
+}
 
 export interface FixedCoachItemPricing {
   id: Exclude<CoachItemId, 'sparring'>;

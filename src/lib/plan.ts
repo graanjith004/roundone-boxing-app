@@ -29,6 +29,8 @@ export interface PlanStatus extends StoredPlan {
   subscriptionStatus: SubscriptionStatus;
   aiTrackingUnlocked: boolean;
   isDay31Locked: boolean;
+  /** True when subscriber access is granted via an active/trial club plan. */
+  grantedByClubPlan?: boolean;
 }
 
 export interface MonthlyAiReviewUsage {
@@ -153,6 +155,29 @@ export function getPlanStatus(
     subscriptionStatus,
     aiTrackingUnlocked,
     isDay31Locked: !aiTrackingUnlocked,
+  };
+}
+
+/**
+ * Applies club-plan entitlement on top of personal PlanStatus.
+ * Members of a club whose plan is 'trial' (unexpired) or 'active' get full subscriber access
+ * (all programs/sessions, live tracking, 30 AI reviews/month). When the club plan is
+ * 'cancelled' or 'past_due', members revert to their personal/free access level while keeping history.
+ */
+export function applyClubPlanAccess(
+  personalPlan: PlanStatus,
+  hasEntitledClubPlan: boolean,
+): PlanStatus {
+  if (!hasEntitledClubPlan) {
+    return personalPlan;
+  }
+  return {
+    ...personalPlan,
+    isPro: true,
+    subscriptionStatus: 'active',
+    aiTrackingUnlocked: true,
+    isDay31Locked: false,
+    grantedByClubPlan: !personalPlan.isPro,
   };
 }
 

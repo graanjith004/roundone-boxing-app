@@ -133,7 +133,7 @@ describe('Limitless Boxing partner club metadata', () => {
     expect(club?.address).toBe('6th Avenue, Anna Nagar West, Chennai, Tamil Nadu 600040');
     expect(club?.openHours).toBe('7:00 AM – 9:30 PM');
     expect(club?.coachAccountHandle).toBe('@limitless__boxing');
-    expect(club?.membershipPlans[0]?.name).toBe('Limitless Boxing Monthly Pass');
+    expect(club?.membershipPlans[0]?.name).toBe('Limitless Boxing Club Access');
     expect(club?.moveSet?.coachName).toBe('Limitless Boxing Coach');
     expect(club?.coaches.map((c) => c.name)).toEqual(['Sanmitra', 'Bhuvanesh']);
   });

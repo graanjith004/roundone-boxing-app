@@ -187,7 +187,12 @@ export function canNavigateToTab(
   tab: AppTab,
 ): boolean {
   if (tab === 'live') {
-    return canAccessFeature(planStatus, 'box_direct_training');
+    // AI Box and live tracking remain accessible on Session 1 of the first program
+    // even after the free trial ends; other sessions / modes show "Subscribe to continue".
+    return (
+      canAccessFeature(planStatus, 'box_direct_training') ||
+      canUseLiveTrackingForSession(planStatus, FIRST_PROGRAM_ID, 1)
+    );
   }
   // Talk to Coach is viewable by everyone so non-subscribers see standard pricing
   // and subscriber-only service locks directly inside Coach Talk.

@@ -82,7 +82,6 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
     const otherCoach = await syncUserOnSignIn(
       { uid: 'c-other', email: 'othercoach@example.com', displayName: 'Other Coach' },
       backend,
-      [],
     );
     const { club: otherClub } = await createCoachClubForUser(
       otherCoach,
@@ -96,11 +95,10 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
       backend,
     );
 
-    // Non-subscriber (even during free trial) CANNOT join a club without subscribing
+    // Non-subscriber (even during free trial) CANNOT join a club without subscribing or being invited
     const trialBoxer = await syncUserOnSignIn(
       { uid: 'u-boxer', email: 'boxer@example.com', displayName: 'Boxer' },
       backend,
-      [],
     );
     expect(trialBoxer.isSubscribed).toBe(false);
     expect(trialBoxer.trialStartIso).toBeTruthy();
@@ -150,12 +148,11 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
     expect(countryChanged.trialStartIso).toBe(originalTrialStart);
   });
 
-  it('handles Limitless Boxing free join invites: valid code, reuse blocked, expired blocked, revoked blocked, other club still requires subscription', async () => {
-    const backend = createMemoryStoreBackend();
+  it('handles universal club invites: valid code, reuse blocked, expired blocked, revoked blocked, and invited students join ANY club without personal subscription', async () => {
+    const backend = createMemoryStoreBackend(true, [], ['sanmitra@example.com']);
     const limitlessOwner = await syncUserOnSignIn(
       { uid: 'c-lb', email: 'sanmitra@example.com', displayName: 'Sanmitra' },
       backend,
-      ['sanmitra@example.com'],
     );
 
     // 1. Phone invite with E.164 normalization & >= 20-char random code & 14-day expiry
@@ -172,11 +169,10 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
     expect(phoneInvite.status).toBe('pending');
     expect(Date.parse(phoneInvite.expiresAt!) - Date.parse(phoneInvite.createdAt)).toBe(14 * MS_PER_DAY);
 
-    // Joining Limitless Boxing with valid code succeeds WITHOUT subscribing (club access only)
+    // Joining Limitless Boxing with valid code succeeds WITHOUT subscribing
     const freeStudent = await syncUserOnSignIn(
       { uid: 's-1', email: 'free1@example.com', displayName: 'Student One' },
       backend,
-      ['sanmitra@example.com'],
     );
     expect(freeStudent.isSubscribed).toBe(false);
 
@@ -189,7 +185,6 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
     );
     expect(joinedUser.primaryClubId).toBe(LIMITLESS_BOXING_CLUB_ID);
     expect(joinedUser.clubIds).toEqual([LIMITLESS_BOXING_CLUB_ID]);
-    // Club access only: NOT subscribed, no coach credit granted
     expect(joinedUser.isSubscribed).toBe(false);
     expect(usedInvite.status).toBe('accepted');
     expect(usedInvite.acceptedByUid).toBe('s-1');
@@ -198,7 +193,6 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
     const secondStudent = await syncUserOnSignIn(
       { uid: 's-2', email: 'free2@example.com', displayName: 'Student Two' },
       backend,
-      ['sanmitra@example.com'],
     );
     await expect(
       redeemClubInviteByCode(
@@ -251,11 +245,10 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
       ),
     ).rejects.toThrow(INVALID_INVITE_MESSAGE);
 
-    // 5. Invite from ANOTHER club still needs an active subscription
+    // 5. Invite from ANY other club ALSO allows joining without a personal subscription (the club pays)
     const otherCoach = await syncUserOnSignIn(
       { uid: 'c-other', email: 'coach2@example.com', displayName: 'Coach Two' },
       backend,
-      [],
     );
     const { user: otherCoachUser, club: otherClub } = await createCoachClubForUser(
       otherCoach,
@@ -263,7 +256,7 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
         name: 'East Gym',
         area: 'Velachery',
         openHours: '6 AM - 9 PM',
-        monthlyFeeInr: 1500,
+        monthlyFeeInr: 0,
         tagline: 'Sparring',
       },
       backend,
@@ -275,27 +268,15 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
       backend,
       T0,
     );
-    await expect(
-      redeemClubInviteByCode(
-        secondStudent,
-        otherClub.id,
-        otherInvite.code!,
-        backend,
-        T0 + 1 * MS_PER_DAY,
-      ),
-    ).rejects.toThrow('Subscribe to join this club');
-
-    // Once subscribed, redeeming the other club's invite succeeds
-    const subscribedSecond: FirestoreUserDoc = { ...secondStudent, isSubscribed: true };
-    await backend.setUser(subscribedSecond);
     const { user: joinedOther } = await redeemClubInviteByCode(
-      subscribedSecond,
+      secondStudent,
       otherClub.id,
       otherInvite.code!,
       backend,
       T0 + 1 * MS_PER_DAY,
     );
     expect(joinedOther.primaryClubId).toBe(otherClub.id);
+    expect(joinedOther.isSubscribed).toBe(false);
   });
 
   it('enforces one home club, 30-day switch, Limitless-only free invite, and expiry in rulesLogic.ts and firestore.rules', () => {
@@ -388,7 +369,7 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
       ),
     ).toBe(false);
 
-    // Non-Limitless club invite requires active subscription
+    // Any club's invited student can accept & join without a personal subscription
     const otherClubInvite: FirestoreInviteDoc = {
       id: 'boxer@example.com',
       clubId: otherClub.id,
@@ -409,7 +390,7 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
         [],
         { nowMs: T0 + 1 * MS_PER_DAY, actorUser: { isSubscribed: false } },
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       canCreateClubMember(
         boxerAuth,
@@ -419,17 +400,18 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
         [otherClubInvite],
         { nowMs: T0 + 1 * MS_PER_DAY, actorUser: { isSubscribed: false } },
       ),
-    ).toBe(false);
+    ).toBe(true);
+    // Uninvited non-subscriber CANNOT join otherClub
     expect(
       canCreateClubMember(
         boxerAuth,
         otherClub,
         'u-1',
         { uid: 'u-1', clubId: otherClub.id, email: 'boxer@example.com' },
-        [otherClubInvite],
-        { nowMs: T0 + 1 * MS_PER_DAY, actorUser: { isSubscribed: true } },
+        [],
+        { nowMs: T0 + 1 * MS_PER_DAY, actorUser: { isSubscribed: false } },
       ),
-    ).toBe(true);
+    ).toBe(false);
 
     // Limitless Boxing accepted code invite allows unsubscribed member creation
     const acceptedLimitlessInvite: FirestoreInviteDoc = {
@@ -507,7 +489,7 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
     // Verify firestore.rules contains the server-side guards
     const rulesText = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'utf8');
     expect(rulesText).toContain('function canSelfUpdateUserDoc()');
-    expect(rulesText).toContain('function hasAcceptedLimitlessCodeInvite(');
+    expect(rulesText).toContain('function hasAcceptedCodeInvite(');
     expect(rulesText).toContain('function isInviteUnexpired(');
     expect(rulesText).toContain('2592000000');
   });

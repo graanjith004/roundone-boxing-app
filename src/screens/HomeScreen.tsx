@@ -11,7 +11,6 @@ import {
   Flame,
   Sparkles,
   Camera,
-  Lock,
 } from 'lucide-react';
 import {
   ActivityPeriod,
@@ -25,7 +24,6 @@ import {
 import { ClubMembership } from '../lib/clubMembership';
 import { findClubById, getCurrentUserAssignedDrill } from '../lib/clubStore';
 import { PlanStatus } from '../lib/plan';
-import { getFeatureFlags } from '../lib/featureAccess';
 import { DEFAULT_USER_NAME, formatGreeting, sanitizeUserName } from '../lib/userProfile';
 import { LIMITLESS_BOXING_CLUB } from '../data/clubs';
 import { UserRole } from '../lib/rbac';
@@ -95,7 +93,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const activeClub = findClubById(clubMembership?.clubId);
   const role: UserRole = effectiveRole ?? (activeClub ? 'student' : 'user');
-  const features = getFeatureFlags(planStatus);
+  void planStatus;
 
   // Build crisp 7-column capsule bars (inspired directly by the reference UI)
   const chartBars =
@@ -122,7 +120,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   return (
     <div
       data-testid="home-simple-screen"
-      style={{ padding: '12px 18px 104px 18px', maxWidth: '480px', margin: '0 auto' }}
+      style={{ padding: '12px 18px 144px 18px', maxWidth: '480px', margin: '0 auto' }}
     >
       {/* 1. Reference-Style Greeting Header */}
       <header
@@ -788,7 +786,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             whiteSpace: 'nowrap',
           }}
         >
-          {features.boxDirectTrainingEnabled ? <Camera size={15} /> : <Lock size={14} />}
+          <Camera size={15} />
           AI Box
         </button>
       </div>

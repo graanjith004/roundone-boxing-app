@@ -66,7 +66,7 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
   };
 
   return (
-    <div style={{ padding: '12px 16px 96px 16px', maxWidth: '480px', margin: '0 auto' }}>
+    <div style={{ padding: '12px 16px 144px 16px', maxWidth: '480px', margin: '0 auto' }}>
       {/* Header */}
       <div style={{ marginBottom: '14px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>

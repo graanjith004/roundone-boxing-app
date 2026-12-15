@@ -21,18 +21,6 @@ service cloud.firestore {
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
     }
 
-    function limitlessOwnerEmails() {
-      // Fill in lowercase Limitless Boxing owner emails before deploying, e.g.:
-      // return ['owner1@example.com', 'owner2@example.com'];
-      return [];
-    }
-
-    function isLimitlessOwner() {
-      return isSignedIn() &&
-        userEmail() != '' &&
-        userEmail() in limitlessOwnerEmails();
-    }
-
     function clubDoc(clubId) {
       return get(/databases/$(database)/documents/clubs/$(clubId)).data;
     }
@@ -46,6 +34,36 @@ service cloud.firestore {
         isClubDataActive(clubDoc(clubId));
     }
 
+    function clubHasStudentCapacity(clubId) {
+      let data = clubDoc(clubId);
+      return !('studentCount' in data) ||
+        data.studentCount == null ||
+        (data.studentCount is int && data.studentCount < 25);
+    }
+
+    function isMemberAdjustingStudentCount(clubId) {
+      let prevCount = ('studentCount' in resource.data && resource.data.studentCount is int)
+        ? resource.data.studentCount
+        : 0;
+      let nextCount = request.resource.data.studentCount;
+      return isSignedIn() &&
+        isClubDataActive(resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentCount', 'updatedAt']) &&
+        nextCount is int &&
+        (
+          (
+            nextCount == prevCount + 1 &&
+            prevCount < 25 &&
+            (isExistingMember(clubId, request.auth.uid) || existsAfter(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid)))
+          ) ||
+          (
+            nextCount == prevCount - 1 &&
+            nextCount >= 0 &&
+            !isExistingMember(clubId, request.auth.uid)
+          )
+        );
+    }
+
     function isClubOwnerData(data) {
       return isSignedIn() && (
         data.ownerUid == request.auth.uid ||
@@ -57,6 +75,13 @@ service cloud.firestore {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/clubs/$(clubId)) &&
         isClubOwnerData(clubDoc(clubId));
+    }
+
+    function isBatchClubOwnerCreate(clubId) {
+      return isSignedIn() &&
+        existsAfter(/databases/$(database)/documents/clubs/$(clubId)) &&
+        getAfter(/databases/$(database)/documents/clubs/$(clubId)).data.ownerUid == request.auth.uid &&
+        isClubDataActive(getAfter(/databases/$(database)/documents/clubs/$(clubId)).data);
     }
 
     function userDoc(uid) {
@@ -75,6 +100,10 @@ service cloud.firestore {
         (data.expiresAtMs is int && request.time.toMillis() < data.expiresAtMs);
     }
 
+    function isClaimCodeUnexpired(data) {
+      return data.expiresAtMs is int && request.time.toMillis() < data.expiresAtMs;
+    }
+
     function inviteDoc(clubId) {
       return get(/databases/$(database)/documents/clubs/$(clubId)/invites/$(userEmail())).data;
     }
@@ -88,13 +117,14 @@ service cloud.firestore {
         isInviteUnexpired(inviteDoc(clubId));
     }
 
-    function hasAcceptedLimitlessCodeInvite(inviteCode) {
+    function hasAcceptedCodeInvite(clubId, inviteCode) {
       return isSignedIn() &&
+        clubId is string &&
         inviteCode is string &&
         inviteCode.size() >= 20 &&
-        exists(/databases/$(database)/documents/clubs/limitless-boxing/invites/$(inviteCode)) &&
-        get(/databases/$(database)/documents/clubs/limitless-boxing/invites/$(inviteCode)).data.status == 'accepted' &&
-        get(/databases/$(database)/documents/clubs/limitless-boxing/invites/$(inviteCode)).data.acceptedByUid == request.auth.uid;
+        exists(/databases/$(database)/documents/clubs/$(clubId)/invites/$(inviteCode)) &&
+        get(/databases/$(database)/documents/clubs/$(clubId)/invites/$(inviteCode)).data.status == 'accepted' &&
+        get(/databases/$(database)/documents/clubs/$(clubId)/invites/$(inviteCode)).data.acceptedByUid == request.auth.uid;
     }
 
     function canSwitchHomeClubData(data) {
@@ -105,12 +135,78 @@ service cloud.firestore {
           request.time.toMillis() >= data.homeClubChangedAtMs + 2592000000);
     }
 
+    function canCreateAnotherClub(uid) {
+      let hasDoc = exists(/databases/$(database)/documents/users/$(uid));
+      let underMax = !hasDoc ||
+        !('ownedClubIds' in userDoc(uid)) ||
+        !(userDoc(uid).ownedClubIds is list) ||
+        userDoc(uid).ownedClubIds.size() < 3;
+      let rateLimitOk = !hasDoc ||
+        !('lastClubCreatedAtMs' in userDoc(uid)) ||
+        userDoc(uid).lastClubCreatedAtMs == null ||
+        (userDoc(uid).lastClubCreatedAtMs is int &&
+          request.time.toMillis() >= userDoc(uid).lastClubCreatedAtMs + 3600000);
+      return underMax && rateLimitOk;
+    }
+
+    function isClaimingClubWithValidCode(clubId) {
+      let code = request.resource.data.claimedWithCode;
+      let hasCode = code is string && code.size() >= 20 &&
+        exists(/databases/$(database)/documents/clubClaimCodes/$(code)) &&
+        existsAfter(/databases/$(database)/documents/clubClaimCodes/$(code));
+      let beforeClaim = get(/databases/$(database)/documents/clubClaimCodes/$(code)).data;
+      let afterClaim = getAfter(/databases/$(database)/documents/clubClaimCodes/$(code)).data;
+      let validClaim = hasCode &&
+        beforeClaim.clubId == clubId &&
+        beforeClaim.status == 'pending' &&
+        isClaimCodeUnexpired(beforeClaim) &&
+        afterClaim.status == 'used' &&
+        afterClaim.usedByUid == request.auth.uid;
+      let ownerUidOk = request.resource.data.ownerUid == resource.data.ownerUid ||
+        (
+          request.resource.data.ownerUid == request.auth.uid &&
+          (
+            resource.data.ownerUid == '' ||
+            resource.data.ownerUid == 'limitless-owner' ||
+            resource.data.ownerUid.matches('^owner:.*')
+          )
+        );
+      let emailsOk = request.resource.data.ownerEmails is list &&
+        request.resource.data.ownerEmails.hasAll(resource.data.ownerEmails) &&
+        (
+          request.resource.data.ownerEmails.size() == resource.data.ownerEmails.size() ||
+          (
+            request.resource.data.ownerEmails.size() == resource.data.ownerEmails.size() + 1 &&
+            userEmail() != '' &&
+            userEmail() in request.resource.data.ownerEmails
+          )
+        );
+      return isSignedIn() &&
+        validClaim &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['ownerUid', 'ownerEmails', 'claimedWithCode', 'updatedAt']) &&
+        ownerUidOk &&
+        emailsOk;
+    }
+
     function canSelfUpdateUserDoc() {
       let trialUnchanged =
         !('trialStartIso' in resource.data) ||
         resource.data.trialStartIso == null ||
         request.resource.data.trialStartIso == resource.data.trialStartIso;
       let isCoach = request.resource.data.role == 'coach';
+      let ownedClubsOk = !('ownedClubIds' in request.resource.data) ||
+        !(request.resource.data.ownedClubIds is list) ||
+        request.resource.data.ownedClubIds.size() <= 3;
+      let createdTimestampChanged =
+        ('lastClubCreatedAtMs' in request.resource.data) &&
+        request.resource.data.lastClubCreatedAtMs != resource.data.lastClubCreatedAtMs &&
+        request.resource.data.lastClubCreatedAtMs != null;
+      let createCooldownOk = !createdTimestampChanged ||
+        !('lastClubCreatedAtMs' in resource.data) ||
+        resource.data.lastClubCreatedAtMs == null ||
+        (resource.data.lastClubCreatedAtMs is int &&
+          request.time.toMillis() >= resource.data.lastClubCreatedAtMs + 3600000);
       let singleHomeClubOk = isCoach || (
         request.resource.data.clubIds is list &&
         request.resource.data.clubIds.size() <= 1 &&
@@ -127,29 +223,19 @@ service cloud.firestore {
           !isClubActive(resource.data.primaryClubId) ||
           !isExistingMember(resource.data.primaryClubId, request.auth.uid)
         );
-      let cooldownOk = !changingClub || clearingRemovedOrDisabledClub || canSwitchHomeClubData(resource.data);
+      // Becoming or acting as a coach is allowed even during a 30-day home-club cooldown
+      let cooldownOk = isCoach || !changingClub || clearingRemovedOrDisabledClub || canSwitchHomeClubData(resource.data);
       let joiningNewClub = changingClub && request.resource.data.primaryClubId != null;
       let joinAuthOk = !joiningNewClub || isCoach || (
         request.resource.data.isSubscribed == true ||
-        (
-          request.resource.data.primaryClubId == 'limitless-boxing' && (
-            hasOwnerInvite('limitless-boxing') ||
-            hasAcceptedLimitlessCodeInvite(request.resource.data.joinedInviteCode)
-          )
-        )
+        hasOwnerInvite(request.resource.data.primaryClubId) ||
+        hasAcceptedCodeInvite(request.resource.data.primaryClubId, request.resource.data.joinedInviteCode)
       );
-      return trialUnchanged && singleHomeClubOk && cooldownOk && joinAuthOk;
+      return trialUnchanged && ownedClubsOk && createCooldownOk && singleHomeClubOk && cooldownOk && joinAuthOk;
     }
 
     function isExistingMember(clubId, uid) {
       return exists(/databases/$(database)/documents/clubs/$(clubId)/members/$(uid));
-    }
-
-    function isClubMember(clubId) {
-      return isSignedIn() && (
-        isExistingMember(clubId, request.auth.uid) ||
-        hasOwnerInvite(clubId)
-      );
     }
 
     function canReadClub(clubId) {
@@ -164,17 +250,39 @@ service cloud.firestore {
     function isOwnerOrAdminClearingPrimaryClub(uid) {
       return isSignedIn() &&
         request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['primaryClubId', 'clubIds', 'clubSwitchExempt', 'pendingClubNotice', 'updatedAt']) &&
+          .hasOnly(['primaryClubId', 'clubIds', 'coachShareConsent', 'clubSwitchExempt', 'pendingClubNotice', 'updatedAt']) &&
         request.resource.data.primaryClubId == null &&
+        (!('coachShareConsent' in request.resource.data) || request.resource.data.coachShareConsent == null) &&
         (
           isAdmin() ||
           (resource.data.primaryClubId is string && isClubOwner(resource.data.primaryClubId))
         );
     }
 
+    // Collection-group rule so invited students find pending invites for ANY club on sign-in
+    match /{path=**}/invites/{inviteId} {
+      allow read: if isSignedIn() &&
+        userEmail() != '' &&
+        resource.data.email == userEmail();
+    }
+
     match /admins/{adminUid} {
       allow read: if isSelf(adminUid);
       allow create, update, delete: if false;
+    }
+
+    match /clubClaimCodes/{code} {
+      allow get: if isSignedIn();
+      allow list, create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        resource.data.status == 'pending' &&
+        isClaimCodeUnexpired(resource.data) &&
+        request.resource.data.status == 'used' &&
+        request.resource.data.usedByUid == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'usedByUid', 'usedByEmail', 'usedAt'])
+      );
     }
 
     match /users/{uid} {
@@ -196,13 +304,34 @@ service cloud.firestore {
 
     match /clubs/{clubId} {
       allow read: if canReadClub(clubId);
-      allow create: if isSignedIn() &&
-        (!('status' in request.resource.data) || request.resource.data.status == 'active') && (
-          (clubId == 'limitless-boxing' && isLimitlessOwner()) ||
-          (clubId != 'limitless-boxing' && request.resource.data.ownerUid == request.auth.uid)
-        );
-      allow update: if isAdmin() || (
-        isClubOwnerData(resource.data) && (
+      allow create: if isSignedIn() && (
+        (clubId == 'limitless-boxing' && isAdmin()) ||
+        (
+          clubId != 'limitless-boxing' &&
+          (!('status' in request.resource.data) || request.resource.data.status == 'active') &&
+          request.resource.data.ownerUid == request.auth.uid &&
+          (
+            !('ownerEmails' in request.resource.data) ||
+            request.resource.data.ownerEmails.size() == 0 ||
+            request.resource.data.ownerEmails == [userEmail()]
+          ) &&
+          request.resource.data.createdAtMs is int &&
+          canCreateAnotherClub(request.auth.uid)
+        )
+      );
+      allow update: if isAdmin() ||
+        isClaimingClubWithValidCode(clubId) ||
+        isMemberAdjustingStudentCount(clubId) || (
+        isClubOwnerData(resource.data) &&
+        (
+          clubId != 'limitless-boxing' ||
+          (
+            request.resource.data.ownerUid == resource.data.ownerUid &&
+            request.resource.data.ownerEmails == resource.data.ownerEmails
+          )
+        ) &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        (
           (
             isClubDataActive(resource.data) && (
               !('status' in request.resource.data) ||
@@ -231,21 +360,18 @@ service cloud.firestore {
       match /invites/{inviteId} {
         allow get: if isAdmin() || isClubOwner(clubId) || (
           isSignedIn() && (
-            (clubId == 'limitless-boxing' && inviteId.size() >= 20) ||
+            inviteId.size() >= 20 ||
             (userEmail() != '' && (inviteId == userEmail() || (resource != null && resource.data.email == userEmail())))
           )
         );
         allow list: if isAdmin() || isClubOwner(clubId);
-        allow create: if isClubActive(clubId) && isClubOwner(clubId) && (
-          clubId != 'limitless-boxing' || (
-            request.resource.data.status == 'pending' &&
-            request.resource.data.method in ['email', 'phone'] &&
-            request.resource.data.code is string &&
-            request.resource.data.code.size() >= 20 &&
-            request.resource.data.invitedByUid == request.auth.uid &&
-            request.resource.data.expiresAtMs is int
-          )
-        );
+        allow create: if isClubActive(clubId) && isClubOwner(clubId) &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.method in ['email', 'phone'] &&
+          request.resource.data.code is string &&
+          request.resource.data.code.size() >= 20 &&
+          request.resource.data.invitedByUid == request.auth.uid &&
+          request.resource.data.expiresAtMs is int;
         allow delete: if isClubActive(clubId) && isClubOwner(clubId);
         allow update: if isAdmin() || (
           isClubOwner(clubId) && (
@@ -261,47 +387,36 @@ service cloud.firestore {
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedByUid', 'acceptedAt']) &&
           (!('acceptedByUid' in request.resource.data) || request.resource.data.acceptedByUid == request.auth.uid) &&
           (
-            (
-              clubId == 'limitless-boxing' && (
-                (inviteId.size() >= 20 && resource.data.code == inviteId) ||
-                (userEmail() != '' && inviteId == userEmail() && resource.data.email == userEmail())
-              )
-            ) ||
-            (
-              clubId != 'limitless-boxing' &&
-              hasActiveSubscription() &&
-              userEmail() != '' &&
-              inviteId == userEmail() &&
-              resource.data.email == userEmail()
-            )
+            (inviteId.size() >= 20 && resource.data.code == inviteId) ||
+            (userEmail() != '' && resource.data.email == userEmail())
           )
         );
       }
 
       match /members/{memberUid} {
         allow read: if isSelf(memberUid) || isClubOwner(clubId) || isAdmin();
-        allow create: if isClubActive(clubId) && (
-          isClubOwner(clubId) || (
-            isSelf(memberUid) &&
-            request.resource.data.uid == request.auth.uid &&
-            request.resource.data.clubId == clubId &&
-            request.resource.data.email == userEmail() &&
-            (!exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
-              canSwitchHomeClubData(userDoc(request.auth.uid))) &&
-            (
-              (
-                clubId == 'limitless-boxing' && (
-                  hasActiveSubscription() ||
-                  hasOwnerInvite('limitless-boxing') ||
-                  hasAcceptedLimitlessCodeInvite(request.resource.data.inviteCode)
-                )
-              ) ||
-              (
-                clubId != 'limitless-boxing' &&
-                hasActiveSubscription() &&
-                hasOwnerInvite(clubId)
-              )
-            )
+        allow create: if (
+          isClubActive(clubId) &&
+          isClubOwner(clubId) &&
+          (memberUid == request.auth.uid || clubHasStudentCapacity(clubId))
+        ) || (
+          isSelf(memberUid) &&
+          isBatchClubOwnerCreate(clubId) &&
+          request.resource.data.uid == request.auth.uid &&
+          request.resource.data.clubId == clubId
+        ) || (
+          isClubActive(clubId) &&
+          clubHasStudentCapacity(clubId) &&
+          isSelf(memberUid) &&
+          request.resource.data.uid == request.auth.uid &&
+          request.resource.data.clubId == clubId &&
+          request.resource.data.email == userEmail() &&
+          (!exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+            canSwitchHomeClubData(userDoc(request.auth.uid))) &&
+          (
+            hasActiveSubscription() ||
+            hasOwnerInvite(clubId) ||
+            hasAcceptedCodeInvite(clubId, request.resource.data.inviteCode)
           )
         );
         allow update: if isClubActive(clubId) && (

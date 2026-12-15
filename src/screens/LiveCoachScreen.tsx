@@ -78,8 +78,11 @@ import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
 import { HealthDisclaimer } from '../components/HealthDisclaimer';
 import { MAX_MONTHLY_AI_REVIEWS, PlanStatus } from '../lib/plan';
 import {
+  FIRST_PROGRAM_ID,
+  SUBSCRIBE_TO_CONTINUE_MESSAGE,
   SUBSCRIPTION_LOCK_MESSAGE,
   assertAiCameraAccess,
+  canUseLiveTrackingForSession,
   getFeatureFlags,
 } from '../lib/featureAccess';
 import {
@@ -93,6 +96,8 @@ interface LiveCoachScreenProps {
   voiceCoach?: VoiceCoach;
   onChangeVoiceCoach?: (voice: VoiceCoach) => void;
   planStatus: PlanStatus;
+  /** Keep Session 1 AI Box & live tracking working after free trial ends (default true). */
+  allowFreeSession1?: boolean;
   aiReviewsRemaining?: number;
   userName?: string;
   healthAccepted?: boolean;
@@ -131,6 +136,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   voiceCoach,
   onChangeVoiceCoach,
   planStatus,
+  allowFreeSession1 = true,
   aiReviewsRemaining = MAX_MONTHLY_AI_REVIEWS,
   userName = DEFAULT_USER_NAME,
   healthAccepted,
@@ -143,7 +149,20 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const [healthWarning, setHealthWarning] = useState(false);
   const needsHealthCheck = healthAccepted === false;
   const features = getFeatureFlags(planStatus);
-  const accessAllowed = features.boxDirectTrainingEnabled && features.aiCameraEnabled;
+  const fullBoxAccess = features.boxDirectTrainingEnabled && features.aiCameraEnabled;
+  const session1FreeAccess =
+    allowFreeSession1 && canUseLiveTrackingForSession(planStatus, FIRST_PROGRAM_ID, 1);
+  const accessAllowed = fullBoxAccess || session1FreeAccess;
+  const effectiveCameraPlanStatus: PlanStatus =
+    !fullBoxAccess && session1FreeAccess
+      ? {
+          ...planStatus,
+          daysLeft: Math.max(1, planStatus.daysLeft),
+          subscriptionStatus: 'trial',
+          aiTrackingUnlocked: true,
+          isDay31Locked: false,
+        }
+      : planStatus;
 
   const [localVoiceCoach, setLocalVoiceCoach] = useState<VoiceCoach>(() => voiceCoach ?? loadVoiceCoach());
   const activeVoiceCoach: VoiceCoach = voiceCoach ?? localVoiceCoach;
@@ -158,8 +177,8 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
 
   const langRef = useRef<Language>(language);
   langRef.current = language;
-  const planStatusRef = useRef<PlanStatus>(planStatus);
-  planStatusRef.current = planStatus;
+  const planStatusRef = useRef<PlanStatus>(effectiveCameraPlanStatus);
+  planStatusRef.current = effectiveCameraPlanStatus;
 
   const debugMode = isDebugEnabled();
   const [sessionMode, setSessionMode] = useState<LiveSessionMode>('jab_lab');
@@ -1039,7 +1058,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   return (
     <div
       data-testid="box-direct-screen"
-      style={{ padding: '12px 18px 104px 18px', maxWidth: '480px', margin: '0 auto', color: '#111318' }}
+      style={{ padding: '12px 18px 144px 18px', maxWidth: '480px', margin: '0 auto', color: '#111318' }}
     >
       {/* Top Bar */}
       <div
@@ -1123,6 +1142,48 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       </div>
 
       {/* Mode, Stance & Camera Angle Controls */}
+      {!fullBoxAccess && session1FreeAccess && (
+        <div
+          data-testid="box-session1-free-banner"
+          style={{
+            backgroundColor: '#eef2ff',
+            border: '1px solid #c7d2fe',
+            borderRadius: '12px',
+            padding: '8px 12px',
+            marginBottom: '10px',
+            fontSize: '12px',
+            fontWeight: 700,
+            color: '#1e3a8a',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <span>Free Session 1 AI Box active. Other sessions require a subscription.</span>
+          {onOpenPlans && (
+            <button
+              type="button"
+              onClick={onOpenPlans}
+              style={{
+                minHeight: '28px',
+                padding: '3px 9px',
+                borderRadius: '8px',
+                border: 'none',
+                backgroundColor: '#2557ff',
+                color: '#ffffff',
+                fontSize: '11px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Plans
+            </button>
+          )}
+        </div>
+      )}
+
       {!isRunning && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px' }}>
           {/* Training Mode Switcher */}
@@ -1139,15 +1200,26 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
           >
             {(
               [
-                { id: 'jab_lab' as LiveSessionMode, label: 'Jab Technique Lab' },
-                { id: 'free_round' as LiveSessionMode, label: '3-Min Free Round' },
+                { id: 'jab_lab' as LiveSessionMode, label: 'Jab Technique Lab', locked: false },
+                {
+                  id: 'free_round' as LiveSessionMode,
+                  label: fullBoxAccess ? '3-Min Free Round' : SUBSCRIBE_TO_CONTINUE_MESSAGE,
+                  locked: !fullBoxAccess,
+                },
               ] as const
             ).map((m) => (
               <button
                 key={m.id}
                 type="button"
-                onClick={() => setSessionMode(m.id)}
+                onClick={() => {
+                  if (m.locked) {
+                    onOpenPlans?.();
+                    return;
+                  }
+                  setSessionMode(m.id);
+                }}
                 data-testid={`mode-${m.id}`}
+                data-locked={m.locked ? 'true' : 'false'}
                 style={{
                   flex: 1,
                   minHeight: '38px',

@@ -18,7 +18,6 @@ import { PlanStatus, loadOrInitPlan } from '../lib/plan';
 import {
   SUBSCRIBE_TO_CONTINUE_MESSAGE,
   canUseLiveTrackingForSession,
-  getFeatureFlags,
   isProgramSessionUnlocked,
 } from '../lib/featureAccess';
 import { resolveClubFrameUrl } from '../data/clubs';
@@ -139,7 +138,6 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
 
   const activeUserName = sanitizeUserName(userName);
   const resolvedPlanStatus = planStatus ?? loadOrInitPlan();
-  const features = getFeatureFlags(resolvedPlanStatus);
   const copy = PROGRAMS_COPY[language] ?? PROGRAMS_COPY.en;
 
   const handleVoiceCoachChange = (next: VoiceCoach) => {
@@ -302,7 +300,7 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
   return (
     <div
       data-testid="train-hub-screen"
-      style={{ padding: '12px 18px 104px 18px', maxWidth: '480px', margin: '0 auto' }}
+      style={{ padding: '12px 18px 144px 18px', maxWidth: '480px', margin: '0 auto' }}
     >
       {/* Header + Clean Light Mode Switcher */}
       <div style={{ marginBottom: '14px' }}>
@@ -381,7 +379,7 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
               gap: '6px',
             }}
           >
-            {features.boxDirectTrainingEnabled ? <Camera size={15} /> : <Lock size={14} />}
+            <Camera size={15} />
             Live AI Box
           </button>
         </div>

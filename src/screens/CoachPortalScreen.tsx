@@ -33,7 +33,12 @@ import {
   toggleClubMoveEnabledAsCoach,
 } from '../lib/clubStore';
 import { CoachMovePlayer } from '../components/CoachMovePlayer';
-import { isLimitlessOwnerEmail } from '../lib/firebase';
+import {
+  CLUB_PLAN_MAX_STUDENTS,
+  CLUB_PLAN_PRICE_MONTHLY_INR,
+  formatPrice,
+} from '../config/pricing';
+import { BILLING_PREVIEW_MESSAGE } from '../lib/plan';
 import {
   FirestoreClubDoc,
   FirestoreClubMemberDoc,
@@ -42,17 +47,17 @@ import {
   FirestoreUserDoc,
   StoreBackend,
   addClubVideoAsCoach,
-  createLimitlessInviteAsCoach,
+  createClubInviteAsCoach,
   deleteClubVideoAsCoach,
   disableClub,
   enableClub,
+  getClubTrialDaysLeft,
   getConsentedStudentMonitorRows,
   getDefaultStoreBackend,
-  inviteStudentByEmailAsCoach,
   isClubOwner,
   removeStudentFromClubAsCoach,
   revokeClubInviteAsCoach,
-  seedLimitlessBoxingClub,
+  updateClubPlanPreviewAsCoach,
   updateClubVideoAsCoach,
   updateOwnedClub,
 } from '../lib/firestoreStore';
@@ -265,6 +270,11 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
     ? isClubOwner(selectedClub, resolvedActor) && !isSelectedClubDisabled
     : false;
   const isSelectedOwner = selectedClub ? isClubOwner(selectedClub, resolvedActor) : false;
+  const studentMembers = useMemo(
+    () => (selectedClub ? members.filter((m) => !isClubOwner(selectedClub, m)) : members),
+    [members, selectedClub],
+  );
+  const isClubAtStudentCap = studentMembers.length >= CLUB_PLAN_MAX_STUDENTS;
 
   const loadData = async () => {
     try {
@@ -301,6 +311,11 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
   };
 
   useEffect(() => {
+    setToast(null);
+    setErrorMsg(null);
+  }, [activeSection]);
+
+  useEffect(() => {
     if (initialClubs) return;
     void loadData();
   }, [activeSection, resolvedActor.uid]);
@@ -310,7 +325,7 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
     setEditName(selectedClub.name);
     setEditArea(selectedClub.area);
     setEditTimings(selectedClub.openHours);
-    setEditFee(String(selectedClub.monthlyFeeInr));
+    setEditFee(selectedClub.monthlyFeeInr > 0 ? String(selectedClub.monthlyFeeInr) : '');
     setEditTagline(selectedClub.tagline);
   }, [selectedClub?.id, selectedClub?.name, selectedClub?.area, selectedClub?.openHours, selectedClub?.monthlyFeeInr, selectedClub?.tagline]);
 
@@ -350,16 +365,26 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
     }
   };
 
-  const handleSeedLimitless = async () => {
+  const handleUpdateClubPlan = async (nextStatus: 'active' | 'cancelled') => {
+    if (!selectedClub) return;
     setErrorMsg(null);
     setToast(null);
     try {
-      const seeded = await seedLimitlessBoxingClub(resolvedActor, storeBackend);
-      await loadData();
-      setToast(`Seeded "${seeded.name}" in Firestore.`);
+      const updated = await updateClubPlanPreviewAsCoach(
+        resolvedActor,
+        selectedClub.id,
+        nextStatus,
+        storeBackend,
+      );
+      setClubs((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setToast(
+        nextStatus === 'active'
+          ? `Club plan set to Active (preview) for ${updated.name}.`
+          : `Club plan cancelled for ${updated.name}.`,
+      );
       onStoreChanged?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not seed Limitless Boxing.');
+      setErrorMsg(err instanceof Error ? err.message : 'Could not update club plan.');
     }
   };
 
@@ -443,32 +468,21 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
     setToast(null);
     setLastInviteShare(null);
     try {
-      const isLimitless = selectedClub.id === LIMITLESS_BOXING_CLUB_ID;
-      let inv: FirestoreInviteDoc;
-
-      if (isLimitless) {
-        inv = await createLimitlessInviteAsCoach(
-          resolvedActor,
-          inviteMethod === 'phone'
-            ? { method: 'phone', phone: invitePhone }
-            : { method: 'email', email: inviteEmail },
-          storeBackend,
-        );
-      } else {
-        inv = await inviteStudentByEmailAsCoach(
-          resolvedActor,
-          selectedClub.id,
-          inviteEmail,
-          storeBackend,
-        );
-      }
+      const inv = await createClubInviteAsCoach(
+        resolvedActor,
+        selectedClub.id,
+        inviteMethod === 'phone'
+          ? { method: 'phone', phone: invitePhone }
+          : { method: 'email', email: inviteEmail },
+        storeBackend,
+      );
 
       setInvites((prev) => [inv, ...prev.filter((i) => i.id !== inv.id)]);
       setInviteEmail('');
       setInvitePhone('');
 
-      if (isLimitless && inv.code) {
-        const inviteLink = buildInviteLink(getAppBaseUrl(), LIMITLESS_BOXING_CLUB_ID, inv.code);
+      if (inv.code) {
+        const inviteLink = buildInviteLink(getAppBaseUrl(), selectedClub.id, inv.code);
         const message = buildInviteMessage(selectedClub.name, inviteLink);
         if (inv.method === 'phone' && inv.phone) {
           const waUrl = buildWhatsAppInviteUrl(inv.phone, message);
@@ -572,12 +586,10 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
     }
   };
 
-  const showLimitlessSeedBtn = isLimitlessOwnerEmail(resolvedActor.email);
-
   return (
     <div
       data-testid="coach-portal-screen"
-      style={{ padding: '12px 18px 104px 18px', maxWidth: '480px', margin: '0 auto' }}
+      style={{ padding: '12px 18px 144px 18px', maxWidth: '480px', margin: '0 auto' }}
     >
       {/* Header */}
       <header
@@ -847,8 +859,8 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                   value={editFee}
                   onChange={(e) => setEditFee(e.target.value)}
                   disabled={!canEditSelected}
-                  placeholder="Fee (INR)"
-                  aria-label="Monthly fee"
+                  placeholder="Gym fee (opt.)"
+                  aria-label="Gym fee (paid to the club)"
                   data-testid="coach-club-fee-input"
                   style={{ minHeight: '40px', borderRadius: '10px', border: '1px solid #dce3ee', padding: '0 12px', fontSize: '13px' }}
                 />
@@ -905,6 +917,109 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
               No owned club found yet.
             </div>
           )}
+
+          {/* Club Plan Card (Billing preview only) */}
+          {selectedClub && isSelectedOwner && (() => {
+            const clubPlanStatus = selectedClub.planStatus ?? 'trial';
+            const trialDaysLeft = getClubTrialDaysLeft(selectedClub);
+            const clubPriceLabel = formatPrice(
+              selectedClub.pricePerMonthInr ?? CLUB_PLAN_PRICE_MONTHLY_INR,
+              'IN',
+            );
+            const isPlanEntitled = clubPlanStatus === 'active' || (clubPlanStatus === 'trial' && trialDaysLeft > 0);
+            return (
+              <section
+                data-testid="coach-club-plan-card"
+                style={{
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #dbe4ff',
+                  borderRadius: '20px',
+                  padding: '16px',
+                  boxShadow: '0 8px 22px rgba(37, 87, 255, 0.06)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <div>
+                    <div style={{ fontSize: '14px', fontWeight: 900, color: '#111318' }}>Club plan</div>
+                    <div style={{ fontSize: '12px', fontWeight: 800, color: '#2557ff', marginTop: '2px' }}>
+                      {clubPriceLabel} / month &bull; Up to {CLUB_PLAN_MAX_STUDENTS} students included
+                    </div>
+                  </div>
+                  <span
+                    data-testid="coach-club-plan-status"
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 900,
+                      padding: '3px 9px',
+                      borderRadius: '999px',
+                      backgroundColor: isPlanEntitled ? '#dcfce7' : '#fee2e2',
+                      color: isPlanEntitled ? '#15803d' : '#b91c1c',
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {clubPlanStatus}
+                  </span>
+                </div>
+
+                <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.45 }}>
+                  {clubPlanStatus === 'trial'
+                    ? `Free club trial: ${trialDaysLeft} days left. All members have full subscriber access.`
+                    : clubPlanStatus === 'active'
+                      ? 'Active on this device and club. All members have full subscriber access (all programs, live tracking, 30 AI reviews/month).'
+                      : 'Club plan inactive. Members revert to free access (Session 1) while keeping their history.'}
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateClubPlan('active')}
+                    data-testid="coach-club-plan-subscribe-btn"
+                    style={{
+                      flex: 1.3,
+                      minHeight: '40px',
+                      borderRadius: '11px',
+                      border: 'none',
+                      backgroundColor: clubPlanStatus === 'active' ? '#16a34a' : '#2557ff',
+                      color: '#ffffff',
+                      fontSize: '12px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {clubPlanStatus === 'active' ? 'Subscribed (preview)' : 'Subscribe (preview)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateClubPlan('cancelled')}
+                    data-testid="coach-club-plan-cancel-btn"
+                    style={{
+                      flex: 1,
+                      minHeight: '40px',
+                      borderRadius: '11px',
+                      border: '1px solid #e2e8f0',
+                      backgroundColor: '#f8fafc',
+                      color: '#475569',
+                      fontSize: '12px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+
+                <div
+                  data-testid="coach-club-plan-preview-note"
+                  style={{ fontSize: '11px', color: '#64748b', fontWeight: 700 }}
+                >
+                  {BILLING_PREVIEW_MESSAGE}.
+                </div>
+              </section>
+            );
+          })()}
 
           {/* Owner Disable / Re-enable Club Controls */}
           {selectedClub && isSelectedOwner && (
@@ -1054,26 +1169,6 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                 </button>
               )}
             </section>
-          )}
-
-          {showLimitlessSeedBtn && (
-            <button
-              type="button"
-              onClick={handleSeedLimitless}
-              data-testid="seed-limitless-btn"
-              style={{
-                minHeight: '42px',
-                borderRadius: '12px',
-                border: '1px solid #c7d2fe',
-                backgroundColor: '#eef2ff',
-                color: '#2557ff',
-                fontSize: '12px',
-                fontWeight: 800,
-                cursor: 'pointer',
-              }}
-            >
-              Seed Limitless Boxing to Firestore
-            </button>
           )}
         </div>
       )}
@@ -1522,39 +1617,35 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
           >
             <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <UserPlus size={15} color="#2557ff" />
-              {selectedClub?.id === LIMITLESS_BOXING_CLUB_ID
-                ? 'Invite Student (Free Limitless Join)'
-                : 'Add Student by Email'}
+              Invite Student (Club Access Included)
             </div>
 
-            {selectedClub?.id === LIMITLESS_BOXING_CLUB_ID && (
-              <div style={{ display: 'flex', gap: '6px' }}>
-                {(['email', 'phone'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setInviteMethod(m)}
-                    data-testid={`invite-method-${m}`}
-                    style={{
-                      flex: 1,
-                      minHeight: '32px',
-                      borderRadius: '10px',
-                      border: inviteMethod === m ? '1.5px solid #2557ff' : '1px solid #e2e8f0',
-                      backgroundColor: inviteMethod === m ? '#eef2ff' : '#f8fafc',
-                      color: inviteMethod === m ? '#2557ff' : '#64748b',
-                      fontSize: '11px',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {m === 'email' ? 'By Email (mailto:)' : 'By Mobile (WhatsApp)'}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div style={{ display: 'flex', gap: '6px' }}>
+              {(['email', 'phone'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setInviteMethod(m)}
+                  data-testid={`invite-method-${m}`}
+                  style={{
+                    flex: 1,
+                    minHeight: '32px',
+                    borderRadius: '10px',
+                    border: inviteMethod === m ? '1.5px solid #2557ff' : '1px solid #e2e8f0',
+                    backgroundColor: inviteMethod === m ? '#eef2ff' : '#f8fafc',
+                    color: inviteMethod === m ? '#2557ff' : '#64748b',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {m === 'email' ? 'By Email (mailto:)' : 'By Mobile (WhatsApp)'}
+                </button>
+              ))}
+            </div>
 
             <div style={{ display: 'flex', gap: '8px' }}>
-              {selectedClub?.id === LIMITLESS_BOXING_CLUB_ID && inviteMethod === 'phone' ? (
+              {inviteMethod === 'phone' ? (
                 <input
                   type="tel"
                   value={invitePhone}
@@ -1666,16 +1757,44 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
               boxShadow: '0 8px 22px rgba(15, 23, 42, 0.04)',
             }}
           >
-            <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318', marginBottom: '10px' }}>
-              Club Students ({members.length})
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '8px',
+                marginBottom: '10px',
+              }}
+            >
+              <div
+                data-testid="coach-students-count"
+                style={{ fontSize: '13px', fontWeight: 900, color: '#111318' }}
+              >
+                Students: {studentMembers.length} / {CLUB_PLAN_MAX_STUDENTS}
+              </div>
+              {isClubAtStudentCap && (
+                <span
+                  data-testid="coach-students-full-badge"
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 900,
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    backgroundColor: '#fee2e2',
+                    color: '#b91c1c',
+                  }}
+                >
+                  Full
+                </span>
+              )}
             </div>
-            {members.length === 0 ? (
+            {studentMembers.length === 0 ? (
               <p style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>
-                No students joined yet. Invite a student by email above.
+                No students joined yet. Invite a student by email or mobile above.
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {members.map((m) => {
+                {studentMembers.map((m) => {
                   const isConfirming = pendingRemoveMember?.uid === m.uid;
                   return (
                     <div

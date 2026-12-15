@@ -5,11 +5,14 @@ import {
   User,
   deleteUser,
   getAuth,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
 } from 'firebase/auth';
 import { Firestore, getFirestore } from 'firebase/firestore';
+import type { Language } from './i18n';
 
 export interface FirebaseWebConfig {
   apiKey: string;
@@ -23,6 +26,20 @@ export interface AuthUserSummary {
   email: string;
   displayName: string;
 }
+
+export interface FormattedAuthError {
+  message: string | null;
+  canRetry: boolean;
+}
+
+export const POPUP_REDIRECT_FALLBACK_CODES: ReadonlySet<string> = new Set([
+  'auth/popup-blocked',
+  'auth/popup-closed-by-user',
+  'auth/cancelled-popup-request',
+  'auth/operation-not-supported-in-this-environment',
+]);
+
+const IN_APP_BROWSER_TOKENS = ['FBAN', 'FBAV', 'Instagram', 'Line', 'WhatsApp'] as const;
 
 function readEnv(key: string): string {
   try {
@@ -46,26 +63,78 @@ export function isFirebaseConfigured(config: FirebaseWebConfig = getFirebaseConf
   return Boolean(config.apiKey && config.authDomain && config.projectId && config.appId);
 }
 
-export function getLimitlessOwnerEmails(rawOverride?: string): string[] {
-  const raw = rawOverride ?? readEnv('VITE_LIMITLESS_OWNER_EMAILS');
-  if (!raw) return [];
-  return Array.from(
-    new Set(
-      raw
-        .split(',')
-        .map((e) => e.trim().toLowerCase())
-        .filter((e) => e.includes('@')),
-    ),
-  );
+export function isInAppBrowser(userAgent?: string): boolean {
+  const ua =
+    userAgent !== undefined
+      ? userAgent
+      : typeof navigator !== 'undefined'
+        ? navigator.userAgent ?? ''
+        : '';
+  if (!ua) return false;
+  return IN_APP_BROWSER_TOKENS.some((token) => ua.includes(token));
 }
 
-export function isLimitlessOwnerEmail(
-  email: string | null | undefined,
-  rawOverride?: string,
-): boolean {
-  if (!email) return false;
-  const normalized = email.trim().toLowerCase();
-  return getLimitlessOwnerEmails(rawOverride).includes(normalized);
+export function extractFirebaseAuthErrorCode(err: unknown): string | null {
+  if (!err) return null;
+  if (typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string') {
+    return (err as { code: string }).code.trim();
+  }
+  const msg = typeof err === 'string' ? err : err instanceof Error ? err.message : '';
+  const match = msg.match(/\((auth\/[a-z0-9-]+)\)/i) || msg.match(/\b(auth\/[a-z0-9-]+)\b/i);
+  return match ? match[1].toLowerCase() : null;
+}
+
+export function formatFirebaseAuthError(
+  err: unknown,
+  language: Language = 'en',
+): FormattedAuthError {
+  const code = extractFirebaseAuthErrorCode(err);
+
+  if (
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request' ||
+    code === 'auth/user-cancelled'
+  ) {
+    return { message: null, canRetry: false };
+  }
+
+  if (code === 'auth/popup-blocked') {
+    return {
+      message:
+        language === 'ta'
+          ? 'இந்தப் பக்கத்தை Chrome அல்லது Safari-இல் திறந்து மீண்டும் முயற்சிக்கவும்.'
+          : 'Open this page in Chrome or Safari and try again.',
+      canRetry: true,
+    };
+  }
+
+  if (code === 'auth/network-request-failed') {
+    return {
+      message:
+        language === 'ta'
+          ? 'இணைய இணைப்பு இல்லை. உங்கள் நெட்வொர்க்கைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.'
+          : 'Network error. Check your internet connection and try again.',
+      canRetry: true,
+    };
+  }
+
+  if (code === 'auth/unauthorized-domain') {
+    return {
+      message:
+        language === 'ta'
+          ? 'இந்த தளத்தில் உள்நுழைய இன்னும் அனுமதி இல்லை. ஆதரவு குழுவைத் தொடர்பு கொள்ளவும்.'
+          : 'This site is not allowed to sign in yet. Contact support.',
+      canRetry: false,
+    };
+  }
+
+  return {
+    message:
+      language === 'ta'
+        ? 'உள்நுழைய முடியவில்லை. மீண்டும் முயற்சிக்கவும்.'
+        : 'Sign-in did not complete. Please try again.',
+    canRetry: true,
+  };
 }
 
 export function getFirebaseApp(): FirebaseApp | null {
@@ -94,21 +163,70 @@ export function toAuthUserSummary(user: User | null): AuthUserSummary | null {
   };
 }
 
-export async function signInWithGoogle(): Promise<AuthUserSummary> {
-  const auth = getFirebaseAuth();
+export interface GoogleSignInDeps {
+  auth?: Auth | null;
+  popupFn?: typeof signInWithPopup;
+  redirectFn?: typeof signInWithRedirect;
+  redirectResultFn?: typeof getRedirectResult;
+}
+
+export async function signInWithGoogle(
+  deps: GoogleSignInDeps = {},
+): Promise<AuthUserSummary | null> {
+  const auth = deps.auth !== undefined ? deps.auth : getFirebaseAuth();
   if (!auth) {
-    throw new Error(
-      'Firebase Auth is not configured. Copy .env.example to .env and fill in VITE_FIREBASE_* values.',
-    );
+    throw new Error('Sign-in is not configured yet.');
   }
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
-  const cred = await signInWithPopup(auth, provider);
-  const summary = toAuthUserSummary(cred.user);
-  if (!summary) {
-    throw new Error('Google sign-in did not return a user.');
+  const popup = deps.popupFn ?? signInWithPopup;
+  const redirect = deps.redirectFn ?? signInWithRedirect;
+
+  try {
+    const cred = await popup(auth, provider);
+    const summary = toAuthUserSummary(cred.user);
+    if (!summary) {
+      throw new Error('Google sign-in did not return a user.');
+    }
+    return summary;
+  } catch (err) {
+    const code = extractFirebaseAuthErrorCode(err);
+    if (code && POPUP_REDIRECT_FALLBACK_CODES.has(code)) {
+      await redirect(auth, provider);
+      return null;
+    }
+    throw err;
   }
-  return summary;
+}
+
+let redirectResultPromise: Promise<AuthUserSummary | null> | null = null;
+
+export function resetRedirectResultCacheForTests(): void {
+  redirectResultPromise = null;
+}
+
+export async function completeGoogleRedirectSignIn(
+  deps: Pick<GoogleSignInDeps, 'auth' | 'redirectResultFn'> = {},
+): Promise<AuthUserSummary | null> {
+  const useCustomDeps = deps.auth !== undefined || deps.redirectResultFn !== undefined;
+  if (!useCustomDeps && redirectResultPromise) {
+    return redirectResultPromise;
+  }
+
+  const run = async (): Promise<AuthUserSummary | null> => {
+    const auth = deps.auth !== undefined ? deps.auth : getFirebaseAuth();
+    if (!auth) return null;
+    const getResult = deps.redirectResultFn ?? getRedirectResult;
+    const cred = await getResult(auth);
+    return toAuthUserSummary(cred?.user ?? null);
+  };
+
+  if (useCustomDeps) {
+    return run();
+  }
+
+  redirectResultPromise = run();
+  return redirectResultPromise;
 }
 
 export async function signOutUser(): Promise<void> {

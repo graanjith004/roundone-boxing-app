@@ -1,12 +1,20 @@
 import React, { useState } from 'react';
-import { LogIn, ShieldCheck } from 'lucide-react';
+import { ExternalLink, LogIn, RefreshCw, ShieldCheck } from 'lucide-react';
 import { HealthDisclaimer } from './HealthDisclaimer';
+import {
+  FormattedAuthError,
+  formatFirebaseAuthError,
+  isInAppBrowser,
+} from '../lib/firebase';
+import type { Language } from '../lib/i18n';
 
 export interface AuthGateScreenProps {
   onGoogleSignIn: () => Promise<void>;
   healthAccepted: boolean;
   onAcceptHealth: () => void;
-  authError?: string | null;
+  authError?: unknown;
+  language?: Language;
+  userAgent?: string;
 }
 
 export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
@@ -14,9 +22,13 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   healthAccepted,
   onAcceptHealth,
   authError = null,
+  language = 'en',
+  userAgent,
 }) => {
   const [busy, setBusy] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<FormattedAuthError | null>(null);
+
+  const inAppBrowser = isInAppBrowser(userAgent);
 
   const handleClick = async () => {
     setBusy(true);
@@ -24,13 +36,18 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
     try {
       await onGoogleSignIn();
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      const formatted = formatFirebaseAuthError(err, language);
+      setLocalError(formatted.message ? formatted : null);
     } finally {
       setBusy(false);
     }
   };
 
-  const errorToShow = localError || authError;
+  const formattedPropError: FormattedAuthError | null = authError
+    ? formatFirebaseAuthError(authError, language)
+    : null;
+  const errorToShow: FormattedAuthError | null =
+    localError ?? (formattedPropError?.message ? formattedPropError : null);
 
   return (
     <div
@@ -99,7 +116,35 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
             On-device AI boxing form coach and guided training.
           </p>
 
-          {errorToShow && (
+          {inAppBrowser && (
+            <div
+              data-testid="in-app-browser-hint"
+              style={{
+                backgroundColor: '#fff7ed',
+                border: '1px solid #fed7aa',
+                color: '#9a3412',
+                borderRadius: '12px',
+                padding: '10px 12px',
+                fontSize: '12px',
+                fontWeight: 700,
+                marginBottom: '12px',
+                textAlign: 'left',
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '8px',
+                lineHeight: 1.4,
+              }}
+            >
+              <ExternalLink size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span>
+                {language === 'ta'
+                  ? 'Chrome-இல் திறக்கவும் — Google உள்நுழைவுக்கு மேல் மெனுவில் "Open in Chrome" அல்லது Safari-ஐத் தேர்ந்தெடுக்கவும்.'
+                  : 'Open in Chrome — Google sign-in works best in Chrome or Safari. Tap the menu and choose Open in Chrome.'}
+              </span>
+            </div>
+          )}
+
+          {errorToShow?.message && (
             <div
               role="alert"
               data-testid="auth-gate-error"
@@ -113,9 +158,38 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                 fontWeight: 700,
                 marginBottom: '12px',
                 textAlign: 'left',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
               }}
             >
-              {errorToShow}
+              <span>{errorToShow.message}</span>
+              {errorToShow.canRetry && (
+                <button
+                  type="button"
+                  onClick={handleClick}
+                  disabled={busy}
+                  data-testid="auth-retry-btn"
+                  style={{
+                    alignSelf: 'flex-start',
+                    minHeight: '32px',
+                    padding: '4px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid #fca5a5',
+                    backgroundColor: '#ffffff',
+                    color: '#b91c1c',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    cursor: busy ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  <RefreshCw size={12} />
+                  {language === 'ta' ? 'மீண்டும் முயற்சிக்கவும்' : 'Try again'}
+                </button>
+              )}
             </div>
           )}
 

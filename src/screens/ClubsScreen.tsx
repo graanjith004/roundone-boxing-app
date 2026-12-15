@@ -35,7 +35,10 @@ import {
   markClubVideoCompleted,
 } from '../lib/clubMembership';
 import { getEffectiveClubMoves } from '../lib/clubStore';
-import { getYouTubeEmbedUrl } from '../lib/firestoreStore';
+import {
+  CLUB_FULL_MESSAGE,
+  getYouTubeEmbedUrl,
+} from '../lib/firestoreStore';
 import { saveWorkout } from '../lib/activity';
 import { CoachMovePlayer } from '../components/CoachMovePlayer';
 import {
@@ -45,6 +48,7 @@ import {
   shouldAutoUnmuteOnFirstTap,
 } from '../lib/coachSound';
 import {
+  CLUB_PLAN_MAX_STUDENTS,
   COACH_LADDER_ORDER,
   COACH_PAYMENT_TRUST_LINE,
   COMING_SOON_IN_COUNTRY_MESSAGE,
@@ -276,7 +280,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
     return (
       <div
         data-testid="club-video-player"
-        style={{ padding: '12px 18px 104px 18px', maxWidth: '480px', margin: '0 auto' }}
+        style={{ padding: '12px 18px 144px 18px', maxWidth: '480px', margin: '0 auto' }}
       >
         <button
           type="button"
@@ -644,7 +648,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   return (
     <div
       data-testid={isMember ? 'your-club-screen' : 'club-detail-screen'}
-      style={{ padding: '12px 18px 104px 18px', maxWidth: '480px', margin: '0 auto' }}
+      style={{ padding: '12px 18px 144px 18px', maxWidth: '480px', margin: '0 auto' }}
     >
       {/* Switcher only if user has been invited to additional clubs besides Limitless Boxing */}
       {accessibleClubs.length > 1 && (
@@ -720,22 +724,29 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
               </div>
             )}
           </div>
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              backgroundColor: '#eef2ff',
-              color: '#2557ff',
-              borderRadius: '999px',
-              padding: '4px 10px',
-              fontSize: '12px',
-              fontWeight: 900,
-              flexShrink: 0,
-            }}
-          >
-            ₹{currentClub.monthlyFeeInr.toLocaleString('en-IN')}/mo
-          </span>
+          {currentClub.monthlyFeeInr > 0 && (
+            <span
+              data-testid="club-gym-fee-badge"
+              style={{
+                display: 'inline-flex',
+                flexDirection: 'column',
+                alignItems: 'flex-end',
+                backgroundColor: '#eef2ff',
+                color: '#2557ff',
+                borderRadius: '12px',
+                padding: '5px 10px',
+                fontSize: '12px',
+                fontWeight: 900,
+                flexShrink: 0,
+                textAlign: 'right',
+              }}
+            >
+              <span style={{ fontSize: '9px', fontWeight: 800, color: '#475569' }}>
+                Gym fee (paid to the club)
+              </span>
+              <span>₹{currentClub.monthlyFeeInr.toLocaleString('en-IN')}/mo</span>
+            </span>
+          )}
         </div>
 
         <p style={{ margin: '10px 0 10px 0', fontSize: '13px', color: '#475569', lineHeight: 1.5 }}>
@@ -864,6 +875,22 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
                 <Lock size={15} />
                 {SUBSCRIBE_TO_JOIN_CLUB_MESSAGE}
               </button>
+            </div>
+          ) : (currentClub.studentCount ?? 0) >= CLUB_PLAN_MAX_STUDENTS ? (
+            <div
+              role="alert"
+              data-testid="club-full-notice"
+              style={{
+                backgroundColor: '#fff1f2',
+                border: '1px solid #fecaca',
+                borderRadius: '12px',
+                padding: '10px 12px',
+                fontSize: '12px',
+                fontWeight: 800,
+                color: '#b91c1c',
+              }}
+            >
+              {CLUB_FULL_MESSAGE}
             </div>
           ) : !homeClubSwitchStatus.allowed && nextClubChangeDateLabel ? (
             <div data-testid="club-switch-cooldown-notice">

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Building2,
   Check,
+  KeyRound,
   LogOut,
   ShieldCheck,
   Trash2,
@@ -31,6 +32,7 @@ export interface ProfileScreenProps {
   onChangeStance: (next: Stance) => void;
   onChangeConsent: (consent: boolean) => Promise<void> | void;
   onCreateClub: (input: CreateCoachClubInput) => Promise<void>;
+  onClaimClub?: (code: string) => Promise<void>;
   onSignOut: () => Promise<void>;
   onDeleteAccount: () => Promise<void>;
   onClose?: () => void;
@@ -51,6 +53,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onChangeStance,
   onChangeConsent,
   onCreateClub,
+  onClaimClub,
   onSignOut,
   onDeleteAccount,
   onClose,
@@ -63,10 +66,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [clubName, setClubName] = useState('');
   const [clubArea, setClubArea] = useState('');
   const [clubTimings, setClubTimings] = useState('6:00 AM – 9:00 PM');
-  const [clubFee, setClubFee] = useState('1800');
+  const [clubFee, setClubFee] = useState('');
   const [clubTagline, setClubTagline] = useState('');
   const [clubBusy, setClubBusy] = useState(false);
   const [clubError, setClubError] = useState<string | null>(null);
+
+  // "Claim a club board"
+  const [showClaimClubForm, setShowClaimClubForm] = useState(false);
+  const [claimCode, setClaimCode] = useState('');
+  const [claimBusy, setClaimBusy] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
 
   // Delete account confirmation
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -88,18 +97,43 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
     setClubBusy(true);
     try {
+      const parsedFee = clubFee.trim() ? Number(clubFee) : 0;
       await onCreateClub({
         name: clubName,
         area: clubArea,
         openHours: clubTimings,
-        monthlyFeeInr: Number(clubFee) || 1800,
+        monthlyFeeInr: Number.isFinite(parsedFee) && parsedFee > 0 ? Math.round(parsedFee) : 0,
         tagline: clubTagline || 'Structured boxing fundamentals and conditioning',
       });
       setShowCreateClubForm(false);
     } catch (err) {
-      setClubError(err instanceof Error ? err.message : 'Could not create club.');
+      setClubError(
+        err instanceof Error
+          ? err.message
+          : 'Could not create club. Your account stays as a boxer; please try again.',
+      );
     } finally {
       setClubBusy(false);
+    }
+  };
+
+  const handleSubmitClaim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onClaimClub) return;
+    setClaimError(null);
+    if (!claimCode.trim()) {
+      setClaimError('Please enter your club claim code.');
+      return;
+    }
+    setClaimBusy(true);
+    try {
+      await onClaimClub(claimCode.trim());
+      setClaimCode('');
+      setShowClaimClubForm(false);
+    } catch (err) {
+      setClaimError(err instanceof Error ? err.message : 'Could not claim club board.');
+    } finally {
+      setClaimBusy(false);
     }
   };
 
@@ -121,7 +155,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   return (
     <div
       data-testid="profile-screen"
-      style={{ padding: '12px 18px 104px 18px', maxWidth: '480px', margin: '0 auto' }}
+      style={{ padding: '12px 18px 144px 18px', maxWidth: '480px', margin: '0 auto' }}
     >
       <div
         style={{
@@ -240,7 +274,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </div>
       </section>
 
-      {/* Preferences: Gear, Language, Stance */}
+      {/* Preferences: Gear, Language, Stance, Country */}
       <section
         style={{
           backgroundColor: '#ffffff',
@@ -428,148 +462,279 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </div>
       </section>
 
-      {/* "Are you a coach? Create your club." (shown ONLY in Profile and ONLY for boxers) */}
-      {user.role !== 'coach' && (
-        <section
-          data-testid="create-your-club-card"
-          style={{
-            backgroundColor: '#ffffff',
-            border: '1px solid #dbe4ff',
-            borderRadius: '20px',
-            padding: '16px',
-            marginBottom: '12px',
-            boxShadow: '0 8px 22px rgba(37, 87, 255, 0.06)',
-          }}
-        >
-          {!showCreateClubForm ? (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Building2 size={18} color="#2557ff" style={{ flexShrink: 0 }} />
-                <div>
-                  <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318' }}>
-                    Are you a coach? Create your club.
-                  </div>
-                  <div style={{ fontSize: '11px', color: '#64748b' }}>
-                    Manage club videos, invite students, and view consented progress.
-                  </div>
+      {/* "Are you a coach? Create your club." */}
+      <section
+        data-testid="create-your-club-card"
+        style={{
+          backgroundColor: '#ffffff',
+          border: '1px solid #dbe4ff',
+          borderRadius: '20px',
+          padding: '16px',
+          marginBottom: '12px',
+          boxShadow: '0 8px 22px rgba(37, 87, 255, 0.06)',
+        }}
+      >
+        {!showCreateClubForm ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Building2 size={18} color="#2557ff" style={{ flexShrink: 0 }} />
+              <div>
+                <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318' }}>
+                  Are you a coach? Create your club.
+                </div>
+                <div style={{ fontSize: '11px', color: '#64748b' }}>
+                  Manage club videos, invite students, and view consented progress.
                 </div>
               </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCreateClubForm(true)}
+              data-testid="open-create-club-btn"
+              style={{
+                minHeight: '36px',
+                padding: '6px 12px',
+                borderRadius: '10px',
+                border: 'none',
+                backgroundColor: '#2557ff',
+                color: '#ffffff',
+                fontSize: '12px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Create
+            </button>
+          </div>
+        ) : (
+          <form
+            onSubmit={handleSubmitClub}
+            data-testid="profile-create-club-form"
+            style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
+          >
+            <div style={{ fontSize: '14px', fontWeight: 900, color: '#111318', marginBottom: '2px' }}>
+              Create Your Club
+            </div>
+            {clubError && (
+              <div
+                role="alert"
+                data-testid="profile-create-club-error"
+                style={{ fontSize: '12px', color: '#b91c1c', fontWeight: 700 }}
+              >
+                {clubError}
+              </div>
+            )}
+            <input
+              type="text"
+              value={clubName}
+              onChange={(e) => setClubName(e.target.value)}
+              placeholder="Club name"
+              aria-label="Club name"
+              data-testid="profile-club-name-input"
+              style={{ minHeight: '38px', borderRadius: '10px', border: '1px solid #dce3ee', padding: '0 10px', fontSize: '13px' }}
+            />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 126px', gap: '8px' }}>
+              <input
+                type="text"
+                value={clubArea}
+                onChange={(e) => setClubArea(e.target.value)}
+                placeholder="Area"
+                aria-label="Club area"
+                data-testid="profile-club-area-input"
+                style={{ minHeight: '38px', borderRadius: '10px', border: '1px solid #dce3ee', padding: '0 10px', fontSize: '13px' }}
+              />
+              <input
+                type="number"
+                value={clubFee}
+                onChange={(e) => setClubFee(e.target.value)}
+                placeholder="Gym fee (opt.)"
+                aria-label="Gym fee (paid to the club)"
+                data-testid="profile-club-fee-input"
+                style={{ minHeight: '38px', borderRadius: '10px', border: '1px solid #dce3ee', padding: '0 10px', fontSize: '13px' }}
+              />
+            </div>
+            <input
+              type="text"
+              value={clubTimings}
+              onChange={(e) => setClubTimings(e.target.value)}
+              placeholder="Timings (e.g. 6:00 AM – 9:00 PM)"
+              aria-label="Timings"
+              data-testid="profile-club-timings-input"
+              style={{ minHeight: '38px', borderRadius: '10px', border: '1px solid #dce3ee', padding: '0 10px', fontSize: '13px' }}
+            />
+            <input
+              type="text"
+              value={clubTagline}
+              onChange={(e) => setClubTagline(e.target.value)}
+              placeholder="Short tagline"
+              aria-label="Short tagline"
+              data-testid="profile-club-tagline-input"
+              style={{ minHeight: '38px', borderRadius: '10px', border: '1px solid #dce3ee', padding: '0 10px', fontSize: '13px' }}
+            />
+            <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
               <button
                 type="button"
-                onClick={() => setShowCreateClubForm(true)}
-                data-testid="open-create-club-btn"
+                onClick={() => setShowCreateClubForm(false)}
                 style={{
-                  minHeight: '36px',
-                  padding: '6px 12px',
+                  flex: 1,
+                  minHeight: '40px',
+                  borderRadius: '10px',
+                  border: '1px solid #e2e8f0',
+                  backgroundColor: '#f8fafc',
+                  color: '#475569',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={clubBusy}
+                data-testid="profile-create-club-submit"
+                style={{
+                  flex: 1.4,
+                  minHeight: '40px',
                   borderRadius: '10px',
                   border: 'none',
                   backgroundColor: '#2557ff',
                   color: '#ffffff',
                   fontSize: '12px',
                   fontWeight: 800,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
+                  cursor: clubBusy ? 'not-allowed' : 'pointer',
                 }}
               >
-                Create
+                {clubBusy ? 'Creating...' : 'Create Club'}
               </button>
             </div>
-          ) : (
-            <form onSubmit={handleSubmitClub} data-testid="profile-create-club-form" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <div style={{ fontSize: '14px', fontWeight: 900, color: '#111318', marginBottom: '2px' }}>
-                Create Your Club
+          </form>
+        )}
+      </section>
+
+      {/* "Claim a club board" (next to Create your club) */}
+      <section
+        data-testid="claim-club-card"
+        style={{
+          backgroundColor: '#ffffff',
+          border: '1px solid #eceff5',
+          borderRadius: '20px',
+          padding: '16px',
+          marginBottom: '12px',
+          boxShadow: '0 8px 22px rgba(15, 23, 42, 0.04)',
+        }}
+      >
+        {!showClaimClubForm ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <KeyRound size={18} color="#2557ff" style={{ flexShrink: 0 }} />
+              <div>
+                <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318' }}>
+                  Claim a club board
+                </div>
+                <div style={{ fontSize: '11px', color: '#64748b' }}>
+                  Have a one-time club code from RoundOne? Claim ownership here.
+                </div>
               </div>
-              {clubError && (
-                <div style={{ fontSize: '12px', color: '#b91c1c', fontWeight: 700 }}>{clubError}</div>
-              )}
-              <input
-                type="text"
-                value={clubName}
-                onChange={(e) => setClubName(e.target.value)}
-                placeholder="Club name"
-                aria-label="Club name"
-                data-testid="profile-club-name-input"
-                style={{ minHeight: '38px', borderRadius: '10px', border: '1px solid #dce3ee', padding: '0 10px', fontSize: '13px' }}
-              />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px', gap: '8px' }}>
-                <input
-                  type="text"
-                  value={clubArea}
-                  onChange={(e) => setClubArea(e.target.value)}
-                  placeholder="Area"
-                  aria-label="Club area"
-                  data-testid="profile-club-area-input"
-                  style={{ minHeight: '38px', borderRadius: '10px', border: '1px solid #dce3ee', padding: '0 10px', fontSize: '13px' }}
-                />
-                <input
-                  type="number"
-                  value={clubFee}
-                  onChange={(e) => setClubFee(e.target.value)}
-                  placeholder="Fee (INR)"
-                  aria-label="Monthly fee"
-                  data-testid="profile-club-fee-input"
-                  style={{ minHeight: '38px', borderRadius: '10px', border: '1px solid #dce3ee', padding: '0 10px', fontSize: '13px' }}
-                />
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowClaimClubForm(true)}
+              data-testid="open-claim-club-btn"
+              style={{
+                minHeight: '36px',
+                padding: '6px 12px',
+                borderRadius: '10px',
+                border: '1px solid #c7d2fe',
+                backgroundColor: '#eef2ff',
+                color: '#2557ff',
+                fontSize: '12px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Claim
+            </button>
+          </div>
+        ) : (
+          <form
+            onSubmit={handleSubmitClaim}
+            data-testid="profile-claim-club-form"
+            style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
+          >
+            <div style={{ fontSize: '14px', fontWeight: 900, color: '#111318', marginBottom: '2px' }}>
+              Claim a Club Board
+            </div>
+            {claimError && (
+              <div
+                role="alert"
+                data-testid="profile-claim-club-error"
+                style={{ fontSize: '12px', color: '#b91c1c', fontWeight: 700 }}
+              >
+                {claimError}
               </div>
-              <input
-                type="text"
-                value={clubTimings}
-                onChange={(e) => setClubTimings(e.target.value)}
-                placeholder="Timings (e.g. 6:00 AM – 9:00 PM)"
-                aria-label="Timings"
-                data-testid="profile-club-timings-input"
-                style={{ minHeight: '38px', borderRadius: '10px', border: '1px solid #dce3ee', padding: '0 10px', fontSize: '13px' }}
-              />
-              <input
-                type="text"
-                value={clubTagline}
-                onChange={(e) => setClubTagline(e.target.value)}
-                placeholder="Short tagline"
-                aria-label="Short tagline"
-                data-testid="profile-club-tagline-input"
-                style={{ minHeight: '38px', borderRadius: '10px', border: '1px solid #dce3ee', padding: '0 10px', fontSize: '13px' }}
-              />
-              <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowCreateClubForm(false)}
-                  style={{
-                    flex: 1,
-                    minHeight: '40px',
-                    borderRadius: '10px',
-                    border: '1px solid #e2e8f0',
-                    backgroundColor: '#f8fafc',
-                    color: '#475569',
-                    fontSize: '12px',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={clubBusy}
-                  data-testid="profile-create-club-submit"
-                  style={{
-                    flex: 1.4,
-                    minHeight: '40px',
-                    borderRadius: '10px',
-                    border: 'none',
-                    backgroundColor: '#2557ff',
-                    color: '#ffffff',
-                    fontSize: '12px',
-                    fontWeight: 800,
-                    cursor: clubBusy ? 'not-allowed' : 'pointer',
-                  }}
-                >
-                  {clubBusy ? 'Creating...' : 'Create Club'}
-                </button>
-              </div>
-            </form>
-          )}
-        </section>
-      )}
+            )}
+            <input
+              type="text"
+              value={claimCode}
+              onChange={(e) => setClaimCode(e.target.value)}
+              placeholder="Paste one-time club code"
+              aria-label="Club claim code"
+              data-testid="profile-claim-code-input"
+              style={{
+                minHeight: '38px',
+                borderRadius: '10px',
+                border: '1px solid #dce3ee',
+                padding: '0 10px',
+                fontSize: '13px',
+                fontFamily: 'monospace',
+              }}
+            />
+            <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowClaimClubForm(false);
+                  setClaimError(null);
+                }}
+                style={{
+                  flex: 1,
+                  minHeight: '40px',
+                  borderRadius: '10px',
+                  border: '1px solid #e2e8f0',
+                  backgroundColor: '#f8fafc',
+                  color: '#475569',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={claimBusy}
+                data-testid="profile-claim-club-submit"
+                style={{
+                  flex: 1.4,
+                  minHeight: '40px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: '#2557ff',
+                  color: '#ffffff',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  cursor: claimBusy ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {claimBusy ? 'Claiming...' : 'Claim Club Board'}
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
 
       {/* Sign Out & Delete My Account */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '8px' }}>
