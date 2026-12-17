@@ -904,10 +904,11 @@ export function createFirestoreStoreBackend(db: Firestore): StoreBackend {
 }
 
 let sharedMemoryBackend: StoreBackend | null = null;
+let sharedFirestoreBackend: StoreBackend | null = null;
 
 export function getDefaultStoreBackend(): StoreBackend {
   const db = getFirestoreDb();
-  if (db) return createFirestoreStoreBackend(db);
+  if (db) return (sharedFirestoreBackend ??= createFirestoreStoreBackend(db));
   if (!sharedMemoryBackend) {
     sharedMemoryBackend = createMemoryStoreBackend(true);
   }
