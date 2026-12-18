@@ -9,6 +9,7 @@ import {
   isInAppBrowser,
   resetRedirectResultCacheForTests,
   signInWithGoogle,
+  signInWithGoogleRedirect,
 } from '../firebase';
 import { AuthGateScreen } from '../../components/AuthGateScreen';
 import { App } from '../../App';
@@ -168,7 +169,7 @@ describe('Part A: Mobile Google sign-in, redirect fallback, plain EN/TA errors, 
     render(
       <AuthGateScreen
         onGoogleSignIn={failingSignIn}
-        healthAccepted={false}
+        healthAccepted={true}
         onAcceptHealth={() => undefined}
       />,
     );
@@ -188,12 +189,80 @@ describe('Part A: Mobile Google sign-in, redirect fallback, plain EN/TA errors, 
             code: 'auth/popup-closed-by-user',
           }),
         )}
-        healthAccepted={false}
+        healthAccepted={true}
         onAcceptHealth={() => undefined}
       />,
     );
     fireEvent.click(screen.getByTestId('google-signin-btn'));
     await waitFor(() => expect(screen.queryByTestId('auth-gate-error')).toBeNull());
+  });
+
+  it('requires clicking "I Understand" before "Continue with Google" is enabled', () => {
+    const onGoogleSignIn = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(
+      <AuthGateScreen
+        onGoogleSignIn={onGoogleSignIn}
+        healthAccepted={false}
+        onAcceptHealth={() => undefined}
+      />,
+    );
+
+    const btn = screen.getByTestId('google-signin-btn') as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(screen.getByTestId('health-check-first-hint')).toBeTruthy();
+    fireEvent.click(btn);
+    expect(onGoogleSignIn).not.toHaveBeenCalled();
+
+    rerender(
+      <AuthGateScreen
+        onGoogleSignIn={onGoogleSignIn}
+        healthAccepted={true}
+        onAcceptHealth={() => undefined}
+      />,
+    );
+    expect((screen.getByTestId('google-signin-btn') as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId('health-check-first-hint')).toBeNull();
+    fireEvent.click(screen.getByTestId('google-signin-btn'));
+    expect(onGoogleSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows popup hang recovery (Cancel and Continue without popup) when sign-in stalls', async () => {
+    const neverResolvingSignIn = vi.fn(() => new Promise<void>(() => undefined));
+    const redirectFallback = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <AuthGateScreen
+        onGoogleSignIn={neverResolvingSignIn}
+        onGoogleRedirectSignIn={redirectFallback}
+        healthAccepted={true}
+        onAcceptHealth={() => undefined}
+        slowSignInDelayMs={20}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('google-signin-btn'));
+    expect(screen.getByTestId('google-signin-btn').textContent).toContain('Signing in...');
+
+    // Recovery box appears after delay
+    await screen.findByTestId('signin-hang-recovery');
+    expect(screen.getByTestId('google-redirect-signin-btn')).toBeTruthy();
+
+    // Cancel immediately unlocks the sign-in button
+    fireEvent.click(screen.getByTestId('signin-cancel-btn'));
+    expect((screen.getByTestId('google-signin-btn') as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByTestId('google-signin-btn').textContent).toContain('Continue with Google');
+
+    // Re-trigger and click "Continue without popup"
+    fireEvent.click(screen.getByTestId('google-signin-btn'));
+    await screen.findByTestId('signin-hang-recovery');
+    fireEvent.click(screen.getByTestId('google-redirect-signin-btn'));
+    await waitFor(() => expect(redirectFallback).toHaveBeenCalledTimes(1));
+
+    // Helper invokes signInWithRedirect directly
+    const fakeAuth = {} as Auth;
+    const redirectSpy = vi.fn().mockResolvedValue(undefined);
+    await signInWithGoogleRedirect({ auth: fakeAuth, redirectFn: redirectSpy });
+    expect(redirectSpy).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -224,6 +293,7 @@ describe('Part B: Sign-in never strands user on Firestore failure and wraps info
       />,
     );
 
+    fireEvent.click(screen.getByTestId('health-disclaimer-accept'));
     fireEvent.click(screen.getByTestId('google-signin-btn'));
 
     // User enters the app (not stuck on auth-gate-screen) and sees the offline retry banner
@@ -272,5 +342,43 @@ describe('Part B: Sign-in never strands user on Firestore failure and wraps info
     );
     expect(synced.uid).toBe('u-resilient');
     expect(synced.role).toBe('boxer');
+  });
+
+  it('times out a hung Firestore sync and enters the app with local fallback instead of staying stuck on Signing in...', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const memory = createMemoryStoreBackend();
+    const hangingBackend: StoreBackend = {
+      ...memory,
+      async getUser() {
+        return new Promise(() => undefined);
+      },
+    };
+    const mockGoogle = vi.fn().mockResolvedValue({
+      uid: 'u-timeout',
+      email: 'timeout@example.com',
+      displayName: 'Meera Nair',
+    });
+
+    render(
+      <App
+        initialUser={null}
+        storeBackend={hangingBackend}
+        googleSignInOverride={mockGoogle}
+        syncTimeoutMs={30}
+      />,
+    );
+
+    // Must accept health check first
+    expect((screen.getByTestId('google-signin-btn') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('health-disclaimer-accept'));
+    expect((screen.getByTestId('google-signin-btn') as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(screen.getByTestId('google-signin-btn'));
+
+    // Enters app after timeout with fallback profile and offline retry banner
+    await screen.findByTestId('home-simple-screen');
+    expect(screen.queryByTestId('auth-gate-screen')).toBeNull();
+    expect(screen.getByTestId('sync-offline-banner')).toBeTruthy();
+    expect(errSpy).toHaveBeenCalled();
   });
 });

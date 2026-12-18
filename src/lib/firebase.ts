@@ -199,6 +199,19 @@ export async function signInWithGoogle(
   }
 }
 
+export async function signInWithGoogleRedirect(
+  deps: Pick<GoogleSignInDeps, 'auth' | 'redirectFn'> = {},
+): Promise<void> {
+  const auth = deps.auth !== undefined ? deps.auth : getFirebaseAuth();
+  if (!auth) {
+    throw new Error('Sign-in is not configured yet.');
+  }
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  const redirect = deps.redirectFn ?? signInWithRedirect;
+  await redirect(auth, provider);
+}
+
 let redirectResultPromise: Promise<AuthUserSummary | null> | null = null;
 
 export function resetRedirectResultCacheForTests(): void {

@@ -78,6 +78,7 @@ import {
   completeGoogleRedirectSignIn,
   deleteCurrentAuthUser,
   signInWithGoogle,
+  signInWithGoogleRedirect,
   signOutUser,
   subscribeToAuthState,
 } from './lib/firebase';
@@ -168,6 +169,26 @@ export interface AppProps {
   initialClubDocs?: FirestoreClubDoc[];
   /** Optional custom Google sign-in handler (used in unit tests). */
   googleSignInOverride?: () => Promise<AuthUserSummary | null>;
+  /** Optional Firestore sign-in sync timeout in ms (used in unit tests). */
+  syncTimeoutMs?: number;
+}
+
+export const SIGN_IN_SYNC_TIMEOUT_MS = 8000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
 }
 
 export const App: React.FC<AppProps> = ({
@@ -177,6 +198,7 @@ export const App: React.FC<AppProps> = ({
   initialIsAdmin,
   initialClubDocs,
   googleSignInOverride,
+  syncTimeoutMs = SIGN_IN_SYNC_TIMEOUT_MS,
 }) => {
   const backend = storeBackend ?? getDefaultStoreBackend();
   const [authUser, setAuthUser] = useState<FirestoreUserDoc | null>(() =>
@@ -370,10 +392,14 @@ export const App: React.FC<AppProps> = ({
     async (summary: AuthUserSummary) => {
       setLastAuthSummary(summary);
       try {
-        const [synced, adminFlag] = await Promise.all([
-          syncUserOnSignIn(summary, backend),
-          backend.isAdmin(summary.uid).catch(() => false),
-        ]);
+        const [synced, adminFlag] = await withTimeout(
+          Promise.all([
+            syncUserOnSignIn(summary, backend),
+            backend.isAdmin(summary.uid).catch(() => false),
+          ]),
+          syncTimeoutMs,
+          'Sign-in server sync timed out',
+        );
         setSyncFailed(false);
         setAuthError(null);
         await applySyncedUser(synced, adminFlag);
@@ -385,7 +411,7 @@ export const App: React.FC<AppProps> = ({
         await applySyncedUser(fallbackUser, false);
       }
     },
-    [applySyncedUser, backend],
+    [applySyncedUser, backend, syncTimeoutMs],
   );
 
   useEffect(() => {
@@ -445,6 +471,11 @@ export const App: React.FC<AppProps> = ({
       return;
     }
     await syncAuthenticatedUserWithFallback(summary);
+  };
+
+  const handleGoogleRedirectSignIn = async () => {
+    setAuthError(null);
+    await signInWithGoogleRedirect();
   };
 
   const handleRetrySync = async () => {
@@ -745,6 +776,7 @@ export const App: React.FC<AppProps> = ({
     return (
       <AuthGateScreen
         onGoogleSignIn={handleGoogleSignIn}
+        onGoogleRedirectSignIn={handleGoogleRedirectSignIn}
         healthAccepted={healthAccepted}
         onAcceptHealth={() => setHealthAccepted(true)}
         authError={authError}

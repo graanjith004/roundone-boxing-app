@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ExternalLink, LogIn, RefreshCw, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ExternalLink, Lock, LogIn, RefreshCw, ShieldCheck } from 'lucide-react';
 import { HealthDisclaimer } from './HealthDisclaimer';
 import {
   FormattedAuthError,
@@ -8,38 +8,111 @@ import {
 } from '../lib/firebase';
 import type { Language } from '../lib/i18n';
 
+export const SLOW_SIGN_IN_RECOVERY_MS = 5000;
+
 export interface AuthGateScreenProps {
   onGoogleSignIn: () => Promise<void>;
+  onGoogleRedirectSignIn?: () => Promise<void>;
   healthAccepted: boolean;
   onAcceptHealth: () => void;
   authError?: unknown;
   language?: Language;
   userAgent?: string;
+  /** Delay before showing popup-hang recovery options (Cancel / redirect fallback). */
+  slowSignInDelayMs?: number;
 }
 
 export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   onGoogleSignIn,
+  onGoogleRedirectSignIn,
   healthAccepted,
   onAcceptHealth,
   authError = null,
   language = 'en',
   userAgent,
+  slowSignInDelayMs = SLOW_SIGN_IN_RECOVERY_MS,
 }) => {
   const [busy, setBusy] = useState(false);
+  const [showHangRecovery, setShowHangRecovery] = useState(false);
   const [localError, setLocalError] = useState<FormattedAuthError | null>(null);
+  const attemptRef = useRef(0);
+  const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearSlowTimer = () => {
+    if (slowTimerRef.current !== null) {
+      clearTimeout(slowTimerRef.current);
+      slowTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearSlowTimer();
+    };
+  }, []);
 
   const inAppBrowser = isInAppBrowser(userAgent);
 
-  const handleClick = async () => {
+  const handleCancelSignIn = () => {
+    attemptRef.current += 1;
+    clearSlowTimer();
+    setBusy(false);
+    setShowHangRecovery(false);
+  };
+
+  const handleRedirectFallback = async () => {
+    if (!healthAccepted || !onGoogleRedirectSignIn) return;
+    const attemptId = ++attemptRef.current;
+    clearSlowTimer();
     setBusy(true);
+    setShowHangRecovery(false);
     setLocalError(null);
+    slowTimerRef.current = setTimeout(() => {
+      if (attemptRef.current === attemptId) {
+        setShowHangRecovery(true);
+      }
+    }, slowSignInDelayMs);
+    try {
+      await onGoogleRedirectSignIn();
+    } catch (err) {
+      if (attemptRef.current === attemptId) {
+        const formatted = formatFirebaseAuthError(err, language);
+        setLocalError(formatted.message ? formatted : null);
+      }
+    } finally {
+      if (attemptRef.current === attemptId) {
+        clearSlowTimer();
+        setBusy(false);
+        setShowHangRecovery(false);
+      }
+    }
+  };
+
+  const handleClick = async () => {
+    if (!healthAccepted) return;
+    const attemptId = ++attemptRef.current;
+    clearSlowTimer();
+    setBusy(true);
+    setShowHangRecovery(false);
+    setLocalError(null);
+    slowTimerRef.current = setTimeout(() => {
+      if (attemptRef.current === attemptId) {
+        setShowHangRecovery(true);
+      }
+    }, slowSignInDelayMs);
     try {
       await onGoogleSignIn();
     } catch (err) {
-      const formatted = formatFirebaseAuthError(err, language);
-      setLocalError(formatted.message ? formatted : null);
+      if (attemptRef.current === attemptId) {
+        const formatted = formatFirebaseAuthError(err, language);
+        setLocalError(formatted.message ? formatted : null);
+      }
     } finally {
-      setBusy(false);
+      if (attemptRef.current === attemptId) {
+        clearSlowTimer();
+        setBusy(false);
+        setShowHangRecovery(false);
+      }
     }
   };
 
@@ -168,7 +241,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                 <button
                   type="button"
                   onClick={handleClick}
-                  disabled={busy}
+                  disabled={!healthAccepted || busy}
                   data-testid="auth-retry-btn"
                   style={{
                     alignSelf: 'flex-start',
@@ -180,7 +253,8 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                     color: '#b91c1c',
                     fontSize: '11px',
                     fontWeight: 800,
-                    cursor: busy ? 'not-allowed' : 'pointer',
+                    cursor: !healthAccepted || busy ? 'not-allowed' : 'pointer',
+                    opacity: !healthAccepted ? 0.6 : 1,
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '5px',
@@ -196,7 +270,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
           <button
             type="button"
             onClick={handleClick}
-            disabled={busy}
+            disabled={!healthAccepted || busy}
             data-testid="google-signin-btn"
             className="touch-target"
             style={{
@@ -204,21 +278,110 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
               minHeight: '50px',
               borderRadius: '14px',
               border: 'none',
-              backgroundColor: '#111318',
-              color: '#ffffff',
+              backgroundColor: healthAccepted ? '#111318' : '#cbd5e1',
+              color: healthAccepted ? '#ffffff' : '#475569',
               fontSize: '15px',
               fontWeight: 800,
-              cursor: busy ? 'not-allowed' : 'pointer',
+              cursor: !healthAccepted || busy ? 'not-allowed' : 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: '8px',
-              boxShadow: '0 8px 20px rgba(17, 19, 24, 0.18)',
+              boxShadow: healthAccepted ? '0 8px 20px rgba(17, 19, 24, 0.18)' : 'none',
             }}
           >
-            <LogIn size={17} />
+            {healthAccepted ? <LogIn size={17} /> : <Lock size={16} />}
             {busy ? 'Signing in...' : 'Continue with Google'}
           </button>
+
+          {!healthAccepted && (
+            <div
+              data-testid="health-check-first-hint"
+              style={{
+                marginTop: '10px',
+                fontSize: '12px',
+                fontWeight: 700,
+                color: '#b45309',
+                backgroundColor: '#fffbeb',
+                border: '1px solid #fde68a',
+                borderRadius: '10px',
+                padding: '8px 10px',
+                lineHeight: 1.4,
+              }}
+            >
+              {language === 'ta'
+                ? 'உள்நுழைவதற்கு முன் கீழே உள்ள "I Understand" பொத்தானைத் தட்டவும்.'
+                : 'Please tap "I Understand" in the health check below before signing in.'}
+            </div>
+          )}
+
+          {busy && showHangRecovery && (
+            <div
+              data-testid="signin-hang-recovery"
+              style={{
+                marginTop: '12px',
+                backgroundColor: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '12px',
+                padding: '10px 12px',
+                textAlign: 'left',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  color: '#334155',
+                  marginBottom: '8px',
+                  lineHeight: 1.4,
+                }}
+              >
+                {language === 'ta'
+                  ? 'தாமதமாகிறதா? இந்த உலாவியில் பாப்-அப் தடுக்கப்பட்டிருக்கலாம்.'
+                  : 'Taking longer than expected? Popups may be blocked in this browser.'}
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {onGoogleRedirectSignIn && (
+                  <button
+                    type="button"
+                    onClick={handleRedirectFallback}
+                    data-testid="google-redirect-signin-btn"
+                    style={{
+                      minHeight: '34px',
+                      padding: '6px 12px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      backgroundColor: '#2557ff',
+                      color: '#ffffff',
+                      fontSize: '12px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {language === 'ta' ? 'பாப்-அப் இன்றி தொடரவும்' : 'Continue without popup'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCancelSignIn}
+                  data-testid="signin-cancel-btn"
+                  style={{
+                    minHeight: '34px',
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    backgroundColor: '#ffffff',
+                    color: '#334155',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {language === 'ta' ? 'ரத்து செய்' : 'Cancel'}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div
             style={{
