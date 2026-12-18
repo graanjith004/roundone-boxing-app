@@ -50,10 +50,37 @@ function readEnv(key: string): string {
   }
 }
 
+export function resolveFirebaseAuthDomain(
+  envAuthDomain: string,
+  hostname?: string,
+): string {
+  const cleanEnv = envAuthDomain.trim();
+  const host = (
+    hostname !== undefined
+      ? hostname
+      : typeof window !== 'undefined'
+        ? window.location?.hostname ?? ''
+        : ''
+  )
+    .trim()
+    .toLowerCase();
+
+  // Keep localhost / loopback using the configured Firebase authDomain for local dev & tests.
+  if (!host || host === 'localhost' || host === '127.0.0.1' || host === '[::1]') {
+    return cleanEnv;
+  }
+  // In production on Firebase Hosting (*.web.app), use the hosting domain as authDomain so
+  // signInWithRedirect stays same-origin and works on mobile Safari / modern Chrome.
+  if (host.endsWith('.web.app')) {
+    return host;
+  }
+  return cleanEnv || host;
+}
+
 export function getFirebaseConfig(): FirebaseWebConfig {
   return {
     apiKey: readEnv('VITE_FIREBASE_API_KEY'),
-    authDomain: readEnv('VITE_FIREBASE_AUTH_DOMAIN'),
+    authDomain: resolveFirebaseAuthDomain(readEnv('VITE_FIREBASE_AUTH_DOMAIN')),
     projectId: readEnv('VITE_FIREBASE_PROJECT_ID') || 'roundone-ai-live',
     appId: readEnv('VITE_FIREBASE_APP_ID'),
   };

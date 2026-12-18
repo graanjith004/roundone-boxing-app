@@ -14,7 +14,11 @@ import { Language } from '../lib/i18n';
 import { GearMode } from '../lib/userProfile';
 import { Stance } from '../live/reference';
 import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
-import { CreateCoachClubInput, FirestoreUserDoc } from '../lib/firestoreStore';
+import {
+  CreateCoachClubInput,
+  FirestoreUserDoc,
+  formatFirestoreActionError,
+} from '../lib/firestoreStore';
 import { COUNTRY_OPTIONS, normalizeCountryCode } from '../config/pricing';
 
 export interface ProfileScreenProps {
@@ -107,11 +111,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       });
       setShowCreateClubForm(false);
     } catch (err) {
-      setClubError(
-        err instanceof Error
-          ? err.message
-          : 'Could not create club. Your account stays as a boxer; please try again.',
-      );
+      setClubError(formatFirestoreActionError(err, 'club_edit'));
     } finally {
       setClubBusy(false);
     }
@@ -131,7 +131,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       setClaimCode('');
       setShowClaimClubForm(false);
     } catch (err) {
-      setClaimError(err instanceof Error ? err.message : 'Could not claim club board.');
+      setClaimError(formatFirestoreActionError(err, 'claim'));
     } finally {
       setClaimBusy(false);
     }

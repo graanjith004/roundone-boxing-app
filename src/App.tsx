@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Crown, ShieldCheck, UserRound } from 'lucide-react';
 import { Navigation, TabType } from './components/Navigation';
 import { AuthGateScreen } from './components/AuthGateScreen';
@@ -90,6 +90,7 @@ import {
   buildFallbackLocalUser,
   createCoachClubForUser,
   deleteUserAccountData,
+  formatFirestoreActionError,
   getDefaultStoreBackend,
   isClubPlanEntitled,
   joinClubAsUser,
@@ -275,6 +276,7 @@ export const App: React.FC<AppProps> = ({
   const [consentPromptClub, setConsentPromptClub] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState<boolean>(() => initialIsAdmin === true);
   const [clubNotice, setClubNotice] = useState<string | null>(null);
+  const lastSignedInUidRef = useRef<string | null>(initialUser?.uid ?? null);
   const debugMode = isDebugUrl();
 
   const effectiveRole = resolveEffectiveRole(accountDivision, hasClub);
@@ -331,11 +333,7 @@ export const App: React.FC<AppProps> = ({
         }
         return updated;
       } catch (err) {
-        setClubNotice(
-          err instanceof Error
-            ? err.message
-            : 'This invite link is no longer valid. Ask your coach for a new one.',
-        );
+        setClubNotice(formatFirestoreActionError(err, 'invite'));
         if (typeof window.history?.replaceState === 'function') {
           window.history.replaceState({}, '', '/');
         }
@@ -374,10 +372,16 @@ export const App: React.FC<AppProps> = ({
       const effectiveName = synced.name || savedLocalName;
       setUserName(effectiveName);
       if (effectiveName) saveUserName(effectiveName);
-      if (!parseJoinInviteFromLocation(
-        typeof window !== 'undefined' ? window.location.pathname : '',
-        typeof window !== 'undefined' ? window.location.search : '',
-      )) {
+      const prevUid = lastSignedInUidRef.current;
+      const isNewSignIn = prevUid !== synced.uid;
+      lastSignedInUidRef.current = synced.uid;
+      if (
+        isNewSignIn &&
+        !parseJoinInviteFromLocation(
+          typeof window !== 'undefined' ? window.location.pathname : '',
+          typeof window !== 'undefined' ? window.location.search : '',
+        )
+      ) {
         setCurrentTab(synced.role === 'coach' ? 'coach_club' : 'home');
       }
       await refreshClubsForUser(synced);
@@ -444,6 +448,7 @@ export const App: React.FC<AppProps> = ({
 
     const unsub = subscribeToAuthState(async (summary) => {
       if (!summary) {
+        lastSignedInUidRef.current = null;
         setAuthUser(null);
         setLastAuthSummary(null);
         setIsAdmin(false);
@@ -606,6 +611,7 @@ export const App: React.FC<AppProps> = ({
 
   const handleSignOut = async () => {
     await signOutUser();
+    lastSignedInUidRef.current = null;
     setAuthUser(null);
     setCurrentTab('home');
   };
@@ -625,6 +631,7 @@ export const App: React.FC<AppProps> = ({
       // ignore storage errors
     }
     await deleteCurrentAuthUser();
+    lastSignedInUidRef.current = null;
     setAuthUser(null);
     setClubMembership(null);
     setCurrentTab('home');
@@ -740,6 +747,7 @@ export const App: React.FC<AppProps> = ({
   };
 
   const handleUnlockPro = () => {
+    if (!isAdmin) return;
     setPlanStatus(unlockProPlan(undefined, Date.now(), userRegion));
     setAccessBlockedNotice(null);
     if (authUser) {
@@ -750,6 +758,7 @@ export const App: React.FC<AppProps> = ({
   };
 
   const handleDeactivatePro = () => {
+    if (!isAdmin) return;
     setPlanStatus(setSubscriptionStatus('expired', undefined, Date.now(), userRegion));
     if (authUser) {
       void updateUserSubscriptionPreview(authUser, false, backend)
@@ -1191,6 +1200,7 @@ export const App: React.FC<AppProps> = ({
               aiReviewsRemaining={aiReviewStatus.remaining}
               creditUsedThisMonth={creditUsedThisMonth}
               accessBlockedMessage={accessBlockedNotice}
+              isAdmin={isAdmin}
               onUnlockPro={handleUnlockPro}
               onDeactivatePro={handleDeactivatePro}
               onOpenCoachReview={() => handleSelectTab('talk')}

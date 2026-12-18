@@ -51,6 +51,7 @@ import {
   deleteClubVideoAsCoach,
   disableClub,
   enableClub,
+  formatFirestoreActionError,
   getClubTrialDaysLeft,
   getConsentedStudentMonitorRows,
   getDefaultStoreBackend,
@@ -361,7 +362,7 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
       setToast(`Saved details for ${updated.name}.`);
       onStoreChanged?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not update club.');
+      setErrorMsg(formatFirestoreActionError(err, 'club_edit'));
     }
   };
 
@@ -384,7 +385,7 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
       );
       onStoreChanged?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not update club plan.');
+      setErrorMsg(formatFirestoreActionError(err, 'club_plan'));
     }
   };
 
