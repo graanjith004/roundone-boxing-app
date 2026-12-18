@@ -11,16 +11,25 @@ Follow these 7 plain-English steps in the Firebase Console and your local projec
    - **`roundone-ai-live.firebaseapp.com`**
    - **`localhost`**
 
-## 2. Enable Google Sign-In
+## 2. Enable Google Sign-In & Mobile Redirect URI
 1. Still under **Build → Authentication**, open the **Sign-in method** tab.
 2. Click **Google**, turn **Enable** on, choose a project support email, and click **Save**.
-3. Make sure your local `.env` (copied from `.env.example`, never committed) has your Firebase Web app values from **Project settings → Your apps**:
+3. For Google sign-in redirect to work on mobile Safari and Chrome (same-origin `authDomain` on `roundone-ai-live.web.app`), add the hosting auth handler to your Google OAuth 2.0 Web Client:
+   1. Open [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials) and select project **`roundone-ai-live`**.
+   2. Under **OAuth 2.0 Client IDs**, click the **Web client (auto created by Google Service)**.
+   3. Under **Authorized redirect URIs**, click **+ Add URI** and add:
+      ```text
+      https://roundone-ai-live.web.app/__/auth/handler
+      ```
+   4. Click **Save** (keep the existing `https://roundone-ai-live.firebaseapp.com/__/auth/handler` entry as well so localhost continues working).
+4. Make sure your local `.env` (copied from `.env.example`, never committed) has your Firebase Web app values from **Project settings → Your apps**:
    ```env
    VITE_FIREBASE_API_KEY=...
    VITE_FIREBASE_AUTH_DOMAIN=roundone-ai-live.firebaseapp.com
    VITE_FIREBASE_PROJECT_ID=roundone-ai-live
    VITE_FIREBASE_APP_ID=...
    ```
+   *(The app automatically uses `roundone-ai-live.web.app` as `authDomain` in production on Firebase Hosting while keeping `VITE_FIREBASE_AUTH_DOMAIN` on `localhost`.)*
 
 ## 3. Create the Firestore Database and Deploy Rules, Indexes, and Hosting
 1. In the left menu, go to **Build → Firestore Database** and click **Create database**.

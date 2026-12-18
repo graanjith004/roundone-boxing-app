@@ -20,6 +20,7 @@ interface PlansScreenProps {
   aiReviewsRemaining?: number;
   creditUsedThisMonth?: boolean;
   accessBlockedMessage?: string | null;
+  isAdmin?: boolean;
   onUnlockPro: () => void;
   onDeactivatePro?: () => void;
   onOpenCoachReview: () => void;
@@ -33,6 +34,7 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
   aiReviewsRemaining = MAX_MONTHLY_AI_REVIEWS,
   creditUsedThisMonth = false,
   accessBlockedMessage,
+  isAdmin = false,
   onUnlockPro,
   onDeactivatePro,
   onOpenCoachReview,
@@ -61,6 +63,7 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
   });
 
   const handleSubscribe = () => {
+    if (!isAdmin) return;
     setNoticeShown(true);
     onUnlockPro();
   };
@@ -369,38 +372,88 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
           ))}
         </ul>
 
-        <button
-          type="button"
-          onClick={handleSubscribe}
-          data-testid="subscribe-pro-btn"
-          className="touch-target"
-          style={{
-            width: '100%',
-            minHeight: '48px',
-            backgroundColor: planStatus.isPro ? '#1a3824' : '#ff3b30',
-            color: '#fff',
-            border: planStatus.isPro ? '1px solid #34c759' : 'none',
-            borderRadius: '12px',
-            fontSize: '15px',
-            fontWeight: 900,
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-          }}
-        >
-          <Crown size={18} />
-          {planStatus.isPro
-            ? 'Subscribed on This Device & Profile'
-            : `Subscribe — ${billingCycle === 'monthly' ? `${monthlyLabel}/mo` : `${yearlyLabel}/yr`}`}
-        </button>
+        {isAdmin ? (
+          <>
+            <button
+              type="button"
+              onClick={handleSubscribe}
+              data-testid="subscribe-pro-btn"
+              className="touch-target"
+              style={{
+                width: '100%',
+                minHeight: '48px',
+                backgroundColor: planStatus.isPro ? '#1a3824' : '#ff3b30',
+                color: '#fff',
+                border: planStatus.isPro ? '1px solid #34c759' : 'none',
+                borderRadius: '12px',
+                fontSize: '15px',
+                fontWeight: 900,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+              }}
+            >
+              <Crown size={18} />
+              {planStatus.isPro
+                ? 'Subscribed on This Device & Profile (Admin Preview)'
+                : `Subscribe (Admin Preview) — ${billingCycle === 'monthly' ? `${monthlyLabel}/mo` : `${yearlyLabel}/yr`}`}
+            </button>
 
-        {(noticeShown || planStatus.isPro) && (
+            {(noticeShown || planStatus.isPro) && (
+              <div
+                data-testid="billing-preview-notice"
+                style={{
+                  marginTop: '10px',
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '8px',
+                  backgroundColor: '#1a2216',
+                  border: '1px solid #2b4a26',
+                  color: '#a7f3d0',
+                  borderRadius: '10px',
+                  padding: '10px 12px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                }}
+              >
+                <Info size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
+                <span>
+                  {BILLING_PREVIEW_MESSAGE}. Admin preview subscription is active on this profile.
+                </span>
+              </div>
+            )}
+
+            {planStatus.isPro && onDeactivatePro && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNoticeShown(false);
+                  onDeactivatePro();
+                }}
+                data-testid="cancel-pro-btn"
+                style={{
+                  marginTop: '10px',
+                  width: '100%',
+                  minHeight: '42px',
+                  backgroundColor: '#181822',
+                  border: '1px solid #3a3a4c',
+                  borderRadius: '10px',
+                  color: '#a1a1aa',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Cancel Subscription
+              </button>
+            )}
+          </>
+        ) : (
           <div
             data-testid="billing-preview-notice"
             style={{
-              marginTop: '10px',
               display: 'flex',
               alignItems: 'flex-start',
               gap: '8px',
@@ -415,34 +468,9 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
           >
             <Info size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
             <span>
-              {BILLING_PREVIEW_MESSAGE}. Subscription preview is active on this device and profile.
+              {BILLING_PREVIEW_MESSAGE}. Online payments are coming soon — ask your boxing club coach for an invite link to unlock full club access.
             </span>
           </div>
-        )}
-
-        {planStatus.isPro && onDeactivatePro && (
-          <button
-            type="button"
-            onClick={() => {
-              setNoticeShown(false);
-              onDeactivatePro();
-            }}
-            data-testid="cancel-pro-btn"
-            style={{
-              marginTop: '10px',
-              width: '100%',
-              minHeight: '42px',
-              backgroundColor: '#181822',
-              border: '1px solid #3a3a4c',
-              borderRadius: '10px',
-              color: '#a1a1aa',
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            Cancel Subscription
-          </button>
         )}
       </section>
 

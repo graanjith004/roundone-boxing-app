@@ -37,6 +37,7 @@ import {
 import { getEffectiveClubMoves } from '../lib/clubStore';
 import {
   CLUB_FULL_MESSAGE,
+  formatFirestoreActionError,
   getYouTubeEmbedUrl,
 } from '../lib/firestoreStore';
 import { saveWorkout } from '../lib/activity';
@@ -235,7 +236,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
       onMembershipChange(next);
       setJustLoggedBanner(`Joined ${currentClub.name}.`);
     } catch (err) {
-      setJoinError(err instanceof Error ? err.message : 'Could not join this club.');
+      setJoinError(formatFirestoreActionError(err, 'join'));
     }
   };
 
@@ -257,7 +258,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
       setActiveVideo(null);
       setJustLoggedBanner(null);
     } catch (err) {
-      setJoinError(err instanceof Error ? err.message : 'Could not leave this club.');
+      setJoinError(formatFirestoreActionError(err, 'leave'));
     }
   };
 
