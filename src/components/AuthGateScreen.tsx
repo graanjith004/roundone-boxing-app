@@ -397,6 +397,17 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
             <ShieldCheck size={13} color="#16a34a" />
             Camera video stays on your device.
           </div>
+          <p
+            data-testid="auth-privacy-note"
+            style={{
+              margin: '8px 0 0 0',
+              fontSize: '11px',
+              color: '#64748b',
+              lineHeight: 1.4,
+            }}
+          >
+            We record when you open and leave the app and how many minutes you train, to improve RoundOne. Adults only. You can turn it off and delete it in Profile.
+          </p>
         </div>
 
         <HealthDisclaimer

@@ -351,12 +351,52 @@ service cloud.firestore {
         );
     }
 
+    function isValidHourMinute(val) {
+      return val is number && val >= 0 && val <= 60;
+    }
+
+    function isValidMinutesByHour(h) {
+      return h is list &&
+        h.size() == 24 &&
+        isValidHourMinute(h[0]) && isValidHourMinute(h[1]) &&
+        isValidHourMinute(h[2]) && isValidHourMinute(h[3]) &&
+        isValidHourMinute(h[4]) && isValidHourMinute(h[5]) &&
+        isValidHourMinute(h[6]) && isValidHourMinute(h[7]) &&
+        isValidHourMinute(h[8]) && isValidHourMinute(h[9]) &&
+        isValidHourMinute(h[10]) && isValidHourMinute(h[11]) &&
+        isValidHourMinute(h[12]) && isValidHourMinute(h[13]) &&
+        isValidHourMinute(h[14]) && isValidHourMinute(h[15]) &&
+        isValidHourMinute(h[16]) && isValidHourMinute(h[17]) &&
+        isValidHourMinute(h[18]) && isValidHourMinute(h[19]) &&
+        isValidHourMinute(h[20]) && isValidHourMinute(h[21]) &&
+        isValidHourMinute(h[22]) && isValidHourMinute(h[23]);
+    }
+
+    function isValidUsageDay(data) {
+      return data.activeMinutes is number &&
+        data.activeMinutes >= 0 &&
+        data.activeMinutes <= 1440 &&
+        isValidMinutesByHour(data.minutesByHour) &&
+        data.visits is list &&
+        data.visits.size() <= 50 &&
+        (!('opens' in data) || (data.opens is int && data.opens >= 0));
+    }
+
     // Collection-group rule so invited students find pending invites (or accepted invites for healing) on sign-in
     match /{path=**}/invites/{inviteId} {
       allow read: if isSignedIn() && (
         (userEmail() != '' && resource.data.email == userEmail()) ||
         resource.data.acceptedByUid == request.auth.uid
       );
+    }
+
+    // Admin-only collection-group reads for Usage dashboard
+    match /{path=**}/usageDays/{dayId} {
+      allow read: if isAdmin();
+    }
+
+    match /{path=**}/workouts/{workoutId} {
+      allow read: if isAdmin();
     }
 
     match /admins/{adminUid} {
@@ -392,13 +432,30 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read: if isSelf(uid);
+      allow read: if isSelf(uid) || isAdmin();
       allow create: if isSelf(uid) && canSelfCreateUserDoc(uid);
       allow delete: if isSelf(uid);
       allow update: if (isSelf(uid) && canSelfUpdateUserDoc()) || isOwnerOrAdminClearingPrimaryClub();
 
       match /sessions/{sessionId} {
         allow read: if isSelf(uid) || (
+          isSignedIn() &&
+          get(/databases/$(database)/documents/users/$(uid)).data.coachShareConsent == true &&
+          resource.data.clubId is string &&
+          isClubOwner(resource.data.clubId) &&
+          isExistingMember(resource.data.clubId, uid)
+        );
+        allow create, update, delete: if isSelf(uid);
+      }
+
+      match /usageDays/{dayId} {
+        allow read: if isSelf(uid) || isAdmin();
+        allow create, update: if isSelf(uid) && isValidUsageDay(request.resource.data);
+        allow delete: if isSelf(uid) || isAdmin();
+      }
+
+      match /workouts/{workoutId} {
+        allow read: if isSelf(uid) || isAdmin() || (
           isSignedIn() &&
           get(/databases/$(database)/documents/users/$(uid)).data.coachShareConsent == true &&
           resource.data.clubId is string &&

@@ -68,3 +68,9 @@ Admin accounts are created in the Firebase Console only (never in code or `.env`
 Before testing a fresh deploy on your phone or laptop:
 - Open the site in a **private / incognito tab**, or
 - Clear site data (**Browser Settings → Site settings / Clear browsing data** for `roundone-ai-live.web.app`) and reload so you are not running an old cached build.
+
+## 8. Privacy Notice & Google Play Data Safety
+- **In-app privacy statement**:
+  > We record when you open and leave the app and how many minutes you train, to improve RoundOne. Adults only. You can turn it off and delete it in Profile.
+- **Google Play Data safety form answer**:
+  - **App activity → App interactions**: collected, not shared, optional.

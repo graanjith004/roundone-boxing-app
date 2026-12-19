@@ -40,7 +40,7 @@ import {
   formatFirestoreActionError,
   getYouTubeEmbedUrl,
 } from '../lib/firestoreStore';
-import { saveWorkout } from '../lib/activity';
+import { WorkoutRecord, saveWorkout } from '../lib/activity';
 import { CoachMovePlayer } from '../components/CoachMovePlayer';
 import {
   applyPreservesPitch,
@@ -67,6 +67,7 @@ interface ClubsScreenProps {
   membership: ClubMembership | null;
   onMembershipChange: (next: ClubMembership | null) => void;
   onActivityLogged?: () => void;
+  onWorkoutSaved?: (workout: WorkoutRecord) => void;
   /** Clubs accessible to this signed-in user (Limitless Boxing + any clubs a coach invited them to). */
   availableClubs?: readonly BoxingClub[];
   /** Optional callback when user joins a club (triggers Firestore membership + consent prompt). */
@@ -101,6 +102,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   membership,
   onMembershipChange,
   onActivityLogged,
+  onWorkoutSaved,
   availableClubs,
   onJoinClubInCloud,
   onLeaveClubInCloud,
@@ -186,6 +188,8 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
     }
   }, [activeVideo?.videoClip, activeVideo?.id, videoPlaying, videoSlowMo, videoMuted]);
 
+  const videoStartedAtRef = useRef<string | null>(null);
+
   const handleOpenVideo = (video: ClubTrainingVideo) => {
     setActiveVideo(video);
     setFrameIdx(0);
@@ -193,19 +197,22 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
     setVideoSlowMo(false);
     setVideoMuted(true);
     videoInteractedRef.current = false;
+    videoStartedAtRef.current = new Date().toISOString();
     setJustLoggedBanner(null);
   };
 
   const handleCompleteMoveClip = (club: BoxingClub, move: ClubMoveClip) => {
     const updated = markClubVideoCompleted(move.id);
     setCompletedVideoIds(updated);
-    saveWorkout({
+    const saved = saveWorkout({
+      startedAt: new Date(Date.now() - Math.max(1000, Math.round(move.durationSec * 1000))).toISOString(),
       segmentsDone: move.keyPoints.length || 1,
       minutes: 1,
       title: `${club.name}: ${move.name}`,
       category: 'club_video',
       clubId: club.id,
     });
+    onWorkoutSaved?.(saved);
     onActivityLogged?.();
     setJustLoggedBanner(`Logged "${move.name}" (${move.durationSec.toFixed(1)}s) to your streak!`);
   };
@@ -213,13 +220,15 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   const handleCompleteVideo = (club: BoxingClub, video: ClubTrainingVideo) => {
     const updated = markClubVideoCompleted(video.id);
     setCompletedVideoIds(updated);
-    saveWorkout({
+    const saved = saveWorkout({
+      startedAt: videoStartedAtRef.current ?? new Date(Date.now() - video.durationMin * 60_000).toISOString(),
       segmentsDone: video.cues.length || 1,
       minutes: video.durationMin,
       title: `${club.name}: ${video.title}`,
       category: 'club_video',
       clubId: club.id,
     });
+    onWorkoutSaved?.(saved);
     onActivityLogged?.();
     setJustLoggedBanner(`Logged "${video.title}" (${video.durationMin} min) to your streak!`);
   };

@@ -63,6 +63,7 @@ import { PlanStatus } from '../lib/plan';
 import { assertAiCameraAccess, getFeatureFlags } from '../lib/featureAccess';
 import { computeScore } from '../lib/scoring';
 import { SkipReasonId, recordSkipReason, resolveSkipAction } from '../lib/skipReasons';
+import type { SkippedSegmentSummary } from '../lib/activity';
 import { RoundReview } from '../types';
 import {
   DEFAULT_GEAR_MODE,
@@ -87,7 +88,13 @@ export interface WorkoutScreenProps {
   onSegmentComplete?: (segmentId: string) => void;
   onResetSegment?: (segmentId: string) => void;
   onRoundScored?: (review: RoundReview) => void;
-  onWorkoutComplete?: (summary: { segmentsDone: number; totalSec: number; avgFormScore?: number }) => void;
+  onWorkoutComplete?: (summary: {
+    segmentsDone: number;
+    totalSec: number;
+    avgFormScore?: number;
+    startedAt: string;
+    skippedSegments: SkippedSegmentSummary[];
+  }) => void;
   onSkipReasonLogged?: (reason: SkipReasonId, segmentId: string) => void;
   onRestartDay?: () => void;
   onBackHome?: () => void;
@@ -244,6 +251,8 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
   const [roundScores, setRoundScores] = useState<RoundScoreSummary[]>([]);
   const roundScoresRef = useRef<RoundScoreSummary[]>([]);
   roundScoresRef.current = roundScores;
+  const workoutStartedAtRef = useRef<string>(new Date().toISOString());
+  const skippedSegmentsRef = useRef<SkippedSegmentSummary[]>([]);
 
   const audioQueueRef = useRef<AudioQueue | null>(null);
   if (!audioQueueRef.current) {
@@ -747,6 +756,8 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
           segmentsDone: SEGMENTS.length,
           totalSec: TOTAL_DURATION_SEC,
           avgFormScore,
+          startedAt: workoutStartedAtRef.current,
+          skippedSegments: [...skippedSegmentsRef.current],
         });
         return;
       }
@@ -808,6 +819,8 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
   const handleStartDay1 = () => {
     audioQueueRef.current?.unlock();
     audioQueueRef.current?.reset();
+    workoutStartedAtRef.current = new Date().toISOString();
+    skippedSegmentsRef.current = [];
     onRestartDay?.();
     setRoundScores([]);
     setSegmentIndex(0);
@@ -864,10 +877,16 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
     const seg = SEGMENTS[segmentIndex] ?? SEGMENTS[0];
     const outcome = resolveSkipAction(reason);
     if (outcome.saveReason && seg) {
+      const ts = new Date().toISOString();
       recordSkipReason({
         reason,
         segmentId: seg.id,
         workoutId: workoutPlan.id,
+      });
+      skippedSegmentsRef.current.push({
+        segmentId: seg.id,
+        reason,
+        timestamp: ts,
       });
       onSkipReasonLogged?.(reason, seg.id);
     }

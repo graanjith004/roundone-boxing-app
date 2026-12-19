@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BarChart3,
   CheckCircle2,
   KeyRound,
   Plus,
@@ -16,6 +17,7 @@ import {
   FirestoreClubDoc,
   FirestoreClubMemberDoc,
   FirestoreUserDoc,
+  FirestoreWorkoutDoc,
   StoreBackend,
   addLimitlessOwnerEmailAsAdmin,
   createClubClaimCodeAsAdmin,
@@ -27,6 +29,160 @@ import {
   seedLimitlessBoxingClubAsAdmin,
 } from '../lib/firestoreStore';
 import { formatShortUtcDate } from '../lib/clubInvites';
+import { addDaysToDateKey, toLocalDateKey } from '../lib/activity';
+import { UsageDayDoc, createEmptyHoursArray, roundUsageMinutes } from '../lib/usageTimer';
+
+export interface UsageWindowStats {
+  activePlayers: number;
+  totalMinutes: number;
+  avgMinutesPerPlayer: number;
+  workoutsFinished: number;
+  minutesByHour: number[];
+}
+
+export interface TopPlayerUsageRow {
+  uid: string;
+  name: string;
+  minutesThisWeek: number;
+  lastOpenAt: string | null;
+  workoutsThisWeek: number;
+}
+
+export interface AdminUsageSummary {
+  today: UsageWindowStats;
+  last7Days: UsageWindowStats;
+  topPlayers: TopPlayerUsageRow[];
+}
+
+export function buildAdminUsageSummary(
+  usageDays: ReadonlyArray<UsageDayDoc>,
+  workouts: ReadonlyArray<FirestoreWorkoutDoc>,
+  users: ReadonlyArray<FirestoreUserDoc>,
+  now: Date = new Date(),
+): AdminUsageSummary {
+  const todayKey = toLocalDateKey(now);
+  const weekStartKey = addDaysToDateKey(todayKey, -6);
+
+  const userNameByUid = new Map<string, string>();
+  for (const u of users) {
+    const label = u.name?.trim() || u.email?.trim() || u.uid;
+    userNameByUid.set(u.uid, label);
+  }
+
+  const todayPlayers = new Set<string>();
+  const weekPlayers = new Set<string>();
+  let todayMinutes = 0;
+  let weekMinutes = 0;
+  const todayHours = createEmptyHoursArray();
+  const weekHours = createEmptyHoursArray();
+
+  const playerMap = new Map<
+    string,
+    { minutesThisWeek: number; lastOpenAt: string | null; workoutsThisWeek: number }
+  >();
+
+  const ensurePlayer = (uid: string) => {
+    let row = playerMap.get(uid);
+    if (!row) {
+      row = { minutesThisWeek: 0, lastOpenAt: null, workoutsThisWeek: 0 };
+      playerMap.set(uid, row);
+    }
+    return row;
+  };
+
+  for (const day of usageDays) {
+    if (!day.date || day.date > todayKey || day.date < weekStartKey) continue;
+    const mins = typeof day.activeMinutes === 'number' && Number.isFinite(day.activeMinutes) ? day.activeMinutes : 0;
+    const hours = Array.isArray(day.minutesByHour) && day.minutesByHour.length === 24
+      ? day.minutesByHour
+      : createEmptyHoursArray();
+
+    weekPlayers.add(day.uid);
+    weekMinutes += mins;
+    for (let h = 0; h < 24; h += 1) {
+      weekHours[h] = roundUsageMinutes(weekHours[h] + (hours[h] ?? 0));
+    }
+
+    const pRow = ensurePlayer(day.uid);
+    pRow.minutesThisWeek = roundUsageMinutes(pRow.minutesThisWeek + mins);
+    const latestVisitOpen =
+      Array.isArray(day.visits) && day.visits.length > 0
+        ? day.visits[day.visits.length - 1]?.enteredAt
+        : null;
+    const candidateOpen = latestVisitOpen || day.firstOpenAt || day.lastExitAt || null;
+    if (candidateOpen && (!pRow.lastOpenAt || candidateOpen > pRow.lastOpenAt)) {
+      pRow.lastOpenAt = candidateOpen;
+    }
+
+    if (day.date === todayKey) {
+      todayPlayers.add(day.uid);
+      todayMinutes += mins;
+      for (let h = 0; h < 24; h += 1) {
+        todayHours[h] = roundUsageMinutes(todayHours[h] + (hours[h] ?? 0));
+      }
+    }
+  }
+
+  let todayWorkouts = 0;
+  let weekWorkouts = 0;
+  for (const w of workouts) {
+    if (!w.date || w.date > todayKey || w.date < weekStartKey) continue;
+    weekWorkouts += 1;
+    if (w.date === todayKey) {
+      todayWorkouts += 1;
+    }
+    if (w.uid) {
+      const pRow = ensurePlayer(w.uid);
+      pRow.workoutsThisWeek += 1;
+    }
+  }
+
+  const topPlayers: TopPlayerUsageRow[] = Array.from(playerMap.entries())
+    .map(([uid, stats]) => ({
+      uid,
+      name: userNameByUid.get(uid) ?? uid,
+      minutesThisWeek: roundUsageMinutes(stats.minutesThisWeek),
+      lastOpenAt: stats.lastOpenAt,
+      workoutsThisWeek: stats.workoutsThisWeek,
+    }))
+    .sort((a, b) => {
+      if (b.minutesThisWeek !== a.minutesThisWeek) return b.minutesThisWeek - a.minutesThisWeek;
+      return b.workoutsThisWeek - a.workoutsThisWeek;
+    })
+    .slice(0, 20);
+
+  return {
+    today: {
+      activePlayers: todayPlayers.size,
+      totalMinutes: roundUsageMinutes(todayMinutes),
+      avgMinutesPerPlayer:
+        todayPlayers.size > 0 ? roundUsageMinutes(todayMinutes / todayPlayers.size) : 0,
+      workoutsFinished: todayWorkouts,
+      minutesByHour: todayHours,
+    },
+    last7Days: {
+      activePlayers: weekPlayers.size,
+      totalMinutes: roundUsageMinutes(weekMinutes),
+      avgMinutesPerPlayer:
+        weekPlayers.size > 0 ? roundUsageMinutes(weekMinutes / weekPlayers.size) : 0,
+      workoutsFinished: weekWorkouts,
+      minutesByHour: weekHours,
+    },
+    topPlayers,
+  };
+}
+
+function formatLastOpenTime(iso: string | null): string {
+  if (!iso) return '—';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return parsed.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 export interface AdminScreenProps {
   user: FirestoreUserDoc;
@@ -63,6 +219,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   >({});
   const [toast, setToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [usageSummary, setUsageSummary] = useState<AdminUsageSummary | null>(null);
+  const [usageLoading, setUsageLoading] = useState<boolean>(true);
+  const [usageChartWindow, setUsageChartWindow] = useState<'today' | 'last7Days'>('last7Days');
 
   const loadAllClubs = async () => {
     try {
@@ -77,8 +236,27 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   };
 
   useEffect(() => {
-    if (!isAdmin || initialClubs) return;
-    void loadAllClubs();
+    if (!isAdmin) return;
+    if (!initialClubs) {
+      void loadAllClubs();
+    }
+    let cancelled = false;
+    setUsageLoading(true);
+    void Promise.all([
+      storeBackend.listAllUsageDays().catch(() => []),
+      storeBackend.listAllWorkouts().catch(() => []),
+      storeBackend.listAllUsers().catch(() => []),
+    ])
+      .then(([days, workouts, allUsers]) => {
+        if (cancelled) return;
+        setUsageSummary(buildAdminUsageSummary(days, workouts, allUsers));
+      })
+      .finally(() => {
+        if (!cancelled) setUsageLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [isAdmin, user.uid]);
 
   if (!isAdmin) {
@@ -330,6 +508,243 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           {errorMsg}
         </div>
       )}
+
+      {/* Owner Usage Card (Admin Only) */}
+      <section
+        data-testid="admin-usage-card"
+        style={{
+          backgroundColor: '#ffffff',
+          border: '1px solid #dbe4ff',
+          borderRadius: '20px',
+          padding: '16px',
+          marginBottom: '14px',
+          boxShadow: '0 8px 22px rgba(37, 87, 255, 0.06)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '12px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <BarChart3 size={15} color="#2557ff" />
+            <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 900, color: '#111318' }}>
+              Usage
+            </h2>
+          </div>
+          <div
+            style={{
+              display: 'inline-flex',
+              backgroundColor: '#f1f4f9',
+              borderRadius: '999px',
+              padding: '2px',
+              gap: '2px',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setUsageChartWindow('today')}
+              data-testid="admin-usage-window-today"
+              style={{
+                minHeight: '26px',
+                padding: '2px 9px',
+                borderRadius: '999px',
+                border: 'none',
+                backgroundColor: usageChartWindow === 'today' ? '#111318' : 'transparent',
+                color: usageChartWindow === 'today' ? '#ffffff' : '#64748b',
+                fontSize: '10px',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={() => setUsageChartWindow('last7Days')}
+              data-testid="admin-usage-window-7d"
+              style={{
+                minHeight: '26px',
+                padding: '2px 9px',
+                borderRadius: '999px',
+                border: 'none',
+                backgroundColor: usageChartWindow === 'last7Days' ? '#111318' : 'transparent',
+                color: usageChartWindow === 'last7Days' ? '#ffffff' : '#64748b',
+                fontSize: '10px',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              Last 7 days
+            </button>
+          </div>
+        </div>
+
+        {usageLoading || !usageSummary ? (
+          <div style={{ fontSize: '12px', color: '#64748b' }}>Loading usage metrics...</div>
+        ) : (
+          <>
+            {/* Today vs Last 7 days summary grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div
+                data-testid="admin-usage-today-box"
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '12px',
+                  padding: '10px',
+                }}
+              >
+                <div style={{ fontSize: '10px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>
+                  Today
+                </div>
+                <div style={{ fontSize: '16px', fontWeight: 900, color: '#111318', marginTop: '2px' }}>
+                  {usageSummary.today.activePlayers} players &bull; {usageSummary.today.totalMinutes}m
+                </div>
+                <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
+                  Avg {usageSummary.today.avgMinutesPerPlayer}m/player &bull; {usageSummary.today.workoutsFinished} workouts
+                </div>
+              </div>
+
+              <div
+                data-testid="admin-usage-week-box"
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '12px',
+                  padding: '10px',
+                }}
+              >
+                <div style={{ fontSize: '10px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>
+                  Last 7 days
+                </div>
+                <div style={{ fontSize: '16px', fontWeight: 900, color: '#111318', marginTop: '2px' }}>
+                  {usageSummary.last7Days.activePlayers} players &bull; {usageSummary.last7Days.totalMinutes}m
+                </div>
+                <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
+                  Avg {usageSummary.last7Days.avgMinutesPerPlayer}m/player &bull; {usageSummary.last7Days.workoutsFinished} workouts
+                </div>
+              </div>
+            </div>
+
+            {/* 24-bar chart of minutes by hour of day */}
+            {(() => {
+              const activeHours =
+                usageChartWindow === 'today'
+                  ? usageSummary.today.minutesByHour
+                  : usageSummary.last7Days.minutesByHour;
+              const maxHourMin = Math.max(1, ...activeHours);
+              return (
+                <div data-testid="admin-usage-hourly-chart">
+                  <div style={{ fontSize: '11px', fontWeight: 800, color: '#334155', marginBottom: '6px' }}>
+                    Minutes by hour of day ({usageChartWindow === 'today' ? 'Today' : 'Last 7 days'})
+                  </div>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(24, 1fr)',
+                      alignItems: 'end',
+                      gap: '3px',
+                      height: '72px',
+                      padding: '4px 2px 0 2px',
+                      borderBottom: '1px solid #e2e8f0',
+                    }}
+                  >
+                    {activeHours.map((mins, hour) => {
+                      const heightPct = mins > 0 ? Math.max(8, Math.round((mins / maxHourMin) * 100)) : 4;
+                      return (
+                        <div
+                          key={hour}
+                          data-testid={`admin-usage-hour-bar-${hour}`}
+                          title={`${String(hour).padStart(2, '0')}:00 — ${mins} min`}
+                          aria-label={`Hour ${hour}: ${mins} minutes`}
+                          style={{
+                            height: `${heightPct}%`,
+                            borderRadius: '3px 3px 0 0',
+                            backgroundColor: mins > 0 ? '#2557ff' : '#e2e8f0',
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: '9px',
+                      fontWeight: 700,
+                      color: '#94a3b8',
+                      marginTop: '3px',
+                    }}
+                  >
+                    <span>0h</span>
+                    <span>6h</span>
+                    <span>12h</span>
+                    <span>18h</span>
+                    <span>23h</span>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Top 20 players list */}
+            <div data-testid="admin-usage-top-players">
+              <div style={{ fontSize: '11px', fontWeight: 800, color: '#334155', marginBottom: '6px' }}>
+                Top 20 players (this week)
+              </div>
+              {usageSummary.topPlayers.length === 0 ? (
+                <div style={{ fontSize: '11px', color: '#64748b' }}>
+                  No player usage recorded in the last 7 days yet.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {usageSummary.topPlayers.map((p, idx) => (
+                    <div
+                      key={p.uid}
+                      data-testid={`admin-usage-player-row-${p.uid}`}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '8px',
+                        backgroundColor: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '10px',
+                        padding: '7px 10px',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            color: '#111318',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {idx + 1}. {p.name}
+                        </div>
+                        <div style={{ fontSize: '10px', color: '#64748b' }}>
+                          Last open: {formatLastOpenTime(p.lastOpenAt)}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                        <div style={{ fontSize: '12px', fontWeight: 900, color: '#2557ff' }}>
+                          {p.minutesThisWeek}m
+                        </div>
+                        <div style={{ fontSize: '10px', fontWeight: 700, color: '#475569' }}>
+                          {p.workoutsThisWeek} {p.workoutsThisWeek === 1 ? 'workout' : 'workouts'}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </section>
 
       {/* Limitless Owners & Seed Section */}
       <section

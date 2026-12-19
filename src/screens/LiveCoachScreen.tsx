@@ -102,7 +102,7 @@ interface LiveCoachScreenProps {
   userName?: string;
   healthAccepted?: boolean;
   onAcceptHealth?: () => void;
-  onFinishRound: (review: RoundReview) => void;
+  onFinishRound: (review: RoundReview, startedAt?: string) => void;
   onOpenPlans?: () => void;
   onBackHome?: () => void;
 }
@@ -243,6 +243,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const recorderRef = useRef<LandmarkRecorder>(new LandmarkRecorder());
   const wakeLockRef = useRef<ScreenWakeLock>(new ScreenWakeLock());
   const rafRef = useRef<number | null>(null);
+  const roundStartedAtIsoRef = useRef<string | null>(null);
   const elapsedRef = useRef(0);
   const finishingRef = useRef(false);
   const personPausedRef = useRef(false);
@@ -725,6 +726,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     }
 
     audioQueue.unlock();
+    roundStartedAtIsoRef.current = new Date().toISOString();
     eventsRef.current = [];
     punchTrackerRef.current = new PunchTracker();
     guardReturnRef.current.reset();
@@ -954,7 +956,12 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     });
 
     setIsSubmitting(false);
-    onFinishRound(cameraSummary && cameraSummary.frames_scored > 0 ? { ...review, camera: cameraSummary } : review);
+    const startedAt = roundStartedAtIsoRef.current ?? undefined;
+    roundStartedAtIsoRef.current = null;
+    onFinishRound(
+      cameraSummary && cameraSummary.frames_scored > 0 ? { ...review, camera: cameraSummary } : review,
+      startedAt,
+    );
   };
 
   // Hard access-control gate: even if rendered directly while subscription is expired,

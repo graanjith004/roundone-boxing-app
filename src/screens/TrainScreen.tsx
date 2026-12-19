@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { RoundReview } from '../types';
 import { Language, PROGRAMS_COPY } from '../lib/i18n';
-import { saveWorkout } from '../lib/activity';
+import { WorkoutRecord, saveWorkout } from '../lib/activity';
 import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
 import { HealthDisclaimer } from '../components/HealthDisclaimer';
 import { VoiceCoach, audioQueue, loadVoiceCoach, saveVoiceCoach } from '../lib/audioQueue';
@@ -64,6 +64,8 @@ interface TrainScreenProps {
   healthAccepted?: boolean;
   onAcceptHealth?: () => void;
   onRoundScored?: (review: RoundReview) => void;
+  onWorkoutSaved?: (workout: WorkoutRecord) => void;
+  onWorkoutActiveChange?: (active: boolean) => void;
   onSessionLogged?: (info: {
     programId: string;
     programName: string;
@@ -71,7 +73,7 @@ interface TrainScreenProps {
     minutes: number;
     avgFormScore?: number;
   }) => void;
-  onFinishLiveRound: (review: RoundReview) => void;
+  onFinishLiveRound: (review: RoundReview, startedAt?: string) => void;
   onOpenPlans?: () => void;
   onBackHome?: () => void;
 }
@@ -99,6 +101,8 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
   healthAccepted,
   onAcceptHealth,
   onRoundScored,
+  onWorkoutSaved,
+  onWorkoutActiveChange,
   onSessionLogged,
   onFinishLiveRound,
   onOpenPlans,
@@ -196,6 +200,7 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
       startSegmentIndex: resumeIdx,
       gearMode: activeGearMode,
     });
+    onWorkoutActiveChange?.(true);
   };
 
   const handleSegmentComplete = (segmentId: string) => {
@@ -215,6 +220,8 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
     segmentsDone: number;
     totalSec: number;
     avgFormScore?: number;
+    startedAt: string;
+    skippedSegments: Array<{ segmentId: string; reason: string; timestamp?: string }>;
   }) => {
     if (!activeSession) return;
     const allSegIds = activeSession.workout.segments.map((s) => s.id);
@@ -226,13 +233,18 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
     );
     setProgramProgress(updated);
     const minutes = Math.max(1, Math.round(summary.totalSec / 60));
-    saveWorkout({
+    const saved = saveWorkout({
+      startedAt: summary.startedAt,
       segmentsDone: summary.segmentsDone,
       minutes,
       avgFormScore: summary.avgFormScore ?? null,
       title: activeSession.workout.title,
       category: 'guided',
+      programId: activeSession.programId,
+      sessionNumber: activeSession.sessionNumber,
+      skippedSegments: summary.skippedSegments,
     });
+    onWorkoutSaved?.(saved);
     const program = getProgramById(activeSession.programId);
     onSessionLogged?.({
       programId: activeSession.programId,
@@ -287,6 +299,7 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
           onRestartDay={handleRestartSession}
           onBackHome={() => {
             setActiveSession(null);
+            onWorkoutActiveChange?.(false);
             setProgramProgress(loadProgramProgress());
           }}
           onOpenPlans={onOpenPlans}

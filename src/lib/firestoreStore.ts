@@ -39,6 +39,19 @@ import {
   getHomeClubSwitchStatus,
   normalizePhoneToE164,
 } from './clubInvites';
+import {
+  StorageLike,
+  WorkoutRecord,
+  loadWorkouts,
+  mergeWorkoutsById,
+  saveWorkoutsList,
+} from './activity';
+import {
+  UsageDayDoc,
+  UsageVisitPayload,
+  clearUsageCheckpoint,
+  mergeVisitIntoUsageDay,
+} from './usageTimer';
 
 // Note: Direct video file upload requires Firebase Storage on the Blaze plan, which is not enabled.
 
@@ -79,6 +92,12 @@ export interface SessionSkipReasonSummary {
   timestamp: string;
 }
 
+export type UserAgeGroup = 'adult' | 'under18';
+
+export interface FirestoreWorkoutDoc extends WorkoutRecord {
+  uid: string;
+}
+
 export interface FirestoreUserDoc {
   uid: string;
   name: string;
@@ -88,6 +107,9 @@ export interface FirestoreUserDoc {
   ownedClubIds?: string[];
   primaryClubId: string | null;
   coachShareConsent: boolean | null;
+  ageGroup?: UserAgeGroup | null;
+  guardianConsent?: boolean | null;
+  usageTrackingEnabled?: boolean;
   country?: string;
   trialStartIso?: string;
   isSubscribed?: boolean;
@@ -330,6 +352,20 @@ export interface StoreBackend {
   listUserSessions(uid: string): Promise<FirestoreSessionSummaryDoc[]>;
   setUserSession(uid: string, session: FirestoreSessionSummaryDoc): Promise<void>;
   deleteUserSessions(uid: string): Promise<void>;
+
+  listAllUsers(): Promise<FirestoreUserDoc[]>;
+
+  getUsageDay(uid: string, date: string): Promise<UsageDayDoc | null>;
+  setUsageDay(uid: string, usageDay: UsageDayDoc): Promise<void>;
+  recordUsageVisit(payload: UsageVisitPayload): Promise<UsageDayDoc | null>;
+  listUserUsageDays(uid: string): Promise<UsageDayDoc[]>;
+  deleteUserUsageDays(uid: string): Promise<void>;
+  listAllUsageDays(): Promise<UsageDayDoc[]>;
+
+  listUserWorkouts(uid: string): Promise<FirestoreWorkoutDoc[]>;
+  setUserWorkout(uid: string, workout: FirestoreWorkoutDoc): Promise<void>;
+  deleteUserWorkouts(uid: string): Promise<void>;
+  listAllWorkouts(): Promise<FirestoreWorkoutDoc[]>;
 }
 
 export class StoreAuthorizationError extends Error {
@@ -496,6 +532,9 @@ export function buildFallbackLocalUser(
     ownedClubIds: [],
     primaryClubId: null,
     coachShareConsent: null,
+    ageGroup: null,
+    guardianConsent: null,
+    usageTrackingEnabled: false,
     country: detectCountry(),
     trialStartIso: nowIso,
     isSubscribed: false,
@@ -735,6 +774,8 @@ export function createMemoryStoreBackend(
   const invites = new Map<string, Map<string, FirestoreInviteDoc>>();
   const members = new Map<string, Map<string, FirestoreClubMemberDoc>>();
   const sessions = new Map<string, Map<string, FirestoreSessionSummaryDoc>>();
+  const usageDays = new Map<string, Map<string, UsageDayDoc>>();
+  const workouts = new Map<string, Map<string, FirestoreWorkoutDoc>>();
 
   for (const a of seedAdmins) {
     admins.set(a.uid, { ...a });
@@ -1055,6 +1096,103 @@ export function createMemoryStoreBackend(
     async deleteUserSessions(uid) {
       sessions.delete(uid);
     },
+    async listAllUsers() {
+      return Array.from(users.values()).map(cloneUser);
+    },
+    async getUsageDay(uid, date) {
+      const existing = usageDays.get(uid)?.get(date);
+      if (!existing) return null;
+      return {
+        ...existing,
+        minutesByHour: [...existing.minutesByHour],
+        visits: existing.visits.map((v) => ({ ...v })),
+        minutesByScreen: { ...existing.minutesByScreen },
+      };
+    },
+    async setUsageDay(uid, usageDay) {
+      assertNoUndefined(usageDay, `users/${uid}/usageDays/${usageDay.date}`);
+      if (!usageDays.has(uid)) usageDays.set(uid, new Map());
+      usageDays.get(uid)!.set(usageDay.date, {
+        ...usageDay,
+        minutesByHour: [...usageDay.minutesByHour],
+        visits: usageDay.visits.map((v) => ({ ...v })),
+        minutesByScreen: { ...usageDay.minutesByScreen },
+      });
+    },
+    async recordUsageVisit(payload) {
+      const existing = usageDays.get(payload.uid)?.get(payload.date) ?? null;
+      const { doc: merged, duplicate } = mergeVisitIntoUsageDay(existing, payload);
+      if (duplicate) return existing;
+      assertNoUndefined(merged, `users/${payload.uid}/usageDays/${payload.date}`);
+      if (!usageDays.has(payload.uid)) usageDays.set(payload.uid, new Map());
+      usageDays.get(payload.uid)!.set(payload.date, {
+        ...merged,
+        minutesByHour: [...merged.minutesByHour],
+        visits: merged.visits.map((v) => ({ ...v })),
+        minutesByScreen: { ...merged.minutesByScreen },
+      });
+      return merged;
+    },
+    async listUserUsageDays(uid) {
+      const map = usageDays.get(uid);
+      if (!map) return [];
+      return Array.from(map.values()).map((d) => ({
+        ...d,
+        minutesByHour: [...d.minutesByHour],
+        visits: d.visits.map((v) => ({ ...v })),
+        minutesByScreen: { ...d.minutesByScreen },
+      }));
+    },
+    async deleteUserUsageDays(uid) {
+      usageDays.delete(uid);
+    },
+    async listAllUsageDays() {
+      const out: UsageDayDoc[] = [];
+      for (const map of usageDays.values()) {
+        for (const d of map.values()) {
+          out.push({
+            ...d,
+            minutesByHour: [...d.minutesByHour],
+            visits: d.visits.map((v) => ({ ...v })),
+            minutesByScreen: { ...d.minutesByScreen },
+          });
+        }
+      }
+      return out;
+    },
+    async listUserWorkouts(uid) {
+      const map = workouts.get(uid);
+      if (!map) return [];
+      return Array.from(map.values()).map((w) => ({
+        ...w,
+        ...(w.skippedSegments ? { skippedSegments: w.skippedSegments.map((s) => ({ ...s })) } : {}),
+      }));
+    },
+    async setUserWorkout(uid, workout) {
+      assertNoUndefined(workout, `users/${uid}/workouts/${workout.id}`);
+      if (!workouts.has(uid)) workouts.set(uid, new Map());
+      workouts.get(uid)!.set(workout.id, {
+        ...workout,
+        ...(workout.skippedSegments
+          ? { skippedSegments: workout.skippedSegments.map((s) => ({ ...s })) }
+          : {}),
+      });
+    },
+    async deleteUserWorkouts(uid) {
+      workouts.delete(uid);
+    },
+    async listAllWorkouts() {
+      const out: FirestoreWorkoutDoc[] = [];
+      for (const map of workouts.values()) {
+        for (const w of map.values()) {
+          out.push({
+            ...w,
+            ...(w.skippedSegments ? { skippedSegments: w.skippedSegments.map((s) => ({ ...s })) } : {}),
+          });
+        }
+      }
+      return out;
+    },
   };
 }
 
@@ -1314,6 +1452,57 @@ export function createFirestoreStoreBackend(db: Firestore): StoreBackend {
     async deleteUserSessions(uid) {
       const snap = await getDocs(collection(db, 'users', uid, 'sessions'));
       await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+    },
+    async listAllUsers() {
+      const snap = await getDocs(collection(db, 'users'));
+      return snap.docs.map((d) => d.data() as FirestoreUserDoc);
+    },
+    async getUsageDay(uid, date) {
+      const snap = await getDoc(doc(db, 'users', uid, 'usageDays', date));
+      return snap.exists() ? (snap.data() as UsageDayDoc) : null;
+    },
+    async setUsageDay(uid, usageDay) {
+      await setDoc(doc(db, 'users', uid, 'usageDays', usageDay.date), stripUndefined(usageDay), {
+        merge: true,
+      });
+    },
+    async recordUsageVisit(payload) {
+      const ref = doc(db, 'users', payload.uid, 'usageDays', payload.date);
+      const snap = await getDoc(ref);
+      const existing = snap.exists() ? (snap.data() as UsageDayDoc) : null;
+      const { doc: merged, duplicate } = mergeVisitIntoUsageDay(existing, payload);
+      if (duplicate) return existing;
+      await setDoc(ref, stripUndefined(merged), { merge: true });
+      return merged;
+    },
+    async listUserUsageDays(uid) {
+      const snap = await getDocs(collection(db, 'users', uid, 'usageDays'));
+      return snap.docs.map((d) => d.data() as UsageDayDoc);
+    },
+    async deleteUserUsageDays(uid) {
+      const snap = await getDocs(collection(db, 'users', uid, 'usageDays'));
+      await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+    },
+    async listAllUsageDays() {
+      const snap = await getDocs(collectionGroup(db, 'usageDays'));
+      return snap.docs.map((d) => d.data() as UsageDayDoc);
+    },
+    async listUserWorkouts(uid) {
+      const snap = await getDocs(collection(db, 'users', uid, 'workouts'));
+      return snap.docs.map((d) => d.data() as FirestoreWorkoutDoc);
+    },
+    async setUserWorkout(uid, workout) {
+      await setDoc(doc(db, 'users', uid, 'workouts', workout.id), stripUndefined(workout), {
+        merge: true,
+      });
+    },
+    async deleteUserWorkouts(uid) {
+      const snap = await getDocs(collection(db, 'users', uid, 'workouts'));
+      await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+    },
+    async listAllWorkouts() {
+      const snap = await getDocs(collectionGroup(db, 'workouts'));
+      return snap.docs.map((d) => d.data() as FirestoreWorkoutDoc);
     },
   };
 }
@@ -1713,6 +1902,12 @@ export async function syncUserOnSignIn(
     ownedClubIds: Array.from(ownedClubIds),
     primaryClubId,
     coachShareConsent,
+    ageGroup: existing?.ageGroup ?? null,
+    guardianConsent: existing?.guardianConsent ?? null,
+    usageTrackingEnabled:
+      existing?.ageGroup === 'adult'
+        ? existing.usageTrackingEnabled !== false
+        : false,
     country,
     trialStartIso,
     isSubscribed,
@@ -2995,6 +3190,9 @@ export async function deleteUserAccountData(
   backend: StoreBackend = getDefaultStoreBackend(),
 ): Promise<void> {
   await backend.deleteUserSessions(user.uid);
+  await backend.deleteUserUsageDays(user.uid).catch(() => undefined);
+  await backend.deleteUserWorkouts(user.uid).catch(() => undefined);
+  clearUsageCheckpoint();
   const nowIso = new Date().toISOString();
   for (const clubId of user.clubIds) {
     const existingMem = await backend.getClubMember(clubId, user.uid).catch(() => null);
@@ -3023,4 +3221,105 @@ export async function deleteUserAccountData(
     }
   }
   await backend.deleteUserDoc(user.uid);
+}
+
+export function canSyncWorkoutsToCloud(
+  user: Pick<FirestoreUserDoc, 'ageGroup' | 'guardianConsent'> | null | undefined,
+): boolean {
+  if (!user) return false;
+  if (user.ageGroup === 'under18') {
+    return user.guardianConsent === true;
+  }
+  return true;
+}
+
+export async function updateUserAgeGroup(
+  user: FirestoreUserDoc,
+  ageGroup: UserAgeGroup,
+  guardianConsent?: boolean | null,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<FirestoreUserDoc> {
+  const nowIso = new Date().toISOString();
+  const updated: FirestoreUserDoc = stripUndefined({
+    ...user,
+    ageGroup,
+    guardianConsent:
+      ageGroup === 'under18'
+        ? (guardianConsent ?? user.guardianConsent ?? false)
+        : null,
+    usageTrackingEnabled: ageGroup === 'adult',
+    updatedAt: nowIso,
+  });
+  await backend.setUser(updated);
+  return updated;
+}
+
+export async function updateUserUsageTrackingEnabled(
+  user: FirestoreUserDoc,
+  enabled: boolean,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<FirestoreUserDoc> {
+  const nowIso = new Date().toISOString();
+  const isAdult = user.ageGroup === 'adult';
+  const updated: FirestoreUserDoc = stripUndefined({
+    ...user,
+    usageTrackingEnabled: isAdult ? Boolean(enabled) : false,
+    updatedAt: nowIso,
+  });
+  await backend.setUser(updated);
+  return updated;
+}
+
+export async function deleteUserUsageHistory(
+  user: FirestoreUserDoc,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<void> {
+  await backend.deleteUserUsageDays(user.uid);
+  clearUsageCheckpoint();
+}
+
+export async function saveWorkoutToCloudIfAllowed(
+  user: FirestoreUserDoc | null | undefined,
+  workout: WorkoutRecord,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<boolean> {
+  if (!user || !canSyncWorkoutsToCloud(user)) return false;
+  const docData: FirestoreWorkoutDoc = stripUndefined({
+    ...workout,
+    uid: user.uid,
+    clubId: workout.clubId ?? user.primaryClubId ?? undefined,
+  });
+  await backend.setUserWorkout(user.uid, docData);
+  return true;
+}
+
+export async function syncWorkoutsOnSignIn(
+  user: FirestoreUserDoc,
+  backend: StoreBackend = getDefaultStoreBackend(),
+  storage?: StorageLike,
+): Promise<{ workouts: WorkoutRecord[]; uploadedCount: number }> {
+  const localWorkouts = loadWorkouts(storage);
+  if (!canSyncWorkoutsToCloud(user)) {
+    return { workouts: localWorkouts, uploadedCount: 0 };
+  }
+  const cloudWorkouts = await backend.listUserWorkouts(user.uid);
+  const cloudIds = new Set(cloudWorkouts.map((w) => w.id));
+  let uploadedCount = 0;
+
+  for (const local of localWorkouts) {
+    if (!cloudIds.has(local.id)) {
+      const docData: FirestoreWorkoutDoc = stripUndefined({
+        ...local,
+        uid: user.uid,
+        clubId: local.clubId ?? user.primaryClubId ?? undefined,
+      });
+      await backend.setUserWorkout(user.uid, docData);
+      cloudIds.add(local.id);
+      uploadedCount += 1;
+    }
+  }
+
+  const merged = mergeWorkoutsById(localWorkouts, cloudWorkouts);
+  saveWorkoutsList(merged, storage);
+  return { workouts: merged, uploadedCount };
 }

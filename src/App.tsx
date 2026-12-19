@@ -18,7 +18,18 @@ import { RoundReview } from './types';
 import { BoxingClub, LIMITLESS_BOXING_CLUB } from './data/clubs';
 import { Language, loadLanguage, saveLanguage } from './lib/i18n';
 import { VoiceCoach, audioQueue, loadVoiceCoach, saveVoiceCoach } from './lib/audioQueue';
-import { recordFinishedRound, toLocalDateKey } from './lib/activity';
+import {
+  WorkoutRecord,
+  loadWorkouts,
+  mergeWorkoutsById,
+  recordFinishedRound,
+  toLocalDateKey,
+} from './lib/activity';
+import {
+  UsageScreenKey,
+  UsageTimer,
+  isAdultUsageTrackingAllowed,
+} from './lib/usageTimer';
 import { loadSkipReasons } from './lib/skipReasons';
 import { Stance, loadStance, saveStance } from './live/reference';
 import {
@@ -87,9 +98,11 @@ import {
   FirestoreClubDoc,
   FirestoreUserDoc,
   StoreBackend,
+  UserAgeGroup,
   buildFallbackLocalUser,
   createCoachClubForUser,
   deleteUserAccountData,
+  deleteUserUsageHistory,
   formatFirestoreActionError,
   getDefaultStoreBackend,
   isClubPlanEntitled,
@@ -99,11 +112,15 @@ import {
   recordUserAiReview,
   redeemClubClaimCode,
   redeemClubInviteByCode,
+  saveWorkoutToCloudIfAllowed,
   setCoachShareConsent,
   syncUserOnSignIn,
+  syncWorkoutsOnSignIn,
   toBoxingClubModel,
+  updateUserAgeGroup,
   updateUserCountry,
   updateUserSubscriptionPreview,
+  updateUserUsageTrackingEnabled,
 } from './lib/firestoreStore';
 
 function coachTabToSection(tab: TabType): CoachPortalSection {
@@ -130,6 +147,32 @@ function sectionToCoachTab(section: CoachPortalSection): TabType {
       return 'coach_monitor';
     default:
       return 'coach_club';
+  }
+}
+
+function tabToUsageScreen(tab: TabType, inActiveWorkout: boolean): UsageScreenKey {
+  if (inActiveWorkout) return 'workout';
+  switch (tab) {
+    case 'home':
+      return 'home';
+    case 'train':
+      return 'train';
+    case 'clubs':
+      return 'clubs';
+    case 'progress':
+      return 'progress';
+    case 'talk':
+    case 'coach':
+    case 'coach_club':
+    case 'coach_videos':
+    case 'coach_students':
+    case 'coach_monitor':
+      return 'coaches';
+    case 'live':
+    case 'summary':
+      return 'live';
+    default:
+      return 'profile';
   }
 }
 
@@ -276,6 +319,10 @@ export const App: React.FC<AppProps> = ({
   const [consentPromptClub, setConsentPromptClub] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState<boolean>(() => initialIsAdmin === true);
   const [clubNotice, setClubNotice] = useState<string | null>(null);
+  const [cloudWorkouts, setCloudWorkouts] = useState<WorkoutRecord[] | null>(null);
+  const [inActiveWorkout, setInActiveWorkout] = useState<boolean>(false);
+  const [agePromptDismissed, setAgePromptDismissed] = useState<boolean>(false);
+  const usageTimerRef = useRef<UsageTimer | null>(null);
   const lastSignedInUidRef = useRef<string | null>(initialUser?.uid ?? null);
   const debugMode = isDebugUrl();
 
@@ -385,11 +432,17 @@ export const App: React.FC<AppProps> = ({
         setCurrentTab(synced.role === 'coach' ? 'coach_club' : 'home');
       }
       await refreshClubsForUser(synced);
+      void syncWorkoutsOnSignIn(synced, backend)
+        .then(({ workouts }) => {
+          setCloudWorkouts(workouts);
+          setActivityVersion((v) => v + 1);
+        })
+        .catch(() => undefined);
       if (synced.clubIds.length > 0 && synced.coachShareConsent === null && synced.role !== 'coach') {
         setConsentPromptClub('your club');
       }
     },
-    [refreshClubsForUser, tryRedeemJoinInviteFromUrl],
+    [backend, refreshClubsForUser, tryRedeemJoinInviteFromUrl],
   );
 
   const syncAuthenticatedUserWithFallback = useCallback(
@@ -430,6 +483,11 @@ export const App: React.FC<AppProps> = ({
         if (!initialClubDocs) {
           void refreshClubsForUser(initialUser);
         }
+        void syncWorkoutsOnSignIn(initialUser, backend)
+          .then(({ workouts }) => {
+            setCloudWorkouts(workouts);
+          })
+          .catch(() => undefined);
       }
       return;
     }
@@ -555,6 +613,36 @@ export const App: React.FC<AppProps> = ({
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, [handleSelectTab]);
 
+  // Adult-only usage timer (starts only when signed in, 18+, and enabled)
+  useEffect(() => {
+    if (!authUser || !isAdultUsageTrackingAllowed(authUser)) {
+      usageTimerRef.current?.stop(false);
+      usageTimerRef.current = null;
+      return;
+    }
+    const timer = new UsageTimer({
+      uid: authUser.uid,
+      ageGroup: authUser.ageGroup,
+      usageTrackingEnabled: authUser.usageTrackingEnabled,
+      initialScreen: tabToUsageScreen(currentTab, inActiveWorkout),
+      onFlushVisit: async (payload) => {
+        await backend.recordUsageVisit(payload).catch(() => undefined);
+      },
+    });
+    usageTimerRef.current = timer;
+    timer.start();
+    return () => {
+      timer.stop(true);
+      if (usageTimerRef.current === timer) {
+        usageTimerRef.current = null;
+      }
+    };
+  }, [authUser?.uid, authUser?.ageGroup, authUser?.usageTrackingEnabled, backend]);
+
+  useEffect(() => {
+    usageTimerRef.current?.setScreen(tabToUsageScreen(currentTab, inActiveWorkout));
+  }, [currentTab, inActiveWorkout]);
+
   const handleToggleLanguage = () => {
     const next: Language = language === 'en' ? 'ta' : 'en';
     setLanguage(next);
@@ -592,6 +680,49 @@ export const App: React.FC<AppProps> = ({
     setAuthUser(updated);
     setConsentPromptClub(null);
   };
+
+  const handleChangeAgeGroup = async (ageGroup: UserAgeGroup, guardianConsent?: boolean) => {
+    if (!authUser) return;
+    const updated = await updateUserAgeGroup(authUser, ageGroup, guardianConsent, backend);
+    setAuthUser(updated);
+    setAgePromptDismissed(true);
+    if (ageGroup === 'adult' || guardianConsent === true) {
+      void syncWorkoutsOnSignIn(updated, backend)
+        .then(({ workouts }) => {
+          setCloudWorkouts(workouts);
+          setActivityVersion((v) => v + 1);
+        })
+        .catch(() => undefined);
+    }
+  };
+
+  const handleChangeUsageTracking = async (enabled: boolean) => {
+    if (!authUser) return;
+    if (!enabled) {
+      usageTimerRef.current?.stop(false);
+      usageTimerRef.current = null;
+    }
+    const updated = await updateUserUsageTrackingEnabled(authUser, enabled, backend);
+    setAuthUser(updated);
+  };
+
+  const handleDeleteUsageHistory = async () => {
+    if (!authUser) return;
+    usageTimerRef.current?.stop(false);
+    usageTimerRef.current = null;
+    await deleteUserUsageHistory(authUser, backend);
+  };
+
+  const handleWorkoutSaved = useCallback(
+    (record: WorkoutRecord) => {
+      setCloudWorkouts((prev) => mergeWorkoutsById(prev ?? loadWorkouts(), [record]));
+      setActivityVersion((v) => v + 1);
+      if (authUser) {
+        void saveWorkoutToCloudIfAllowed(authUser, record, backend).catch(() => undefined);
+      }
+    },
+    [authUser, backend],
+  );
 
   const handleCreateClubFromProfile = async (input: CreateCoachClubInput) => {
     if (!authUser) return;
@@ -638,12 +769,13 @@ export const App: React.FC<AppProps> = ({
   };
 
   const handleRoundScoredInWorkout = (review: RoundReview) => {
-    recordFinishedRound(review, {
+    const saved = recordFinishedRound(review, {
       title: 'Guided Boxing Round',
       category: 'guided',
+      clubId: authUser?.primaryClubId ?? undefined,
     });
+    handleWorkoutSaved(saved);
     setCurrentReview(review);
-    setActivityVersion((v) => v + 1);
   };
 
   const handleSessionLogged = async (info: {
@@ -676,11 +808,14 @@ export const App: React.FC<AppProps> = ({
     }
   };
 
-  const handleFinishRound = async (review: RoundReview) => {
-    recordFinishedRound(review, {
+  const handleFinishRound = async (review: RoundReview, startedAt?: string) => {
+    const saved = recordFinishedRound(review, {
       title: review.camera ? 'Live AI Boxing Round' : 'Boxing Round',
       category: 'live_box',
+      startedAt,
+      clubId: authUser?.primaryClubId ?? undefined,
     });
+    handleWorkoutSaved(saved);
     const localRev = recordMonthlyAiReview(authUser?.aiReviewUsage ?? aiReviewUsage);
     setAiReviewUsage(localRev.usage);
     if (authUser) {
@@ -690,7 +825,6 @@ export const App: React.FC<AppProps> = ({
       }
     }
     setCurrentReview(review);
-    setActivityVersion((v) => v + 1);
     setCurrentTab('summary');
     if (authUser?.coachShareConsent === true) {
       const now = new Date();
@@ -1032,6 +1166,87 @@ export const App: React.FC<AppProps> = ({
         </div>
       )}
 
+      {authUser.ageGroup == null && !agePromptDismissed && (
+        <div
+          data-testid="age-check-prompt"
+          role="region"
+          aria-label="Age confirmation"
+          style={{ maxWidth: '480px', margin: '6px auto 0 auto', padding: '0 18px' }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              border: '1px solid #dbe4ff',
+              borderRadius: '14px',
+              padding: '10px 12px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              boxShadow: '0 6px 16px rgba(37, 87, 255, 0.06)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 800, color: '#111318' }}>
+                Are you 18 or older?
+              </span>
+              <button
+                type="button"
+                onClick={() => setAgePromptDismissed(true)}
+                aria-label="Dismiss age question"
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#64748b',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Later
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => void handleChangeAgeGroup('adult')}
+                data-testid="age-prompt-adult-btn"
+                style={{
+                  flex: 1,
+                  minHeight: '32px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  backgroundColor: '#2557ff',
+                  color: '#ffffff',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                Yes, 18 or older
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleChangeAgeGroup('under18', false)}
+                data-testid="age-prompt-under18-btn"
+                style={{
+                  flex: 1,
+                  minHeight: '32px',
+                  borderRadius: '9px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#f8fafc',
+                  color: '#334155',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                Under 18
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {clubNotice && (
         <div
           data-testid="club-status-notice"
@@ -1098,6 +1313,7 @@ export const App: React.FC<AppProps> = ({
             clubMembership={clubMembership}
             effectiveRole={effectiveRole}
             activityVersion={activityVersion}
+            workouts={cloudWorkouts ?? undefined}
             onStartTraining={() => handleSelectTab('train')}
             onOpenClubs={() => handleSelectTab('clubs')}
             onOpenLiveBox={() => handleSelectTab('live')}
@@ -1122,6 +1338,7 @@ export const App: React.FC<AppProps> = ({
             onLeaveClubInCloud={handleLeaveClubInCloud}
             onOpenPlans={() => handleSelectTab('plans')}
             onActivityLogged={() => setActivityVersion((v) => v + 1)}
+            onWorkoutSaved={handleWorkoutSaved}
           />
         )}
 
@@ -1139,6 +1356,8 @@ export const App: React.FC<AppProps> = ({
             healthAccepted={healthAccepted}
             onAcceptHealth={() => setHealthAccepted(true)}
             onRoundScored={handleRoundScoredInWorkout}
+            onWorkoutSaved={handleWorkoutSaved}
+            onWorkoutActiveChange={setInActiveWorkout}
             onSessionLogged={handleSessionLogged}
             onFinishLiveRound={handleFinishRound}
             onOpenPlans={() => handleSelectTab('plans')}
@@ -1178,7 +1397,10 @@ export const App: React.FC<AppProps> = ({
           )}
 
         {currentTab === 'progress' && (
-          <ProgressScreen onViewSummary={() => handleSelectTab('summary')} />
+          <ProgressScreen
+            workouts={cloudWorkouts ?? undefined}
+            onViewSummary={() => handleSelectTab('summary')}
+          />
         )}
 
         {currentTab === 'talk' && (
@@ -1234,6 +1456,9 @@ export const App: React.FC<AppProps> = ({
             onToggleLanguage={handleToggleLanguage}
             onChangeStance={handleChangeStance}
             onChangeConsent={handleChangeConsent}
+            onChangeAgeGroup={handleChangeAgeGroup}
+            onChangeUsageTracking={handleChangeUsageTracking}
+            onDeleteUsageHistory={handleDeleteUsageHistory}
             onCreateClub={handleCreateClubFromProfile}
             onClaimClub={handleClaimClubFromProfile}
             onSignOut={handleSignOut}

@@ -10,10 +10,18 @@ export type WorkoutCategory = 'guided' | 'live_box' | 'club_video';
 
 export type ActivityPeriod = 'week' | 'month';
 
+export interface SkippedSegmentSummary {
+  segmentId: string;
+  reason: string;
+  timestamp?: string;
+}
+
 export interface WorkoutRecord {
   id: string;
   /** Local calendar date in YYYY-MM-DD format */
   date: string;
+  /** ISO timestamp when the player pressed Start */
+  startedAt: string;
   /** ISO timestamp when the workout finished */
   finishedAt: string;
   /** Number of segments/rounds completed */
@@ -26,19 +34,30 @@ export interface WorkoutRecord {
   title?: string;
   /** Type of training activity */
   category?: WorkoutCategory;
+  /** Optional program ID for structured program sessions */
+  programId?: string;
+  /** Optional session number within the program */
+  sessionNumber?: number;
   /** Optional club ID when training a club video/drill */
   clubId?: string;
+  /** Optional list of segments skipped during the workout */
+  skippedSegments?: SkippedSegmentSummary[];
 }
 
 export interface SaveWorkoutInput {
+  id?: string;
   date?: string | Date;
+  startedAt?: string;
   finishedAt?: string;
   segmentsDone: number;
   minutes: number;
   avgFormScore?: number | null;
   title?: string;
   category?: WorkoutCategory;
+  programId?: string;
+  sessionNumber?: number;
   clubId?: string;
+  skippedSegments?: SkippedSegmentSummary[];
 }
 
 export interface ActivitySummary {
@@ -205,7 +224,38 @@ function roundMinutes(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
-function sanitizeWorkout(item: unknown): WorkoutRecord | null {
+function sanitizeSkippedSegments(raw: unknown): SkippedSegmentSummary[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: SkippedSegmentSummary[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const o = item as Record<string, unknown>;
+    if (typeof o.segmentId !== 'string' || !o.segmentId.trim()) continue;
+    const reason = typeof o.reason === 'string' && o.reason.trim() ? o.reason.trim().slice(0, 60) : 'skipped';
+    const entry: SkippedSegmentSummary = {
+      segmentId: o.segmentId.trim().slice(0, 60),
+      reason,
+    };
+    if (typeof o.timestamp === 'string' && o.timestamp.length > 0) {
+      entry.timestamp = o.timestamp;
+    }
+    out.push(entry);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function deriveStartedAt(startedAt: unknown, finishedAt: string, minutes: number): string {
+  if (typeof startedAt === 'string' && startedAt.length > 0 && !Number.isNaN(Date.parse(startedAt))) {
+    return startedAt;
+  }
+  const endMs = Date.parse(finishedAt);
+  if (Number.isFinite(endMs)) {
+    return new Date(Math.max(0, endMs - Math.max(0, minutes) * 60_000)).toISOString();
+  }
+  return finishedAt;
+}
+
+export function sanitizeWorkout(item: unknown): WorkoutRecord | null {
   if (!item || typeof item !== 'object') return null;
   const obj = item as Record<string, unknown>;
   if (typeof obj.id !== 'string' || !obj.id) return null;
@@ -223,10 +273,12 @@ function sanitizeWorkout(item: unknown): WorkoutRecord | null {
     typeof obj.finishedAt === 'string' && obj.finishedAt.length > 0
       ? obj.finishedAt
       : parseLocalDateKey(obj.date).toISOString();
+  const startedAt = deriveStartedAt(obj.startedAt, finishedAt, minutes);
 
   const record: WorkoutRecord = {
     id: obj.id,
     date: obj.date,
+    startedAt,
     finishedAt,
     segmentsDone,
     minutes,
@@ -244,8 +296,21 @@ function sanitizeWorkout(item: unknown): WorkoutRecord | null {
     record.category = obj.category;
   }
 
+  if (typeof obj.programId === 'string' && obj.programId.trim().length > 0) {
+    record.programId = obj.programId.trim().slice(0, 60);
+  }
+
+  if (typeof obj.sessionNumber === 'number' && Number.isFinite(obj.sessionNumber) && obj.sessionNumber > 0) {
+    record.sessionNumber = Math.round(obj.sessionNumber);
+  }
+
   if (typeof obj.clubId === 'string' && obj.clubId.trim().length > 0) {
     record.clubId = obj.clubId.trim().slice(0, 40);
+  }
+
+  const skipped = sanitizeSkippedSegments(obj.skippedSegments);
+  if (skipped) {
+    record.skippedSegments = skipped;
   }
 
   return record;
@@ -268,6 +333,31 @@ export function loadWorkouts(storage?: StorageLike): WorkoutRecord[] {
   }
 }
 
+export function saveWorkoutsList(
+  workouts: ReadonlyArray<WorkoutRecord>,
+  storage?: StorageLike,
+): WorkoutRecord[] {
+  const deduped = mergeWorkoutsById([], workouts);
+  writeRaw(WORKOUTS_STORAGE_KEY, JSON.stringify(deduped), storage);
+  return deduped;
+}
+
+export function mergeWorkoutsById(
+  local: ReadonlyArray<WorkoutRecord>,
+  cloud: ReadonlyArray<WorkoutRecord>,
+): WorkoutRecord[] {
+  const byId = new Map<string, WorkoutRecord>();
+  for (const w of local) {
+    const clean = sanitizeWorkout(w);
+    if (clean) byId.set(clean.id, clean);
+  }
+  for (const w of cloud) {
+    const clean = sanitizeWorkout(w);
+    if (clean) byId.set(clean.id, clean);
+  }
+  return Array.from(byId.values()).sort((a, b) => a.finishedAt.localeCompare(b.finishedAt));
+}
+
 export function saveWorkout(
   input: SaveWorkoutInput,
   options: ActivityOptions = {},
@@ -282,11 +372,16 @@ export function saveWorkout(
 
   const segmentsDone = Math.max(0, Math.round(Number.isFinite(input.segmentsDone) ? input.segmentsDone : 0));
   const minutes = Math.max(0, roundMinutes(Number.isFinite(input.minutes) ? input.minutes : 0));
+  const finishedAt = input.finishedAt ?? now.toISOString();
+  const startedAt = deriveStartedAt(input.startedAt, finishedAt, minutes);
 
   const record: WorkoutRecord = {
-    id: `w-${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`,
+    id: input.id && input.id.trim().length > 0
+      ? input.id.trim()
+      : `w-${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`,
     date: dateKey,
-    finishedAt: input.finishedAt ?? now.toISOString(),
+    startedAt,
+    finishedAt,
     segmentsDone,
     minutes,
   };
@@ -303,12 +398,25 @@ export function saveWorkout(
     record.category = input.category;
   }
 
+  if (typeof input.programId === 'string' && input.programId.trim().length > 0) {
+    record.programId = input.programId.trim().slice(0, 60);
+  }
+
+  if (typeof input.sessionNumber === 'number' && Number.isFinite(input.sessionNumber) && input.sessionNumber > 0) {
+    record.sessionNumber = Math.round(input.sessionNumber);
+  }
+
   if (typeof input.clubId === 'string' && input.clubId.trim().length > 0) {
     record.clubId = input.clubId.trim().slice(0, 40);
   }
 
+  const skipped = sanitizeSkippedSegments(input.skippedSegments);
+  if (skipped) {
+    record.skippedSegments = skipped;
+  }
+
   const existing = loadWorkouts(options.storage);
-  const updated = [...existing, record];
+  const updated = mergeWorkoutsById(existing, [record]);
   writeRaw(WORKOUTS_STORAGE_KEY, JSON.stringify(updated), options.storage);
   return record;
 }
@@ -319,21 +427,36 @@ export function recordFinishedRound(
     segmentsDone?: number;
     title?: string;
     category?: WorkoutCategory;
+    startedAt?: string;
+    programId?: string;
+    sessionNumber?: number;
+    clubId?: string;
+    skippedSegments?: SkippedSegmentSummary[];
   } = {},
 ): WorkoutRecord {
+  const now = options.now ?? new Date();
   const minutes = Math.max(1, Math.round(Math.max(1, review.duration_sec) / 60));
   const avgFormScore =
     review.camera && review.camera.frames_scored > 0
       ? review.camera.avg_form_score
       : undefined;
+  const startedAt =
+    options.startedAt ??
+    new Date(Math.max(0, now.getTime() - Math.max(1, review.duration_sec) * 1000)).toISOString();
 
   return saveWorkout(
     {
+      startedAt,
+      finishedAt: now.toISOString(),
       segmentsDone: options.segmentsDone ?? 1,
       minutes,
       avgFormScore,
       title: options.title ?? (review.camera ? 'Live AI Boxing Round' : 'Boxing Round'),
       category: options.category ?? 'live_box',
+      programId: options.programId,
+      sessionNumber: options.sessionNumber,
+      clubId: options.clubId,
+      skippedSegments: options.skippedSegments,
     },
     options,
   );
@@ -470,11 +593,11 @@ export function loadPeriodActivitySummary(
 }
 
 export function getLast7DaysActivity(
-  options: ActivityOptions = {},
+  options: ActivityOptions & { workouts?: ReadonlyArray<WorkoutRecord> } = {},
 ): DailyActivityPoint[] {
   const now = options.now ?? new Date();
   const todayKey = toLocalDateKey(now);
-  const workouts = loadWorkouts(options.storage);
+  const workouts = options.workouts ?? loadWorkouts(options.storage);
 
   const minutesByDate = new Map<string, number>();
   const workoutsByDate = new Map<string, number>();

@@ -10,20 +10,28 @@ import {
 import { AttemptProgressSummary, getAttemptProgressSummary } from '../live/attemptHistory';
 
 interface ProgressScreenProps {
+  workouts?: WorkoutRecord[];
   onViewSummary?: () => void;
 }
 
-export const ProgressScreen: React.FC<ProgressScreenProps> = ({ onViewSummary }) => {
-  const [last7Days, setLast7Days] = useState<DailyActivityPoint[]>(() => getLast7DaysActivity());
-  const [workouts, setWorkouts] = useState<WorkoutRecord[]>(() => loadWorkouts());
+export const ProgressScreen: React.FC<ProgressScreenProps> = ({
+  workouts: externalWorkouts,
+  onViewSummary,
+}) => {
+  const [last7Days, setLast7Days] = useState<DailyActivityPoint[]>(() =>
+    getLast7DaysActivity({ workouts: externalWorkouts }),
+  );
+  const [workouts, setWorkouts] = useState<WorkoutRecord[]>(() =>
+    externalWorkouts ?? loadWorkouts(),
+  );
   const [jabProgress, setJabProgress] = useState<AttemptProgressSummary>(() =>
     getAttemptProgressSummary('jab'),
   );
 
   useEffect(() => {
     const refresh = () => {
-      setLast7Days(getLast7DaysActivity());
-      setWorkouts(loadWorkouts());
+      setLast7Days(getLast7DaysActivity({ workouts: externalWorkouts }));
+      setWorkouts(externalWorkouts ?? loadWorkouts());
       setJabProgress(getAttemptProgressSummary('jab'));
     };
     refresh();
@@ -47,7 +55,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({ onViewSummary })
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, []);
+  }, [externalWorkouts]);
 
   const total7DayMinutes = Math.round(last7Days.reduce((acc, d) => acc + d.minutes, 0) * 10) / 10;
   const maxMinutes = Math.max(15, ...last7Days.map((d) => d.minutes));

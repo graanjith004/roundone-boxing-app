@@ -17,6 +17,7 @@ import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
 import {
   CreateCoachClubInput,
   FirestoreUserDoc,
+  UserAgeGroup,
   formatFirestoreActionError,
 } from '../lib/firestoreStore';
 import { COUNTRY_OPTIONS, normalizeCountryCode } from '../config/pricing';
@@ -35,6 +36,9 @@ export interface ProfileScreenProps {
   onToggleLanguage: () => void;
   onChangeStance: (next: Stance) => void;
   onChangeConsent: (consent: boolean) => Promise<void> | void;
+  onChangeAgeGroup?: (ageGroup: UserAgeGroup, guardianConsent?: boolean) => Promise<void> | void;
+  onChangeUsageTracking?: (enabled: boolean) => Promise<void> | void;
+  onDeleteUsageHistory?: () => Promise<void> | void;
   onCreateClub: (input: CreateCoachClubInput) => Promise<void>;
   onClaimClub?: (code: string) => Promise<void>;
   onSignOut: () => Promise<void>;
@@ -56,6 +60,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onToggleLanguage,
   onChangeStance,
   onChangeConsent,
+  onChangeAgeGroup,
+  onChangeUsageTracking,
+  onDeleteUsageHistory,
   onCreateClub,
   onClaimClub,
   onSignOut,
@@ -80,6 +87,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [claimCode, setClaimCode] = useState('');
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
+
+  // Delete usage history feedback
+  const [usageDeleteBusy, setUsageDeleteBusy] = useState(false);
+  const [usageDeleteNotice, setUsageDeleteNotice] = useState<string | null>(null);
 
   // Delete account confirmation
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -134,6 +145,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       setClaimError(formatFirestoreActionError(err, 'claim'));
     } finally {
       setClaimBusy(false);
+    }
+  };
+
+  const handleDeleteUsageHistory = async () => {
+    if (!onDeleteUsageHistory) return;
+    setUsageDeleteBusy(true);
+    setUsageDeleteNotice(null);
+    try {
+      await onDeleteUsageHistory();
+      setUsageDeleteNotice('Your usage history has been deleted.');
+    } catch {
+      setUsageDeleteNotice('Could not delete usage history right now. Please try again.');
+    } finally {
+      setUsageDeleteBusy(false);
     }
   };
 
@@ -460,6 +485,187 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             Not now
           </button>
         </div>
+      </section>
+
+      {/* Privacy & App Usage (Adults Only) */}
+      <section
+        data-testid="profile-usage-privacy-card"
+        style={{
+          backgroundColor: '#ffffff',
+          border: '1px solid #eceff5',
+          borderRadius: '20px',
+          padding: '16px',
+          marginBottom: '12px',
+          boxShadow: '0 8px 22px rgba(15, 23, 42, 0.04)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <ShieldCheck size={15} color="#2557ff" />
+          <span style={{ fontSize: '13px', fontWeight: 900, color: '#111318' }}>
+            Privacy &amp; App Usage
+          </span>
+        </div>
+        <p
+          data-testid="profile-privacy-statement"
+          style={{ margin: 0, fontSize: '12px', color: '#475569', lineHeight: 1.45 }}
+        >
+          We record when you open and leave the app and how many minutes you train, to improve RoundOne. Adults only. You can turn it off and delete it in Profile.
+        </p>
+
+        {user.ageGroup === 'adult' ? (
+          <>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: '10px',
+                backgroundColor: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '12px',
+                padding: '10px 12px',
+                cursor: 'pointer',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '12px', fontWeight: 800, color: '#111318' }}>
+                  Help improve RoundOne: record how long I use the app
+                </div>
+                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                  Only open/exit times and active minutes. No location, contacts, or camera frames.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={user.usageTrackingEnabled !== false}
+                onChange={(e) => onChangeUsageTracking?.(e.target.checked)}
+                data-testid="profile-usage-tracking-switch"
+                style={{ width: '18px', height: '18px', accentColor: '#2557ff', marginTop: '2px', flexShrink: 0 }}
+              />
+            </label>
+
+            <button
+              type="button"
+              disabled={usageDeleteBusy}
+              onClick={handleDeleteUsageHistory}
+              data-testid="delete-usage-history-btn"
+              style={{
+                width: '100%',
+                minHeight: '38px',
+                borderRadius: '10px',
+                border: '1px solid #fecaca',
+                backgroundColor: '#fff1f2',
+                color: '#b91c1c',
+                fontSize: '12px',
+                fontWeight: 800,
+                cursor: usageDeleteBusy ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {usageDeleteBusy ? 'Deleting usage history...' : 'Delete my usage history'}
+            </button>
+            {usageDeleteNotice && (
+              <div
+                data-testid="delete-usage-history-notice"
+                style={{ fontSize: '11px', fontWeight: 700, color: '#15803d' }}
+              >
+                {usageDeleteNotice}
+              </div>
+            )}
+          </>
+        ) : user.ageGroup === 'under18' ? (
+          <div
+            data-testid="profile-under18-usage-note"
+            style={{
+              backgroundColor: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '12px',
+              padding: '10px 12px',
+              fontSize: '12px',
+              color: '#475569',
+              lineHeight: 1.45,
+            }}
+          >
+            App usage timing is disabled for under-18 accounts.
+            {onChangeAgeGroup && (
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  marginTop: '8px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  color: '#111318',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={user.guardianConsent === true}
+                  onChange={(e) => onChangeAgeGroup('under18', e.target.checked)}
+                  data-testid="profile-guardian-consent-checkbox"
+                />
+                Parent/guardian consents to saving workout history in the cloud
+              </label>
+            )}
+          </div>
+        ) : (
+          <div
+            data-testid="profile-age-question"
+            style={{
+              backgroundColor: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '12px',
+              padding: '10px 12px',
+            }}
+          >
+            <div style={{ fontSize: '12px', fontWeight: 800, color: '#111318', marginBottom: '8px' }}>
+              Are you 18 or older?
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => onChangeAgeGroup?.('adult')}
+                data-testid="profile-age-adult-btn"
+                style={{
+                  flex: 1,
+                  minHeight: '34px',
+                  borderRadius: '9px',
+                  border: '1px solid #2557ff',
+                  backgroundColor: '#eef2ff',
+                  color: '#2557ff',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                Yes, 18 or older
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeAgeGroup?.('under18', false)}
+                data-testid="profile-age-under18-btn"
+                style={{
+                  flex: 1,
+                  minHeight: '34px',
+                  borderRadius: '9px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  color: '#334155',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                Under 18
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* "Are you a coach? Create your club." */}

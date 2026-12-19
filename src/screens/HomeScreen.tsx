@@ -17,8 +17,10 @@ import {
   DailyActivityPoint,
   PeriodActivitySummary,
   WorkoutCategory,
+  WorkoutRecord,
   formatTrainingDuration,
   getLast7DaysActivity,
+  getPeriodActivitySummary,
   loadPeriodActivitySummary,
 } from '../lib/activity';
 import { ClubMembership } from '../lib/clubMembership';
@@ -35,6 +37,7 @@ interface HomeScreenProps {
   clubMembership?: ClubMembership | null;
   effectiveRole?: UserRole;
   activityVersion?: number;
+  workouts?: WorkoutRecord[];
   onStartTraining: () => void;
   onOpenClubs: () => void;
   onOpenLiveBox: () => void;
@@ -54,14 +57,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   clubMembership = null,
   effectiveRole,
   activityVersion = 0,
+  workouts,
   onStartTraining,
   onOpenClubs,
   onOpenLiveBox,
   onOpenProgress,
 }) => {
   const [period, setPeriod] = useState<ActivityPeriod>('week');
-  const [summary, setSummary] = useState<PeriodActivitySummary>(() => loadPeriodActivitySummary('week'));
-  const [last7Days, setLast7Days] = useState<DailyActivityPoint[]>(() => getLast7DaysActivity());
+  const [summary, setSummary] = useState<PeriodActivitySummary>(() =>
+    workouts ? getPeriodActivitySummary(workouts, 'week') : loadPeriodActivitySummary('week'),
+  );
+  const [last7Days, setLast7Days] = useState<DailyActivityPoint[]>(() =>
+    getLast7DaysActivity({ workouts }),
+  );
   const [assignedDrill, setAssignedDrill] = useState<string>(() => getCurrentUserAssignedDrill());
   const [localUserName, setLocalUserName] = useState<string>(() => sanitizeUserName(userName));
   const [editingName, setEditingName] = useState(false);
@@ -74,14 +82,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   useEffect(() => {
     const refresh = () => {
-      setSummary(loadPeriodActivitySummary(period));
-      setLast7Days(getLast7DaysActivity());
+      setSummary(
+        workouts ? getPeriodActivitySummary(workouts, period) : loadPeriodActivitySummary(period),
+      );
+      setLast7Days(getLast7DaysActivity({ workouts }));
       setAssignedDrill(getCurrentUserAssignedDrill());
     };
     refresh();
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
-  }, [period, activityVersion, clubMembership]);
+  }, [period, activityVersion, clubMembership, workouts]);
 
   const handleSaveName = () => {
     const clean = sanitizeUserName(nameDraft);
