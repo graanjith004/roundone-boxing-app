@@ -13,6 +13,11 @@ import {
   getPrices,
   priceForUser,
 } from '../config/pricing';
+import {
+  BETA_PRICING_HEADLINE,
+  BETA_PRICING_NOTICE,
+  PILOT_MODE,
+} from '../config/pilot';
 
 interface PlansScreenProps {
   planStatus: PlanStatus;
@@ -21,6 +26,7 @@ interface PlansScreenProps {
   creditUsedThisMonth?: boolean;
   accessBlockedMessage?: string | null;
   isAdmin?: boolean;
+  pilotMode?: boolean;
   onUnlockPro: () => void;
   onDeactivatePro?: () => void;
   onOpenCoachReview: () => void;
@@ -35,6 +41,7 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
   creditUsedThisMonth = false,
   accessBlockedMessage,
   isAdmin = false,
+  pilotMode = PILOT_MODE,
   onUnlockPro,
   onDeactivatePro,
   onOpenCoachReview,
@@ -67,6 +74,142 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
     setNoticeShown(true);
     onUnlockPro();
   };
+
+  if (pilotMode) {
+    return (
+      <div
+        data-testid="plans-beta-screen"
+        style={{ padding: '12px 16px 144px 16px', maxWidth: '480px', margin: '0 auto' }}
+      >
+        <div style={{ marginBottom: '14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+            <Sparkles size={20} color="#34c759" />
+            <h1 style={{ fontSize: '24px', fontWeight: 900, margin: 0 }}>
+              BETA <span style={{ color: '#34c759' }}>ACCESS</span>
+            </h1>
+          </div>
+          <p style={{ margin: 0, fontSize: '13px', color: '#8e8e93', lineHeight: 1.45 }}>
+            {BETA_PRICING_NOTICE}
+          </p>
+        </div>
+
+        <div
+          data-testid="beta-pricing-notice-banner"
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '8px',
+            backgroundColor: '#102418',
+            border: '1px solid #1f5133',
+            color: '#a7f3d0',
+            borderRadius: '12px',
+            padding: '12px 14px',
+            marginBottom: '14px',
+            fontSize: '13px',
+            fontWeight: 700,
+            lineHeight: 1.45,
+          }}
+        >
+          <Info size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <div>
+            <div style={{ fontWeight: 900, marginBottom: '2px' }}>{BETA_PRICING_HEADLINE}</div>
+            <div style={{ fontWeight: 600, color: '#d1fae5' }}>
+              {BETA_PRICING_NOTICE}
+            </div>
+          </div>
+        </div>
+
+        {accessBlockedMessage && !features.allSessionsUnlocked && (
+          <div
+            data-testid="plans-access-blocked-notice"
+            role="alert"
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '8px',
+              backgroundColor: '#2b1414',
+              border: '1px solid #632222',
+              borderRadius: '12px',
+              padding: '10px 14px',
+              marginBottom: '14px',
+              fontSize: '12px',
+              color: '#ffb3b0',
+              lineHeight: 1.45,
+            }}
+          >
+            <Lock size={15} color="#ff453a" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <span>{accessBlockedMessage}</span>
+          </div>
+        )}
+
+        <section
+          data-testid="plan-card-free"
+          style={{
+            backgroundColor: '#131317',
+            border: '1px solid #23232c',
+            borderRadius: '16px',
+            padding: '18px 16px',
+            marginBottom: '14px',
+          }}
+        >
+          <h2 style={{ fontSize: '18px', fontWeight: 900, margin: '0 0 6px 0' }}>
+            Included During Beta
+          </h2>
+          <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#a1a1aa', lineHeight: 1.45 }}>
+            Train with guided sessions, drill demos, clubs, and on-device AI form coaching. Camera video never leaves your phone.
+          </p>
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+            {[
+              'All drill demos',
+              'Voice coaching & round bells',
+              'Warm-up & cool-down',
+              'Guided boxing programs',
+              'Boxing clubs & coach clips',
+              'On-device privacy (no video uploaded)',
+            ].map((label) => (
+              <li
+                key={label}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontSize: '12px',
+                  color: '#d1d1d6',
+                }}
+              >
+                <Check size={14} color="#34c759" style={{ flexShrink: 0 }} />
+                <span>{label}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <button
+          type="button"
+          onClick={onOpenCoachReview}
+          data-testid="open-coach-review-btn"
+          className="touch-target"
+          style={{
+            width: '100%',
+            minHeight: '48px',
+            backgroundColor: '#1c1c28',
+            border: '1px solid #3a3a5e',
+            borderRadius: '12px',
+            color: '#fff',
+            fontSize: '14px',
+            fontWeight: 800,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '8px',
+          }}
+        >
+          Meet Our Coaches <ArrowRight size={16} />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div style={{ padding: '12px 16px 144px 16px', maxWidth: '480px', margin: '0 auto' }}>

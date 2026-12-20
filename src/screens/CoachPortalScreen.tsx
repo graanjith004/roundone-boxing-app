@@ -38,6 +38,7 @@ import {
   CLUB_PLAN_PRICE_MONTHLY_INR,
   formatPrice,
 } from '../config/pricing';
+import { BETA_PRICING_NOTICE, PILOT_MODE } from '../config/pilot';
 import { BILLING_PREVIEW_MESSAGE } from '../lib/plan';
 import {
   FirestoreClubDoc,
@@ -89,6 +90,7 @@ interface CoachPortalScreenProps {
   onChangeSection: (section: CoachPortalSection) => void;
   onStoreChanged?: () => void;
   onSwitchToBoxer?: () => void;
+  pilotMode?: boolean;
 }
 
 function normalizeSection(sec: CoachPortalSection): 'club' | 'videos' | 'students' | 'monitor' {
@@ -125,6 +127,7 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
   onChangeSection,
   onStoreChanged,
   onSwitchToBoxer,
+  pilotMode = PILOT_MODE,
 }) => {
   // Strict RBAC guard at component boundary
   if (!hasPermission(role, 'access_coach_portal')) {
@@ -919,8 +922,31 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
             </div>
           )}
 
-          {/* Club Plan Card (Billing preview only) */}
+          {/* Club Plan Card (hidden pricing during beta/pilot mode) */}
           {selectedClub && isSelectedOwner && (() => {
+            if (pilotMode) {
+              return (
+                <section
+                  data-testid="coach-club-plan-card"
+                  style={{
+                    backgroundColor: '#ecfdf5',
+                    border: '1px solid #a7f3d0',
+                    borderRadius: '20px',
+                    padding: '16px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                  }}
+                >
+                  <div style={{ fontSize: '14px', fontWeight: 900, color: '#15803d' }}>
+                    Beta Testing · Free Club Access
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#334155', lineHeight: 1.45 }}>
+                    Up to {CLUB_PLAN_MAX_STUDENTS} students included during beta testing. {BETA_PRICING_NOTICE}
+                  </div>
+                </section>
+              );
+            }
             const clubPlanStatus = selectedClub.planStatus ?? 'trial';
             const trialDaysLeft = getClubTrialDaysLeft(selectedClub);
             const clubPriceLabel = formatPrice(

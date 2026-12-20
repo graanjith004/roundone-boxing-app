@@ -253,6 +253,8 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const lastHudMsRef = useRef(0);
   const lastReadinessUiMsRef = useRef(-Infinity);
   const lastFramingSpeechMsRef = useRef(-Infinity);
+  const lastScoredJabMsRef = useRef(-Infinity);
+  const lastUnscoredJabMsRef = useRef(-Infinity);
   const framingOkSinceRef = useRef<number | null>(null);
   const phaseRef = useRef<LivePhase>('idle');
   const roundStartMsRef = useRef(0);
@@ -794,8 +796,9 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     }
     if (jabTick.completedAttempt) {
       const attempt = jabTick.completedAttempt;
-      setJabAssessment(attempt);
       if (attempt.scored && attempt.score !== null) {
+        lastScoredJabMsRef.current = nowMs;
+        setJabAssessment(attempt);
         jabConfidencesRef.current.push(attempt.confidence.score);
         recordTechniqueAttempt({
           techniqueId: 'jab',
@@ -811,8 +814,14 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
         if (sessionModeRef.current === 'jab_lab') {
           speakCue(`Jab score ${attempt.score}. ${attempt.feedback.nextAction}`);
         }
-      } else if (sessionModeRef.current === 'jab_lab') {
-        speakCue(attempt.headline);
+      } else if (
+        sessionModeRef.current === 'jab_lab' &&
+        nowMs - lastScoredJabMsRef.current >= 12000 &&
+        nowMs - lastUnscoredJabMsRef.current >= 10000
+      ) {
+        // Show quiet on-screen hint occasionally in Jab Lab without spamming voice audio
+        lastUnscoredJabMsRef.current = nowMs;
+        setJabAssessment(attempt);
       }
     }
 

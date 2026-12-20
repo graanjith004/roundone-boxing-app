@@ -60,6 +60,7 @@ describe('Security, undefined-rejection, error formatting, and BUG 9 authDomain 
         planStatus={plan}
         region="IN"
         isAdmin={false}
+        pilotMode={false}
         onUnlockPro={() => undefined}
         onOpenCoachReview={() => undefined}
       />,
@@ -71,6 +72,7 @@ describe('Security, undefined-rejection, error formatting, and BUG 9 authDomain 
         planStatus={plan}
         region="IN"
         isAdmin
+        pilotMode={false}
         onUnlockPro={() => undefined}
         onOpenCoachReview={() => undefined}
       />,

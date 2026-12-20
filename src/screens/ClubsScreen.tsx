@@ -60,6 +60,7 @@ import {
 } from '../config/pricing';
 import { SUBSCRIBE_TO_JOIN_CLUB_MESSAGE } from '../lib/featureAccess';
 import { formatShortUtcDate, getHomeClubSwitchStatus } from '../lib/clubInvites';
+import { BETA_PRICING_NOTICE, PILOT_MODE } from '../config/pilot';
 
 type MemberSubTab = 'videos' | 'parts';
 
@@ -88,6 +89,8 @@ interface ClubsScreenProps {
   creditUsedThisMonth?: boolean;
   /** Callback to navigate to PlansScreen when non-subscribers tap "Subscribe to join this club". */
   onOpenPlans?: () => void;
+  /** Hides pricing numbers during beta/pilot when true. */
+  pilotMode?: boolean;
 }
 
 const VIDEO_CATEGORIES: readonly (ClubVideoCategory | 'All')[] = [
@@ -113,6 +116,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   clubSwitchExempt = false,
   creditUsedThisMonth = false,
   onOpenPlans,
+  pilotMode = PILOT_MODE,
 }) => {
   // Normal users see ONLY active clubs (Limitless Boxing + any active club a coach invited them to).
   const accessibleClubs = useMemo(() => {
@@ -734,7 +738,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
               </div>
             )}
           </div>
-          {currentClub.monthlyFeeInr > 0 && (
+          {!pilotMode && currentClub.monthlyFeeInr > 0 && (
             <span
               data-testid="club-gym-fee-badge"
               style={{
@@ -937,7 +941,29 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
         </div>
       )}
 
-      {/* Coach Ladder (reads all prices strictly from src/config/pricing.ts) */}
+      {/* Coach Ladder (hidden in beta/pilot mode; prices will be updated later) */}
+      {pilotMode ? (
+        <section
+          data-testid="club-beta-pricing-notice"
+          style={{
+            backgroundColor: '#ecfdf5',
+            border: '1px solid #a7f3d0',
+            borderRadius: '20px',
+            padding: '14px 16px',
+            marginBottom: '14px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+            <Sparkles size={15} color="#15803d" />
+            <h2 style={{ margin: 0, fontSize: '14px', fontWeight: 900, color: '#15803d' }}>
+              Beta Testing
+            </h2>
+          </div>
+          <p style={{ margin: 0, fontSize: '12px', color: '#334155', lineHeight: 1.45 }}>
+            {BETA_PRICING_NOTICE}
+          </p>
+        </section>
+      ) : (
       <section
         data-testid="club-coach-ladder"
         style={{
@@ -1091,6 +1117,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
           {COACH_PAYMENT_TRUST_LINE}
         </p>
       </section>
+      )}
 
       {/* Sub-Tabs */}
       <div

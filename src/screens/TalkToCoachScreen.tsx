@@ -16,6 +16,11 @@ import {
   getPrices,
   priceForUser,
 } from '../config/pricing';
+import {
+  BETA_PRICING_HEADLINE,
+  BETA_PRICING_NOTICE,
+  PILOT_MODE,
+} from '../config/pilot';
 import { resolvePublicUrl } from '../data/workouts';
 import { RoundReview } from '../types';
 import { PlanStatus } from '../lib/plan';
@@ -26,6 +31,7 @@ interface TalkToCoachScreenProps {
   planStatus?: PlanStatus;
   region?: PricingRegion;
   creditUsedThisMonth?: boolean;
+  pilotMode?: boolean;
   onOpenPlans?: () => void;
   onBackHome?: () => void;
 }
@@ -43,6 +49,7 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
   planStatus,
   region,
   creditUsedThisMonth = false,
+  pilotMode = PILOT_MODE,
   onOpenPlans,
 }) => {
   const features = getFeatureFlags(planStatus);
@@ -90,7 +97,11 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
             }}
           >
             <Crown size={12} />
-            {isSubscribed ? `Subscriber · ${creditLabel} Credit` : 'Standard Rate'}
+            {pilotMode
+              ? 'Beta Testing'
+              : isSubscribed
+                ? `Subscriber · ${creditLabel} Credit`
+                : 'Standard Rate'}
           </span>
         </div>
         <p style={{ fontSize: '13px', color: '#64748b', margin: 0, lineHeight: 1.45 }}>
@@ -98,7 +109,26 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
         </p>
       </div>
 
-      {/* Subscription Pricing Status Banner */}
+      {/* Subscription Pricing Status Banner (hidden in beta/pilot mode) */}
+      {pilotMode ? (
+        <div
+          data-testid="coach-beta-pricing-banner"
+          style={{
+            backgroundColor: '#ecfdf5',
+            border: '1px solid #a7f3d0',
+            borderRadius: '16px',
+            padding: '14px',
+            marginBottom: '16px',
+          }}
+        >
+          <div style={{ fontSize: '12px', fontWeight: 900, color: '#15803d', marginBottom: '3px' }}>
+            {BETA_PRICING_HEADLINE}
+          </div>
+          <div style={{ fontSize: '12px', color: '#334155', lineHeight: 1.45 }}>
+            {BETA_PRICING_NOTICE}
+          </div>
+        </div>
+      ) : (
       <div
         data-testid="coach-subscription-banner"
         style={{
@@ -161,6 +191,7 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
           </button>
         )}
       </div>
+      )}
 
       {/* Coach Cards */}
       {coachConfig.coaches.map((coach) => {
@@ -337,7 +368,7 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                       </span>
                     </div>
 
-                    {!unavailable && (
+                    {!pilotMode && !unavailable && (
                       <div
                         style={{
                           backgroundColor: '#ffffff',
@@ -385,9 +416,11 @@ export const TalkToCoachScreen: React.FC<TalkToCoachScreenProps> = ({
                 );
               })}
             </div>
-            <p style={{ margin: '10px 0 0 0', fontSize: '11px', color: '#64748b', fontWeight: 700 }}>
-              {COACH_PAYMENT_TRUST_LINE}
-            </p>
+            {!pilotMode && (
+              <p style={{ margin: '10px 0 0 0', fontSize: '11px', color: '#64748b', fontWeight: 700 }}>
+                {COACH_PAYMENT_TRUST_LINE}
+              </p>
+            )}
           </section>
         );
       })}

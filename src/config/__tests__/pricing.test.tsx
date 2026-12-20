@@ -11,8 +11,11 @@ import {
 } from '../pricing';
 import { PlansScreen } from '../../screens/PlansScreen';
 import { ClubsScreen } from '../../screens/ClubsScreen';
+import { TalkToCoachScreen } from '../../screens/TalkToCoachScreen';
+import { CoachPortalScreen } from '../../screens/CoachPortalScreen';
 import { ProfileScreen } from '../../screens/ProfileScreen';
 import { TrainScreen } from '../../screens/TrainScreen';
+import { BETA_PRICING_HEADLINE, BETA_PRICING_NOTICE } from '../pilot';
 import {
   BILLING_PREVIEW_MESSAGE,
   StorageLike,
@@ -208,6 +211,83 @@ describe('pricing.ts: getRegion, getPrices, priceForUser, detectCountry', () => 
 });
 
 describe('UI screens: regional pricing, coach ladder, country picker, and expired-trial session locks', () => {
+  it('Beta / pilot mode (default) hides all prices across Plans, Clubs, Coaches, and Coach Portal with a beta notice', () => {
+    const inPlan = loadOrInitPlan(mem(), Date.parse('2026-12-01T00:00:00.000Z'), 'IN');
+    const plansHtml = renderToStaticMarkup(
+      <PlansScreen
+        planStatus={inPlan}
+        region="IN"
+        onUnlockPro={noop}
+        onOpenCoachReview={noop}
+      />,
+    );
+    expect(plansHtml).toContain(BETA_PRICING_HEADLINE);
+    expect(plansHtml).toContain(BETA_PRICING_NOTICE);
+    expect(plansHtml).not.toContain('₹249');
+    expect(plansHtml).not.toContain('₹1,999');
+    expect(plansHtml).not.toContain('data-testid="subscribe-pro-btn"');
+
+    const clubsHtml = renderToStaticMarkup(
+      <ClubsScreen
+        membership={null}
+        region="IN"
+        isSubscriber={false}
+        onMembershipChange={noop}
+        onOpenPlans={noop}
+      />,
+    );
+    expect(clubsHtml).toContain(BETA_PRICING_NOTICE);
+    expect(clubsHtml).not.toContain('Coach gets ₹');
+    expect(clubsHtml).not.toContain('Full price:');
+
+    const talkHtml = renderToStaticMarkup(
+      <TalkToCoachScreen planStatus={inPlan} region="IN" onOpenPlans={noop} />,
+    );
+    expect(talkHtml).toContain(BETA_PRICING_NOTICE);
+    expect(talkHtml).not.toContain('Full price:');
+    expect(talkHtml).not.toContain('Coach gets ₹');
+
+    const coachActor: FirestoreUserDoc = {
+      uid: 'c-1',
+      name: 'Coach',
+      email: 'c@example.com',
+      role: 'coach',
+      clubIds: ['club-x'],
+      primaryClubId: 'club-x',
+      coachShareConsent: null,
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+    const coachHtml = renderToStaticMarkup(
+      <CoachPortalScreen
+        role="coach"
+        section="club"
+        coachUser={coachActor}
+        initialClubs={[
+          {
+            id: 'club-x',
+            name: 'Club X',
+            area: 'Adyar',
+            city: 'Chennai',
+            openHours: '6-9',
+            monthlyFeeInr: 1200,
+            tagline: 'Box',
+            about: 'Box',
+            ownerUid: 'c-1',
+            ownerEmails: ['c@example.com'],
+            coaches: [],
+            status: 'active',
+            planStatus: 'trial',
+            pricePerMonthInr: 500,
+            createdAt: '2026-12-01T00:00:00.000Z',
+          },
+        ]}
+        onChangeSection={noop}
+      />,
+    );
+    expect(coachHtml).toContain(BETA_PRICING_NOTICE);
+    expect(coachHtml).not.toContain('₹500 / month');
+  });
+
   it('PlansScreen shows regional prices, trial days, review counter, billing preview notice, and no old prices', () => {
     const inPlan = loadOrInitPlan(mem(), Date.parse('2026-12-01T00:00:00.000Z'), 'IN');
     const inHtml = renderToStaticMarkup(
@@ -215,6 +295,7 @@ describe('UI screens: regional pricing, coach ladder, country picker, and expire
         planStatus={inPlan}
         region="IN"
         aiReviewsRemaining={27}
+        pilotMode={false}
         onUnlockPro={noop}
         onOpenCoachReview={noop}
       />,
@@ -233,6 +314,7 @@ describe('UI screens: regional pricing, coach ladder, country picker, and expire
         planStatus={highPlan}
         region="HIGH"
         aiReviewsRemaining={30}
+        pilotMode={false}
         onUnlockPro={noop}
         onOpenCoachReview={noop}
       />,
@@ -248,6 +330,7 @@ describe('UI screens: regional pricing, coach ladder, country picker, and expire
         membership={null}
         region="IN"
         isSubscriber={false}
+        pilotMode={false}
         onMembershipChange={noop}
         onOpenPlans={noop}
       />,
@@ -268,6 +351,7 @@ describe('UI screens: regional pricing, coach ladder, country picker, and expire
         membership={null}
         region="HIGH"
         isSubscriber={false}
+        pilotMode={false}
         onMembershipChange={noop}
         onOpenPlans={noop}
       />,

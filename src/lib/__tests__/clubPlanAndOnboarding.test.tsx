@@ -408,6 +408,7 @@ describe('Part E & F: Universal invites, club plan (₹500 preview), gym fee lab
       <ClubsScreen
         membership={null}
         availableClubs={[{ ...LIMITLESS_BOXING_CLUB, monthlyFeeInr: 1200 }]}
+        pilotMode={false}
         onMembershipChange={noop}
       />,
     );
@@ -482,6 +483,7 @@ describe('Part E & F: Universal invites, club plan (₹500 preview), gym fee lab
         section="club"
         coachUser={coachActor}
         initialClubs={[trialClub]}
+        pilotMode={false}
         onChangeSection={noop}
       />,
     );
