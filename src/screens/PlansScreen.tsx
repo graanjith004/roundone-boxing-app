@@ -14,8 +14,10 @@ import {
   priceForUser,
 } from '../config/pricing';
 import {
-  BETA_PRICING_HEADLINE,
-  BETA_PRICING_NOTICE,
+  AI_TRIAL_ENDED_MESSAGE,
+  PILOT_FREE_FOR_EVERYONE,
+  PILOT_FREE_HEADLINE,
+  PILOT_JOIN_CLUB_CTA,
   PILOT_MODE,
 } from '../config/pilot';
 
@@ -30,6 +32,8 @@ interface PlansScreenProps {
   onUnlockPro: () => void;
   onDeactivatePro?: () => void;
   onOpenCoachReview: () => void;
+  /** Pilot: opens Clubs ("Join a club to keep AI tracking"). */
+  onOpenClubs?: () => void;
 }
 
 type BillingCycle = 'monthly' | 'yearly';
@@ -45,6 +49,7 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
   onUnlockPro,
   onDeactivatePro,
   onOpenCoachReview,
+  onOpenClubs,
 }) => {
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
   const [noticeShown, setNoticeShown] = useState(false);
@@ -76,6 +81,8 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
   };
 
   if (pilotMode) {
+    const aiUnlocked = planStatus.aiTrackingUnlocked;
+    const keptByClub = planStatus.grantedByClubPlan === true;
     return (
       <div
         data-testid="plans-beta-screen"
@@ -84,24 +91,24 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
         <div style={{ marginBottom: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
             <Sparkles size={20} color="#34c759" />
-            <h1 style={{ fontSize: '24px', fontWeight: 900, margin: 0 }}>
-              BETA <span style={{ color: '#34c759' }}>ACCESS</span>
+            <h1 data-testid="plans-pilot-headline" style={{ fontSize: '24px', fontWeight: 900, margin: 0 }}>
+              {PILOT_FREE_HEADLINE}
             </h1>
           </div>
           <p style={{ margin: 0, fontSize: '13px', color: '#8e8e93', lineHeight: 1.45 }}>
-            {BETA_PRICING_NOTICE}
+            RoundOne sells nothing during the pilot. Club fees are paid straight to your coach.
           </p>
         </div>
 
         <div
-          data-testid="beta-pricing-notice-banner"
+          data-testid="plans-ai-trial-status"
           style={{
             display: 'flex',
             alignItems: 'flex-start',
             gap: '8px',
-            backgroundColor: '#102418',
-            border: '1px solid #1f5133',
-            color: '#a7f3d0',
+            backgroundColor: aiUnlocked ? '#102418' : '#2b1414',
+            border: aiUnlocked ? '1px solid #1f5133' : '1px solid #632222',
+            color: aiUnlocked ? '#a7f3d0' : '#ffb3b0',
             borderRadius: '12px',
             padding: '12px 14px',
             marginBottom: '14px',
@@ -112,10 +119,15 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
         >
           <Info size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
           <div>
-            <div style={{ fontWeight: 900, marginBottom: '2px' }}>{BETA_PRICING_HEADLINE}</div>
-            <div style={{ fontWeight: 600, color: '#d1fae5' }}>
-              {BETA_PRICING_NOTICE}
-            </div>
+            {keptByClub ? (
+              <span>AI tracking is on while you are in your pilot club.</span>
+            ) : aiUnlocked ? (
+              <span data-testid="plans-ai-trial-days-left">
+                AI tracking trial: {planStatus.daysLeft} {planStatus.daysLeft === 1 ? 'day' : 'days'} left
+              </span>
+            ) : (
+              <span data-testid="plans-ai-trial-ended">{AI_TRIAL_ENDED_MESSAGE}</span>
+            )}
           </div>
         </div>
 
@@ -153,20 +165,13 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
           }}
         >
           <h2 style={{ fontSize: '18px', fontWeight: 900, margin: '0 0 6px 0' }}>
-            Included During Beta
+            Free for everyone
           </h2>
           <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#a1a1aa', lineHeight: 1.45 }}>
-            Train with guided sessions, drill demos, clubs, and on-device AI form coaching. Camera video never leaves your phone.
+            Camera AI scoring is free for 14 days from your first sign-in. Camera video never leaves your phone.
           </p>
           <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-            {[
-              'All drill demos',
-              'Voice coaching & round bells',
-              'Warm-up & cool-down',
-              'Guided boxing programs',
-              'Boxing clubs & coach clips',
-              'On-device privacy (no video uploaded)',
-            ].map((label) => (
+            {PILOT_FREE_FOR_EVERYONE.map((label) => (
               <li
                 key={label}
                 style={{
@@ -183,6 +188,38 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
             ))}
           </ul>
         </section>
+
+        {onOpenClubs && (
+          <button
+            type="button"
+            onClick={onOpenClubs}
+            data-testid="plans-join-club-btn"
+            className="touch-target"
+            style={{
+              width: '100%',
+              minHeight: '48px',
+              backgroundColor: '#34c759',
+              border: 'none',
+              borderRadius: '12px',
+              color: '#0a0a0c',
+              fontSize: '14px',
+              fontWeight: 900,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+              marginBottom: '10px',
+            }}
+          >
+            {PILOT_JOIN_CLUB_CTA} <ArrowRight size={16} />
+          </button>
+        )}
+        {!onOpenClubs && (
+          <p data-testid="plans-join-club-text" style={{ fontSize: '13px', color: '#a7f3d0', fontWeight: 800, margin: '0 0 10px 0' }}>
+            {PILOT_JOIN_CLUB_CTA}
+          </p>
+        )}
 
         <button
           type="button"

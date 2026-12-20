@@ -15,7 +15,7 @@ import { TalkToCoachScreen } from '../../screens/TalkToCoachScreen';
 import { CoachPortalScreen } from '../../screens/CoachPortalScreen';
 import { ProfileScreen } from '../../screens/ProfileScreen';
 import { TrainScreen } from '../../screens/TrainScreen';
-import { BETA_PRICING_HEADLINE, BETA_PRICING_NOTICE } from '../pilot';
+import { BETA_PRICING_HEADLINE, BETA_PRICING_NOTICE, PILOT_FREE_HEADLINE } from '../pilot';
 import {
   BILLING_PREVIEW_MESSAGE,
   StorageLike,
@@ -221,8 +221,9 @@ describe('UI screens: regional pricing, coach ladder, country picker, and expire
         onOpenCoachReview={noop}
       />,
     );
-    expect(plansHtml).toContain(BETA_PRICING_HEADLINE);
-    expect(plansHtml).toContain(BETA_PRICING_NOTICE);
+    // Part 1 (pilot): Plans now says "Free during the pilot" instead of the beta wording.
+    expect(plansHtml).toContain(PILOT_FREE_HEADLINE);
+    expect(plansHtml).not.toContain(BETA_PRICING_HEADLINE);
     expect(plansHtml).not.toContain('₹249');
     expect(plansHtml).not.toContain('₹1,999');
     expect(plansHtml).not.toContain('data-testid="subscribe-pro-btn"');

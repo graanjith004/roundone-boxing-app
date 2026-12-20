@@ -133,7 +133,18 @@ export interface BoxingClub {
   /** Lowercase emails allowed to manage this club (used for Limitless Boxing owners) */
   ownerEmails?: string[];
   /** Club availability status ('active' by default; 'disabled' when suspended by owner/admin) */
-  status?: 'active' | 'disabled';
+  status?: 'pending' | 'active' | 'rejected' | 'disabled';
+  /** Pilot (Part 3): approved by RoundOne and shown with the Verified badge when verified. */
+  pilotApproved?: boolean;
+  verified?: boolean;
+  /** Club page (Part 4). Empty fields are hidden. */
+  coverUrl?: string | null;
+  coachPhotoUrl?: string | null;
+  bio?: string | null;
+  batches?: { days: string; from: string; to: string }[];
+  mapsUrl?: string | null;
+  whatsappEnabled?: boolean;
+  whatsappNumber?: string | null;
   disabledBy?: 'owner' | 'admin' | null;
   disabledByUid?: string | null;
   disabledAt?: string | null;

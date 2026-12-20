@@ -57,7 +57,7 @@ import {
 
 export type AccountRole = 'boxer' | 'coach';
 
-export type ClubStatus = 'active' | 'disabled';
+export type ClubStatus = 'pending' | 'active' | 'rejected' | 'disabled';
 export type ClubDisabledBy = 'owner' | 'admin';
 
 export const CLUB_SWITCH_COOLDOWN_DAYS = 30;
@@ -155,9 +155,31 @@ export interface FirestoreClubDoc {
   studentCount?: number;
   lastRemovedMemberUid?: string | null;
   claimedWithCode?: string | null;
+  /** Pilot (Part 3): set only by an admin. */
+  pilotApproved?: boolean;
+  approvedAt?: string | null;
+  approvedByUid?: string | null;
+  rejectedReason?: string | null;
+  verified?: boolean;
+  /** Club page (Part 4). Empty fields are hidden on the page. */
+  coverUrl?: string | null;
+  coachPhotoUrl?: string | null;
+  bio?: string | null;
+  batches?: ClubBatch[];
+  mapsUrl?: string | null;
+  whatsappEnabled?: boolean;
+  whatsappNumber?: string | null;
+  /** Short letters code used in receipt serials (Part 8). */
+  clubCode?: string | null;
   createdAt: string;
   createdAtMs?: number;
   updatedAt?: string;
+}
+
+export interface ClubBatch {
+  days: string;
+  from: string;
+  to: string;
 }
 
 export interface FirestoreClubVideoDoc {
@@ -753,6 +775,15 @@ export function toBoxingClubModel(
     pricePerMonthInr: docData.pricePerMonthInr ?? CLUB_PLAN_PRICE_MONTHLY_INR,
     billingPreview: docData.billingPreview ?? true,
     studentCount: docData.studentCount ?? 0,
+    pilotApproved: docData.pilotApproved === true,
+    verified: docData.verified === true,
+    coverUrl: docData.coverUrl ?? null,
+    coachPhotoUrl: docData.coachPhotoUrl ?? null,
+    bio: docData.bio ?? null,
+    batches: docData.batches ?? [],
+    mapsUrl: docData.mapsUrl ?? null,
+    whatsappEnabled: docData.whatsappEnabled === true,
+    whatsappNumber: docData.whatsappNumber ?? null,
   };
 }
 

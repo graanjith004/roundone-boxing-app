@@ -60,6 +60,7 @@ import {
   isLandmarkVisible,
 } from '../live/tracking';
 import { ScreenWakeLock } from '../live/wakeLock';
+import { PILOT_MODE } from '../config/pilot';
 import { formatRoundTimer, playWarningBeep, playRoundBell } from '../live/audio';
 import { Language, UI_COPY, speechForFix, speechLocale } from '../lib/i18n';
 import {
@@ -80,7 +81,7 @@ import { MAX_MONTHLY_AI_REVIEWS, PlanStatus } from '../lib/plan';
 import {
   FIRST_PROGRAM_ID,
   SUBSCRIBE_TO_CONTINUE_MESSAGE,
-  SUBSCRIPTION_LOCK_MESSAGE,
+  getAiLockMessage,
   assertAiCameraAccess,
   canUseLiveTrackingForSession,
   getFeatureFlags,
@@ -1007,13 +1008,13 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             <Lock size={24} color="#2557ff" />
           </div>
           <div style={{ fontSize: '11px', fontWeight: 800, color: '#2557ff', letterSpacing: '0.06em', marginBottom: '6px' }}>
-            SUBSCRIPTION REQUIRED
+            {PILOT_MODE ? 'AI TRACKING TRIAL ENDED' : 'SUBSCRIPTION REQUIRED'}
           </div>
           <h2 style={{ fontSize: '21px', fontWeight: 900, margin: '0 0 8px 0', color: '#111318' }}>
             Box &amp; AI Camera Locked
           </h2>
-          <p style={{ fontSize: '13px', color: '#64748b', margin: '0 0 18px 0', lineHeight: 1.5 }}>
-            {SUBSCRIPTION_LOCK_MESSAGE}
+          <p data-testid="box-blocked-message" style={{ fontSize: '13px', color: '#64748b', margin: '0 0 18px 0', lineHeight: 1.5 }}>
+            {getAiLockMessage()}
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             {onOpenPlans && (

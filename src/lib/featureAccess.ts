@@ -1,4 +1,5 @@
 import { PlanStatus, SubscriptionStatus } from './plan';
+import { AI_TRIAL_ENDED_MESSAGE, PILOT_MODE } from '../config/pilot';
 
 export type AppTab =
   | 'home'
@@ -76,6 +77,11 @@ export const SUBSCRIPTION_LOCK_MESSAGE =
 
 export const TALK_LOCK_MESSAGE =
   'Available with Premium Subscription. Subscribe to unlock subscriber coach benefits.';
+
+/** Pilot: the lock text shown when the 14-day AI tracking trial has ended. */
+export function getAiLockMessage(pilotMode: boolean = PILOT_MODE): string {
+  return pilotMode ? AI_TRIAL_ENDED_MESSAGE : SUBSCRIPTION_LOCK_MESSAGE;
+}
 
 export const AI_CAMERA_LOCK_MESSAGE =
   'Available with Premium Subscription. AI camera functionality is disabled while your subscription is inactive.';

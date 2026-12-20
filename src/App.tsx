@@ -79,6 +79,9 @@ import {
   normalizeCountryCode,
 } from './config/pricing';
 import { parseJoinInviteFromLocation } from './lib/clubInvites';
+import { PILOT_MODE } from './config/pilot';
+import { applyPilotAiTrial } from './lib/aiTrial';
+import { isPilotApprovedClub } from './lib/pilotClubs';
 import {
   getFeatureFlags,
   parseRequestedTabFromLocation,
@@ -296,7 +299,23 @@ export const App: React.FC<AppProps> = ({
           isClubPlanEntitled(c),
       ),
   );
-  const effectivePlanStatus = applyClubPlanAccess(planStatus, hasEntitledClubPlan);
+  // Pilot: members of an approved pilot club keep AI tracking while they are members.
+  const hasApprovedPilotClub = Boolean(
+    authUser &&
+      loadedClubDocs.some(
+        (c) =>
+          (authUser.clubIds.includes(c.id) || authUser.primaryClubId === c.id) &&
+          isPilotApprovedClub(c),
+      ),
+  );
+  const effectivePlanStatus = PILOT_MODE
+    ? applyPilotAiTrial(planStatus, {
+        trialStartIso: planStatus.trialStartIso,
+        region: planStatus.region,
+        // A legacy club plan (admin-set 'active' or the 31-day club trial) still counts.
+        pilotClubMember: hasApprovedPilotClub || hasEntitledClubPlan,
+      })
+    : applyClubPlanAccess(planStatus, hasEntitledClubPlan);
 
   const accountDivision: AccountDivision = authUser?.role === 'coach' ? 'coach' : 'boxer';
   const hasClub = Boolean(clubMembership || (authUser && authUser.clubIds.length > 0));
@@ -1431,6 +1450,7 @@ export const App: React.FC<AppProps> = ({
               onUnlockPro={handleUnlockPro}
               onDeactivatePro={handleDeactivatePro}
               onOpenCoachReview={() => handleSelectTab('talk')}
+              onOpenClubs={() => handleSelectTab('clubs')}
             />,
           )}
 
