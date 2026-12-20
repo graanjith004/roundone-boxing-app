@@ -19,22 +19,21 @@ const BoxingGlovesIcon: React.FC<{ size?: number }> = ({ size = 26 }) => (
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
-    strokeWidth="1.9"
+    strokeWidth="2"
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
     data-testid="boxing-gloves-icon"
   >
-    <g transform="rotate(-14 7 12)">
-      <path d="M3.5 9.5a3.5 3.5 0 0 1 7 0v3a2.5 2.5 0 0 1-2.5 2.5h-2a2.5 2.5 0 0 1-2.5-2.5v-3Z" />
-      <path d="M10.5 10.6h.7a1.1 1.1 0 0 1 0 2.2h-.7" />
-      <path d="M4.5 15h5v2.7a.8.8 0 0 1-.8.8H5.3a.8.8 0 0 1-.8-.8V15Z" />
-    </g>
-    <g transform="rotate(14 17 12)">
-      <path d="M13.5 9.5a3.5 3.5 0 0 1 7 0v3a2.5 2.5 0 0 1-2.5 2.5h-2a2.5 2.5 0 0 1-2.5-2.5v-3Z" />
-      <path d="M13.5 10.6h-.7a1.1 1.1 0 0 0 0 2.2h.7" />
-      <path d="M14.5 15h5v2.7a.8.8 0 0 1-.8.8h-3.4a.8.8 0 0 1-.8-.8V15Z" />
-    </g>
+    {/* Single boxing glove throwing a punch (profile facing right) */}
+    <path d="M7.5 14.5v-5A4.5 4.5 0 0 1 12 5h4a4 4 0 0 1 4 4v3.2a4.3 4.3 0 0 1-4.3 4.3H9.5a2 2 0 0 1-2-2Z" />
+    {/* Thumb tucked on the side */}
+    <path d="M12.5 10.5H9.2a1.8 1.8 0 0 0 0 3.6h3.3" />
+    {/* Wrist cuff / strap */}
+    <path d="M8.5 16.5h7v3a1.2 1.2 0 0 1-1.2 1.2h-4.6a1.2 1.2 0 0 1-1.2-1.2v-3Z" />
+    {/* Subtle punch speed lines */}
+    <path d="M3 8.5h2" />
+    <path d="M2.5 12h2.5" />
   </svg>
 );
 
