@@ -39,3 +39,49 @@ describe('Part 1: Plans in pilot mode', () => {
     expect(screen.getByTestId('plans-ai-trial-ended').textContent).toBe(AI_TRIAL_ENDED_MESSAGE);
   });
 });
+
+describe('Part 2: free drills and timer after the trial has ended', () => {
+  it('opens Train → Drills and runs the timer for a user whose AI trial ended', async () => {
+    const { App } = await import('../App');
+    const { createMemoryStoreBackend } = await import('../lib/firestoreStore');
+    const { setSubscriptionStatus } = await import('../lib/plan');
+    const { fireEvent, act } = await import('@testing-library/react');
+    const { vi } = await import('vitest');
+    const m = new Map<string, string>();
+    const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+    const expired = setSubscriptionStatus('expired', store, Date.parse(START), 'IN');
+    const user = {
+      uid: 'u-expired',
+      name: 'Priya',
+      email: 'priya@example.com',
+      role: 'boxer' as const,
+      clubIds: [],
+      primaryClubId: null,
+      coachShareConsent: null,
+      country: 'IN',
+      trialStartIso: '2026-10-01T00:00:00.000Z',
+      isSubscribed: false,
+      ageGroup: 'adult' as const,
+      roleChosenAt: '2026-10-01T00:00:00.000Z',
+      createdAt: '2026-10-01T00:00:00.000Z',
+    };
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      render(<App initialUser={user} storeBackend={createMemoryStoreBackend()} initialPlanStatus={expired} />);
+      fireEvent.click(screen.getByTestId('nav-tab-train'));
+      fireEvent.click(screen.getByTestId('train-mode-drills'));
+      expect(screen.getByTestId('drills-section')).toBeTruthy();
+      expect(screen.getByTestId('drill-card-jab-cross').textContent).toContain('Start timer');
+      fireEvent.click(screen.getByTestId('drill-start-timer-jab-cross'));
+      expect(screen.getByTestId('timer-clock').textContent).toBe('3:00');
+      fireEvent.click(screen.getByTestId('timer-start-btn'));
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(screen.getByTestId('timer-clock').textContent).toBe('2:57');
+      expect(screen.getByTestId('timer-phase').textContent).toBe('ROUND 1 OF 3');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

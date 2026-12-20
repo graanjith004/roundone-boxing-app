@@ -7,7 +7,10 @@ import {
   Camera,
   Dumbbell,
   ChevronRight,
+  Timer,
 } from 'lucide-react';
+import { DrillsSection } from '../components/pilot/DrillsSection';
+import { Stance, loadStance } from '../live/reference';
 import { RoundReview } from '../types';
 import { Language, PROGRAMS_COPY } from '../lib/i18n';
 import { WorkoutRecord, saveWorkout } from '../lib/activity';
@@ -48,7 +51,7 @@ import {
   sanitizeUserName,
 } from '../lib/userProfile';
 
-export type TrainMode = 'guided' | 'live';
+export type TrainMode = 'guided' | 'live' | 'drills';
 
 interface TrainScreenProps {
   initialMode?: TrainMode;
@@ -76,6 +79,8 @@ interface TrainScreenProps {
   onFinishLiveRound: (review: RoundReview, startedAt?: string) => void;
   onOpenPlans?: () => void;
   onBackHome?: () => void;
+  /** Orthodox / Southpaw from Profile: flips the free drill animations and steps. */
+  stance?: Stance;
 }
 
 const LEVEL_BADGE_STYLE: Record<
@@ -107,8 +112,10 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
   onFinishLiveRound,
   onOpenPlans,
   onBackHome,
+  stance,
 }) => {
   const [mode, setMode] = useState<TrainMode>(initialMode);
+  const activeStance: Stance = stance ?? loadStance();
   const [localVoiceCoach, setLocalVoiceCoach] = useState<VoiceCoach>(() => voiceCoach ?? loadVoiceCoach());
   const activeVoiceCoach: VoiceCoach = voiceCoach ?? localVoiceCoach;
 
@@ -337,7 +344,7 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
           aria-label="Training Mode"
           style={{
             display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
+            gridTemplateColumns: '1fr 1fr 1fr',
             gap: '6px',
             backgroundColor: '#ffffff',
             border: '1px solid #eceff5',
@@ -395,10 +402,37 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
             <Camera size={15} />
             Live AI Box
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'drills'}
+            data-testid="train-mode-drills"
+            onClick={() => setMode('drills')}
+            style={{
+              minHeight: '40px',
+              borderRadius: '10px',
+              border: 'none',
+              backgroundColor: mode === 'drills' ? '#2557ff' : 'transparent',
+              color: mode === 'drills' ? '#ffffff' : '#64748b',
+              fontSize: '13px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            }}
+          >
+            <Timer size={15} />
+            Drills
+          </button>
         </div>
       </div>
 
-      {mode === 'live' ? (
+      {mode === 'drills' ? (
+        <DrillsSection stance={activeStance} />
+      ) : mode === 'live' ? (
         <div style={{ margin: '0 -18px' }}>
           <LiveCoachScreen
             language={language}

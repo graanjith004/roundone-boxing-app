@@ -1386,6 +1386,7 @@ export const App: React.FC<AppProps> = ({
             onFinishLiveRound={handleFinishRound}
             onOpenPlans={() => handleSelectTab('plans')}
             onBackHome={() => handleSelectTab('home')}
+            stance={stance}
           />
         )}
 

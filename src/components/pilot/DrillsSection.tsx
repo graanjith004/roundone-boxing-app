@@ -1,0 +1,110 @@
+import React, { useEffect, useState } from 'react';
+import { Timer } from 'lucide-react';
+import { FREE_DRILLS, FreeDrill, getDrillSteps, getDrillTransform } from '../../lib/drills';
+import { resolvePublicUrl } from '../../data/workouts';
+import type { Stance } from '../../live/reference';
+import { RoundTimer } from './RoundTimer';
+
+interface DrillsSectionProps {
+  stance: Stance;
+  /** Frame interval for the looping animation; tests pass a large value. */
+  frameMs?: number;
+  timerTickMs?: number;
+}
+
+const DrillAnimation: React.FC<{ drill: FreeDrill; stance: Stance; frameMs: number }> = ({ drill, stance, frameMs }) => {
+  const [idx, setIdx] = useState(0);
+  useEffect(() => {
+    if (drill.frames.length < 2) return undefined;
+    const id = setInterval(() => setIdx((i) => (i + 1) % drill.frames.length), frameMs);
+    return () => clearInterval(id);
+  }, [drill.frames.length, frameMs]);
+  return (
+    <img
+      src={resolvePublicUrl(drill.frames[idx] ?? drill.frames[0])}
+      alt={`${drill.name} demonstration`}
+      data-testid={`drill-anim-${drill.id}`}
+      style={{
+        width: '100%',
+        aspectRatio: '4 / 3',
+        objectFit: 'cover',
+        borderRadius: '12px',
+        backgroundColor: '#f1f5f9',
+        transform: getDrillTransform(stance),
+      }}
+    />
+  );
+};
+
+/** Free GIF-style drills and the round timer: every signed-in user, no camera, no trial needed. */
+export const DrillsSection: React.FC<DrillsSectionProps> = ({ stance, frameMs = 700, timerTickMs }) => {
+  const [timerFor, setTimerFor] = useState<FreeDrill | null>(null);
+  const [plainTimer, setPlainTimer] = useState(false);
+
+  return (
+    <div data-testid="drills-section" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.45 }}>
+        Free for everyone, no camera needed.{' '}
+        {stance === 'southpaw' ? 'Shown for a southpaw (right foot forward).' : 'Shown for an orthodox stance (left foot forward).'}
+      </div>
+
+      {(timerFor || plainTimer) && (
+        <RoundTimer
+          key={timerFor?.id ?? 'plain'}
+          title={timerFor?.name}
+          initialConfig={timerFor?.preset}
+          tickMs={timerTickMs}
+          onClose={() => {
+            setTimerFor(null);
+            setPlainTimer(false);
+          }}
+        />
+      )}
+
+      {!timerFor && !plainTimer && (
+        <button
+          type="button"
+          data-testid="open-round-timer-btn"
+          onClick={() => setPlainTimer(true)}
+          style={{ minHeight: '44px', borderRadius: '12px', border: '1px solid #c7d2fe', backgroundColor: '#eef2ff', color: '#2557ff', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+        >
+          <Timer size={16} /> Round timer
+        </button>
+      )}
+
+      {FREE_DRILLS.map((drill) => (
+        <article
+          key={drill.id}
+          data-testid={`drill-card-${drill.id}`}
+          style={{ backgroundColor: '#ffffff', border: '1px solid #eceff5', borderRadius: '16px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}
+        >
+          <DrillAnimation drill={drill} stance={stance} frameMs={frameMs} />
+          <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 900, color: '#111318' }}>{drill.name}</h3>
+          <ol style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', color: '#334155', lineHeight: 1.5 }}>
+            {getDrillSteps(drill, stance).map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          <button
+            type="button"
+            data-testid={`drill-start-timer-${drill.id}`}
+            onClick={() => {
+              setPlainTimer(false);
+              setTimerFor(drill);
+              if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+                try {
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                } catch {
+                  // ignore
+                }
+              }
+            }}
+            style={{ minHeight: '40px', borderRadius: '10px', border: 'none', backgroundColor: '#2557ff', color: '#ffffff', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+          >
+            <Timer size={15} /> Start timer
+          </button>
+        </article>
+      ))}
+    </div>
+  );
+};
