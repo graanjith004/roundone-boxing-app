@@ -41,6 +41,8 @@ export interface ProfileScreenProps {
   onDeleteUsageHistory?: () => Promise<void> | void;
   onCreateClub: (input: CreateCoachClubInput) => Promise<void>;
   onClaimClub?: (code: string) => Promise<void>;
+  /** When true, automatically expands the "Create your club" form on mount. */
+  initialOpenCreateClub?: boolean;
   onSignOut: () => Promise<void>;
   onDeleteAccount: () => Promise<void>;
   onClose?: () => void;
@@ -65,6 +67,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onDeleteUsageHistory,
   onCreateClub,
   onClaimClub,
+  initialOpenCreateClub = false,
   onSignOut,
   onDeleteAccount,
   onClose,
@@ -73,7 +76,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [nameSaved, setNameSaved] = useState(false);
 
   // "Are you a coach? Create your club."
-  const [showCreateClubForm, setShowCreateClubForm] = useState(false);
+  const [showCreateClubForm, setShowCreateClubForm] = useState(initialOpenCreateClub);
   const [clubName, setClubName] = useState('');
   const [clubArea, setClubArea] = useState('');
   const [clubTimings, setClubTimings] = useState('6:00 AM – 9:00 PM');

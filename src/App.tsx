@@ -321,6 +321,7 @@ export const App: React.FC<AppProps> = ({
   const [clubNotice, setClubNotice] = useState<string | null>(null);
   const [cloudWorkouts, setCloudWorkouts] = useState<WorkoutRecord[] | null>(null);
   const [inActiveWorkout, setInActiveWorkout] = useState<boolean>(false);
+  const [openCreateClubOnProfile, setOpenCreateClubOnProfile] = useState<boolean>(false);
   const [agePromptDismissed, setAgePromptDismissed] = useState<boolean>(false);
   const usageTimerRef = useRef<UsageTimer | null>(null);
   const lastSignedInUidRef = useRef<string | null>(initialUser?.uid ?? null);
@@ -1337,6 +1338,10 @@ export const App: React.FC<AppProps> = ({
             onJoinClubInCloud={handleJoinClubInCloud}
             onLeaveClubInCloud={handleLeaveClubInCloud}
             onOpenPlans={() => handleSelectTab('plans')}
+            onOpenCreateClub={() => {
+              setOpenCreateClubOnProfile(true);
+              handleSelectTab('profile');
+            }}
             onActivityLogged={() => setActivityVersion((v) => v + 1)}
             onWorkoutSaved={handleWorkoutSaved}
           />
@@ -1461,9 +1466,13 @@ export const App: React.FC<AppProps> = ({
             onDeleteUsageHistory={handleDeleteUsageHistory}
             onCreateClub={handleCreateClubFromProfile}
             onClaimClub={handleClaimClubFromProfile}
+            initialOpenCreateClub={openCreateClubOnProfile}
             onSignOut={handleSignOut}
             onDeleteAccount={handleDeleteAccount}
-            onClose={() => handleSelectTab(accountDivision === 'coach' ? 'coach_club' : 'home')}
+            onClose={() => {
+              setOpenCreateClubOnProfile(false);
+              handleSelectTab(accountDivision === 'coach' ? 'coach_club' : 'home');
+            }}
           />
         )}
       </main>

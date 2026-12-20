@@ -18,22 +18,33 @@ const BoxingGlovesIcon: React.FC<{ size?: number }> = ({ size = 26 }) => (
     height={size}
     viewBox="0 0 24 24"
     fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
     aria-hidden="true"
     data-testid="boxing-gloves-icon"
   >
-    {/* Single boxing glove throwing a punch (profile facing right) */}
-    <path d="M7.5 14.5v-5A4.5 4.5 0 0 1 12 5h4a4 4 0 0 1 4 4v3.2a4.3 4.3 0 0 1-4.3 4.3H9.5a2 2 0 0 1-2-2Z" />
-    {/* Thumb tucked on the side */}
-    <path d="M12.5 10.5H9.2a1.8 1.8 0 0 0 0 3.6h3.3" />
-    {/* Wrist cuff / strap */}
-    <path d="M8.5 16.5h7v3a1.2 1.2 0 0 1-1.2 1.2h-4.6a1.2 1.2 0 0 1-1.2-1.2v-3Z" />
-    {/* Subtle punch speed lines */}
-    <path d="M3 8.5h2" />
-    <path d="M2.5 12h2.5" />
+    {/* Punch impact rays above the glove */}
+    <path
+      d="M12 1.8v2.1M7.2 3.2l1.2 1.7M16.8 3.2l-1.2 1.7"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+    />
+    {/* Upright single boxing glove silhouette */}
+    <path
+      d="M8 10.6C8 7.5 10.2 5.8 13.4 5.8C16.8 5.8 19 7.8 19 10.9C19 13.6 17.8 15.6 16.4 16.8H9.2C7.4 16.8 5.5 15.6 5.1 13.6C4.8 12 5.6 10.5 7.2 10.5C7.5 10.5 7.8 10.5 8 10.6Z"
+      fill="currentColor"
+    />
+    {/* Classic thumb & palm cutout curve */}
+    <path
+      d="M8.6 10.8C9.8 10.8 10.4 12.1 9.6 13.2L8.3 14.3M10.1 12.1C11.9 12.6 14.1 11.4 16.3 11.5"
+      stroke="#111318"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    {/* Wrist cuff */}
+    <rect x="9.1" y="17.8" width="7.4" height="3.6" rx="1.2" fill="currentColor" />
+    {/* Cuff strap line */}
+    <path d="M11 19.6h3.6" stroke="#111318" strokeWidth="1.3" strokeLinecap="round" />
   </svg>
 );
 

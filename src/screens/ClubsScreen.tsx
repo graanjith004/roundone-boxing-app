@@ -89,6 +89,8 @@ interface ClubsScreenProps {
   creditUsedThisMonth?: boolean;
   /** Callback to navigate to PlansScreen when non-subscribers tap "Subscribe to join this club". */
   onOpenPlans?: () => void;
+  /** Callback to open the Coach "Create your club" form directly from the Clubs tab. */
+  onOpenCreateClub?: () => void;
   /** Hides pricing numbers during beta/pilot when true. */
   pilotMode?: boolean;
 }
@@ -116,6 +118,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   clubSwitchExempt = false,
   creditUsedThisMonth = false,
   onOpenPlans,
+  onOpenCreateClub,
   pilotMode = PILOT_MODE,
 }) => {
   // Normal users see ONLY active clubs (Limitless Boxing + any active club a coach invited them to).
@@ -861,6 +864,13 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
             </div>
           )}
           {!isSubscriber ? (
+            pilotMode ? (
+              <div data-testid="club-beta-join-card">
+                <div style={{ fontSize: '12px', color: '#334155', fontWeight: 700, lineHeight: 1.45 }}>
+                  Ask your coach for a club invite link to join during beta testing.
+                </div>
+              </div>
+            ) : (
             <div data-testid="club-subscribe-to-join-card">
               <div style={{ fontSize: '12px', color: '#475569', fontWeight: 700, marginBottom: '8px' }}>
                 One home club is included with an active RoundOne subscription.
@@ -890,6 +900,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
                 {SUBSCRIBE_TO_JOIN_CLUB_MESSAGE}
               </button>
             </div>
+            )
           ) : (currentClub.studentCount ?? 0) >= CLUB_PLAN_MAX_STUDENTS ? (
             <div
               role="alert"
@@ -939,6 +950,54 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
             </button>
           )}
         </div>
+      )}
+
+      {/* Coach Onboarding CTA: Register / Create a Club */}
+      {onOpenCreateClub && (
+        <section
+          data-testid="clubs-create-club-cta"
+          style={{
+            backgroundColor: '#ffffff',
+            border: '1px solid #dbe4ff',
+            borderRadius: '18px',
+            padding: '12px 14px',
+            marginBottom: '14px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            boxShadow: '0 6px 18px rgba(37, 87, 255, 0.06)',
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318' }}>
+              Are you a boxing coach?
+            </div>
+            <div style={{ fontSize: '11px', color: '#64748b', lineHeight: 1.35, marginTop: '2px' }}>
+              Create your club page, upload training videos &amp; invite students.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenCreateClub}
+            data-testid="clubs-create-club-btn"
+            style={{
+              minHeight: '38px',
+              padding: '6px 14px',
+              borderRadius: '12px',
+              border: 'none',
+              backgroundColor: '#2557ff',
+              color: '#ffffff',
+              fontSize: '12px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            + Create Club
+          </button>
+        </section>
       )}
 
       {/* Coach Ladder (hidden in beta/pilot mode; prices will be updated later) */}
