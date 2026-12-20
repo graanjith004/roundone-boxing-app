@@ -97,7 +97,9 @@ describe('Part G: Full App navigation across all 7 user states, expired-trial Se
     expect(container.textContent).toContain('Sanmitra');
 
     fireEvent.click(screen.getByTestId('top-plans-btn'));
-    expect(screen.getByTestId('plan-card-pro')).toBeTruthy();
+    // Pilot mode (8a9a42a) hides prices: Plans shows the beta screen, not the Pro price card.
+    expect(screen.getByTestId('plans-beta-screen')).toBeTruthy();
+    expect(screen.queryByTestId('plan-card-pro')).toBeNull();
 
     fireEvent.click(screen.getByTestId('open-profile-btn'));
     expect(screen.getByTestId('profile-screen')).toBeTruthy();
@@ -311,8 +313,8 @@ describe('Part G: Full App navigation across all 7 user states, expired-trial Se
       />,
     );
 
-    // Trigger a toast on Club tab by clicking Subscribe (preview)
-    fireEvent.click(screen.getByTestId('coach-club-plan-subscribe-btn'));
+    // Trigger a toast on Club tab by saving the club details (club plan prices are hidden in pilot mode)
+    fireEvent.click(screen.getByTestId('coach-save-club-btn'));
     await screen.findByTestId('coach-action-toast');
 
     // Change coach section tab -> toast is cleared immediately
