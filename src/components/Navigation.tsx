@@ -2,7 +2,6 @@ import React from 'react';
 import {
   LayoutGrid,
   Building2,
-  Flame,
   Trophy,
   UserRound,
   Video,
@@ -12,6 +11,32 @@ import {
 } from 'lucide-react';
 import { AppTab, PREMIUM_FEATURE_MESSAGE } from '../lib/featureAccess';
 import { AccountDivision } from '../lib/rbac';
+
+const BoxingGlovesIcon: React.FC<{ size?: number }> = ({ size = 26 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    data-testid="boxing-gloves-icon"
+  >
+    <g transform="rotate(-14 7 12)">
+      <path d="M3.5 9.5a3.5 3.5 0 0 1 7 0v3a2.5 2.5 0 0 1-2.5 2.5h-2a2.5 2.5 0 0 1-2.5-2.5v-3Z" />
+      <path d="M10.5 10.6h.7a1.1 1.1 0 0 1 0 2.2h-.7" />
+      <path d="M4.5 15h5v2.7a.8.8 0 0 1-.8.8H5.3a.8.8 0 0 1-.8-.8V15Z" />
+    </g>
+    <g transform="rotate(14 17 12)">
+      <path d="M13.5 9.5a3.5 3.5 0 0 1 7 0v3a2.5 2.5 0 0 1-2.5 2.5h-2a2.5 2.5 0 0 1-2.5-2.5v-3Z" />
+      <path d="M13.5 10.6h-.7a1.1 1.1 0 0 0 0 2.2h.7" />
+      <path d="M14.5 15h5v2.7a.8.8 0 0 1-.8.8h-3.4a.8.8 0 0 1-.8-.8V15Z" />
+    </g>
+  </svg>
+);
 
 export type TabType = AppTab;
 
@@ -61,7 +86,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     {
       id: 'train',
       label: 'Train',
-      icon: <Flame size={22} />,
+      icon: <BoxingGlovesIcon size={26} />,
       locked: false,
       activeMatches: ['train', 'live'],
       isCenterAction: true,
