@@ -1359,6 +1359,7 @@ export const App: React.FC<AppProps> = ({
               setActivityVersion((v) => v + 1);
             }}
             onJoinClubInCloud={handleJoinClubInCloud}
+            authUserId={authUser?.uid ?? null}
             onLeaveClubInCloud={handleLeaveClubInCloud}
             onOpenPlans={() => handleSelectTab('plans')}
             onOpenCreateClub={() => {

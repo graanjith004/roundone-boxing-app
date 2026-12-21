@@ -38,6 +38,7 @@ import { ClubPageEditor, type ClubPageFieldsUpdate } from '../components/pilot/C
 import { SoftTrimVideoPlayer } from '../components/pilot/SoftTrimVideoPlayer';
 import { QrCodeCard } from '../components/pilot/QrCodeCard';
 import { CoachAttendanceCard } from '../components/pilot/CoachAttendanceCard';
+import { CoachFeesPanel } from '../components/pilot/CoachFeesPanel';
 import { buildClubJoinLink } from '../lib/clubInvites';
 import { formatSecondsToMmSs, parseMmSsToSeconds, resolveVideoTrim } from '../lib/videoTrim';
 import { CLUB_PENDING_MESSAGE, isClubVerified } from '../lib/pilotClubs';
@@ -1007,6 +1008,14 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                   setErrorMsg(formatFirestoreActionError(err, 'update_club'));
                 }
               }}
+            />
+          )}
+
+          {selectedClub && (
+            <CoachFeesPanel
+              club={selectedClub}
+              members={members.filter((m) => m.uid !== selectedClub.ownerUid)}
+              clubPageLink={buildClubJoinLink(getAppBaseUrl(), selectedClub.id)}
             />
           )}
 

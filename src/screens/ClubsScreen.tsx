@@ -45,6 +45,7 @@ import { CoachMovePlayer } from '../components/CoachMovePlayer';
 import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
 import { ClubPageDetails } from '../components/pilot/ClubPageDetails';
 import { SoftTrimVideoPlayer } from '../components/pilot/SoftTrimVideoPlayer';
+import { StudentFeeCard } from '../components/pilot/StudentFeeCard';
 import { PILOT_CLUB_FULL_MESSAGE, isClubFull, isClubVerified } from '../lib/pilotClubs';
 import {
   applyPreservesPitch,
@@ -97,6 +98,8 @@ interface ClubsScreenProps {
   onOpenCreateClub?: () => void;
   /** Hides pricing numbers during beta/pilot when true. */
   pilotMode?: boolean;
+  /** Signed-in user UID for fees, receipts, and sparring/review requests. */
+  authUserId?: string | null;
 }
 
 const VIDEO_CATEGORIES: readonly (ClubVideoCategory | 'All')[] = [
@@ -124,6 +127,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   onOpenPlans,
   onOpenCreateClub,
   pilotMode = PILOT_MODE,
+  authUserId = null,
 }) => {
   // Normal users see ONLY active clubs (Limitless Boxing + approved pilot clubs + any active club they belong to).
   const accessibleClubs = useMemo(() => {
@@ -1504,6 +1508,15 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
                 ))}
               </div>
             </section>
+          )}
+
+          {/* Student UPI Fee Card (Part 8) */}
+          {membership && membership.clubId === currentClub.id && (
+            <StudentFeeCard
+              clubId={currentClub.id}
+              clubName={currentClub.name}
+              studentUid={authUserId ?? 'local-user'}
+            />
           )}
 
           {membership && membership.clubId === currentClub.id && (
