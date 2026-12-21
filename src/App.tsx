@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Crown, ShieldCheck, UserRound } from 'lucide-react';
 import { Navigation, TabType } from './components/Navigation';
 import { AuthGateScreen } from './components/AuthGateScreen';
+import { RoleChooserScreen } from './components/pilot/RoleChooserScreen';
 import { ConsentPromptModal } from './components/ConsentPromptModal';
 import { HomeScreen } from './screens/HomeScreen';
 import { ClubsScreen } from './screens/ClubsScreen';
@@ -107,6 +108,7 @@ import {
   StoreBackend,
   UserAgeGroup,
   buildFallbackLocalUser,
+  chooseUserRole,
   createCoachClubForUser,
   deleteUserAccountData,
   deleteUserUsageHistory,
@@ -951,7 +953,7 @@ export const App: React.FC<AppProps> = ({
     }
   };
 
-  // Signed-out first screen
+  // Signed-out first screen (Part 15: keeps "Continue with Google" simple)
   if (!authUser) {
     return (
       <AuthGateScreen
@@ -961,6 +963,25 @@ export const App: React.FC<AppProps> = ({
         onAcceptHealth={handleAcceptHealth}
         authError={authError}
         language={language}
+      />
+    );
+  }
+
+  // Part 12: Role chooser once after Google sign-in
+  if (authUser.roleChosenAt === null && !isAdmin && (authUser.ownedClubIds ?? []).length === 0) {
+    return (
+      <RoleChooserScreen
+        userName={authUser.name}
+        onChoose={async (pickedRole) => {
+          const updated = await chooseUserRole(authUser, pickedRole, backend);
+          setAuthUser(updated);
+          if (pickedRole === 'coach') {
+            setUserRole('coach');
+            setActiveTab('coach');
+          } else {
+            setUserRole('user');
+          }
+        }}
       />
     );
   }

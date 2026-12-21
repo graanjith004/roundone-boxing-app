@@ -138,6 +138,10 @@ export interface FirestoreUserDoc {
   coachCreditUsedMonth?: string | null;
   pendingClubNotice?: PendingClubNotice | null;
   notifiedDisabledClubIds?: string[];
+  /** Part 12: ISO timestamp when user chose student/coach role after sign-in (null = not chosen yet). */
+  roleChosenAt?: string | null;
+  /** Part 12: Coach who also trains sees Train and Progress tabs. */
+  coachAlsoTrains?: boolean;
   createdAt: string;
   updatedAt?: string;
 }
@@ -3538,6 +3542,42 @@ export function canSyncWorkoutsToCloud(
     return user.guardianConsent === true;
   }
   return true;
+}
+
+export async function chooseUserRole(
+  user: FirestoreUserDoc,
+  nextRole: AccountRole,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<FirestoreUserDoc> {
+  const ownsClubs = (user.ownedClubIds ?? []).length > 0;
+  if (user.role === 'coach' && nextRole !== 'coach' && ownsClubs) {
+    throw new StoreAuthorizationError(
+      'You already own a club, so your account stays a coach account.',
+    );
+  }
+  const nowIso = new Date().toISOString();
+  const next: FirestoreUserDoc = {
+    ...user,
+    role: nextRole,
+    roleChosenAt: user.roleChosenAt || nowIso,
+    updatedAt: nowIso,
+  };
+  await backend.setUser(next);
+  return next;
+}
+
+export async function setCoachAlsoTrains(
+  user: FirestoreUserDoc,
+  coachAlsoTrains: boolean,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<FirestoreUserDoc> {
+  const next: FirestoreUserDoc = {
+    ...user,
+    coachAlsoTrains: Boolean(coachAlsoTrains),
+    updatedAt: new Date().toISOString(),
+  };
+  await backend.setUser(next);
+  return next;
 }
 
 export async function updateUserAgeGroup(
