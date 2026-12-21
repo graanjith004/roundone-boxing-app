@@ -80,6 +80,10 @@ import {
 } from './config/pricing';
 import { parseJoinInviteFromLocation } from './lib/clubInvites';
 import { PILOT_MODE } from './config/pilot';
+import {
+  hasAcceptedHealthDisclaimerToday,
+  markHealthDisclaimerAcceptedToday,
+} from './lib/healthDisclaimerDaily';
 import { applyPilotAiTrial } from './lib/aiTrial';
 import { isPilotApprovedClub } from './lib/pilotClubs';
 import {
@@ -336,6 +340,15 @@ export const App: React.FC<AppProps> = ({
   const [stance, setStance] = useState<Stance>(() => loadStance());
   const [activityVersion, setActivityVersion] = useState<number>(0);
   const [healthAccepted, setHealthAccepted] = useState<boolean>(false);
+  const handleAcceptHealth = () => {
+    markHealthDisclaimerAcceptedToday(authUser?.uid ?? null);
+    setHealthAccepted(true);
+  };
+  useEffect(() => {
+    if (authUser?.uid && hasAcceptedHealthDisclaimerToday(authUser.uid)) {
+      setHealthAccepted(true);
+    }
+  }, [authUser?.uid]);
   const [consentPromptClub, setConsentPromptClub] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState<boolean>(() => initialIsAdmin === true);
   const [clubNotice, setClubNotice] = useState<string | null>(null);
@@ -945,7 +958,7 @@ export const App: React.FC<AppProps> = ({
         onGoogleSignIn={handleGoogleSignIn}
         onGoogleRedirectSignIn={handleGoogleRedirectSignIn}
         healthAccepted={healthAccepted}
-        onAcceptHealth={() => setHealthAccepted(true)}
+        onAcceptHealth={handleAcceptHealth}
         authError={authError}
         language={language}
       />
@@ -1383,7 +1396,7 @@ export const App: React.FC<AppProps> = ({
             gearMode={gearMode}
             onChangeGearMode={handleChangeGearMode}
             healthAccepted={healthAccepted}
-            onAcceptHealth={() => setHealthAccepted(true)}
+            onAcceptHealth={handleAcceptHealth}
             onRoundScored={handleRoundScoredInWorkout}
             onWorkoutSaved={handleWorkoutSaved}
             onWorkoutActiveChange={setInActiveWorkout}
@@ -1404,7 +1417,7 @@ export const App: React.FC<AppProps> = ({
             aiReviewsRemaining={aiReviewStatus.remaining}
             userName={userName || authUser.name}
             healthAccepted={healthAccepted}
-            onAcceptHealth={() => setHealthAccepted(true)}
+            onAcceptHealth={handleAcceptHealth}
             onFinishRound={handleFinishRound}
             onOpenPlans={() => handleSelectTab('plans')}
             onBackHome={() => handleSelectTab('home')}

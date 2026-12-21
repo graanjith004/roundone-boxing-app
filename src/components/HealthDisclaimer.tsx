@@ -153,7 +153,7 @@ export const HealthDisclaimer: React.FC<HealthDisclaimerProps> = ({
       </ul>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
-          <ShieldCheck size={14} color="#16a34a" /> Asked every session for your safety.
+          <ShieldCheck size={14} color="#16a34a" /> Asked once a day for your safety.
         </span>
         <button
           type="button"

@@ -77,6 +77,9 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
     } catch (err) {
       if (attemptRef.current === attemptId) {
         const formatted = formatFirebaseAuthError(err, language);
+        if (formatted.code !== 'auth/popup-closed-by-user' && formatted.code !== 'auth/cancelled-popup-request') {
+          console.error('[RoundOne Auth] Sign-in error:', formatted.code, err);
+        }
         setLocalError(formatted.message ? formatted : null);
       }
     } finally {
@@ -105,6 +108,9 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
     } catch (err) {
       if (attemptRef.current === attemptId) {
         const formatted = formatFirebaseAuthError(err, language);
+        if (formatted.code !== 'auth/popup-closed-by-user' && formatted.code !== 'auth/cancelled-popup-request') {
+          console.error('[RoundOne Auth] Sign-in error:', formatted.code, err);
+        }
         setLocalError(formatted.message ? formatted : null);
       }
     } finally {
@@ -237,6 +243,16 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
               }}
             >
               <span>{errorToShow.message}</span>
+              {errorToShow.code &&
+                errorToShow.code !== 'auth/popup-closed-by-user' &&
+                errorToShow.code !== 'auth/cancelled-popup-request' && (
+                  <span
+                    data-testid="auth-error-code"
+                    style={{ fontSize: '10px', fontWeight: 600, color: '#64748b' }}
+                  >
+                    Code: {errorToShow.code}
+                  </span>
+                )}
               {errorToShow.canRetry && (
                 <button
                   type="button"
