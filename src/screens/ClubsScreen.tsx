@@ -46,6 +46,7 @@ import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
 import { ClubPageDetails } from '../components/pilot/ClubPageDetails';
 import { SoftTrimVideoPlayer } from '../components/pilot/SoftTrimVideoPlayer';
 import { StudentFeeCard } from '../components/pilot/StudentFeeCard';
+import { StudentRequestsCard } from '../components/pilot/StudentRequestsCard';
 import { PILOT_CLUB_FULL_MESSAGE, isClubFull, isClubVerified } from '../lib/pilotClubs';
 import {
   applyPreservesPitch,
@@ -1516,6 +1517,16 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
               clubId={currentClub.id}
               clubName={currentClub.name}
               studentUid={authUserId ?? 'local-user'}
+            />
+          )}
+
+          {/* Student Sparring & Video Review Requests (Part 9 & 10) */}
+          {membership && membership.clubId === currentClub.id && (
+            <StudentRequestsCard
+              clubId={currentClub.id}
+              studentUid={authUserId ?? 'local-user'}
+              studentName="Student"
+              batchOptions={(currentClub.batches ?? []).map((b) => `${b.days} ${b.from}${b.to ? `-${b.to}` : ''}`)}
             />
           )}
 

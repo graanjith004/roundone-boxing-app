@@ -39,6 +39,7 @@ import { SoftTrimVideoPlayer } from '../components/pilot/SoftTrimVideoPlayer';
 import { QrCodeCard } from '../components/pilot/QrCodeCard';
 import { CoachAttendanceCard } from '../components/pilot/CoachAttendanceCard';
 import { CoachFeesPanel } from '../components/pilot/CoachFeesPanel';
+import { CoachRequestsPanel } from '../components/pilot/CoachRequestsPanel';
 import { buildClubJoinLink } from '../lib/clubInvites';
 import { formatSecondsToMmSs, parseMmSsToSeconds, resolveVideoTrim } from '../lib/videoTrim';
 import { CLUB_PENDING_MESSAGE, isClubVerified } from '../lib/pilotClubs';
@@ -1018,6 +1019,8 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
               clubPageLink={buildClubJoinLink(getAppBaseUrl(), selectedClub.id)}
             />
           )}
+
+          {selectedClub && <CoachRequestsPanel clubId={selectedClub.id} />}
 
           {/* Club Plan Card (hidden pricing during beta/pilot mode) */}
           {selectedClub && isSelectedOwner && (() => {
