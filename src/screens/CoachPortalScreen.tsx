@@ -34,6 +34,7 @@ import {
 } from '../lib/clubStore';
 import { CoachMovePlayer } from '../components/CoachMovePlayer';
 import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
+import { ClubPageEditor, type ClubPageFieldsUpdate } from '../components/pilot/ClubPageEditor';
 import { CLUB_PENDING_MESSAGE, isClubVerified } from '../lib/pilotClubs';
 import {
   CLUB_PLAN_MAX_STUDENTS,
@@ -970,6 +971,25 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
             >
               No owned club found yet.
             </div>
+          )}
+
+          {selectedClub && (
+            <ClubPageEditor
+              club={selectedClub}
+              disabled={!canEditSelected}
+              onSave={async (fields: ClubPageFieldsUpdate) => {
+                setErrorMsg(null);
+                setToast(null);
+                try {
+                  const updated = await updateOwnedClub(resolvedActor, selectedClub.id, fields, storeBackend);
+                  setClubs((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+                  setToast(`Saved club page for ${updated.name}.`);
+                  onStoreChanged?.();
+                } catch (err) {
+                  setErrorMsg(formatFirestoreActionError(err, 'update_club'));
+                }
+              }}
+            />
           )}
 
           {/* Club Plan Card (hidden pricing during beta/pilot mode) */}

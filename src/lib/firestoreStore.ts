@@ -59,6 +59,11 @@ import {
   PILOT_CLUB_CAP_MESSAGE,
   countApprovedPilotClubs,
 } from './pilotClubs';
+import {
+  normalizeClubBatches,
+  normalizeImageLink,
+  sanitizeClubBio,
+} from './clubPage';
 
 // Note: Direct video file upload requires Firebase Storage on the Blaze plan, which is not enabled.
 
@@ -2353,7 +2358,17 @@ export async function redeemClubClaimCode(
 export async function updateOwnedClub(
   actor: FirestoreUserDoc,
   clubId: string,
-  updates: Partial<CreateCoachClubInput> & { schedule?: ClubScheduleSlot[] },
+  updates: Partial<CreateCoachClubInput> & {
+    schedule?: ClubScheduleSlot[];
+    coverUrl?: string | null;
+    coachPhotoUrl?: string | null;
+    bio?: string | null;
+    batches?: ClubBatch[];
+    address?: string;
+    mapsUrl?: string | null;
+    whatsappEnabled?: boolean;
+    whatsappNumber?: string | null;
+  },
   backend: StoreBackend = getDefaultStoreBackend(),
 ): Promise<FirestoreClubDoc> {
   if (actor.role !== 'coach') {
@@ -2385,6 +2400,20 @@ export async function updateOwnedClub(
       updates.tagline !== undefined
         ? updates.tagline.trim().slice(0, 120) || club.tagline
         : club.tagline,
+    ...(updates.address !== undefined ? { address: updates.address.trim().slice(0, 200) } : {}),
+    ...(updates.coverUrl !== undefined ? { coverUrl: normalizeImageLink(updates.coverUrl) } : {}),
+    ...(updates.coachPhotoUrl !== undefined
+      ? { coachPhotoUrl: normalizeImageLink(updates.coachPhotoUrl) }
+      : {}),
+    ...(updates.bio !== undefined ? { bio: sanitizeClubBio(updates.bio) } : {}),
+    ...(updates.batches !== undefined ? { batches: normalizeClubBatches(updates.batches) } : {}),
+    ...(updates.mapsUrl !== undefined ? { mapsUrl: updates.mapsUrl?.trim().slice(0, 300) || null } : {}),
+    ...(updates.whatsappEnabled !== undefined
+      ? { whatsappEnabled: Boolean(updates.whatsappEnabled) }
+      : {}),
+    ...(updates.whatsappNumber !== undefined
+      ? { whatsappNumber: updates.whatsappNumber?.trim().slice(0, 24) || null }
+      : {}),
     ...(resolvedSchedule !== undefined ? { schedule: resolvedSchedule } : {}),
     updatedAt: new Date().toISOString(),
   });

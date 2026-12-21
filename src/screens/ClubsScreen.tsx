@@ -43,6 +43,7 @@ import {
 import { WorkoutRecord, saveWorkout } from '../lib/activity';
 import { CoachMovePlayer } from '../components/CoachMovePlayer';
 import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
+import { ClubPageDetails } from '../components/pilot/ClubPageDetails';
 import { isClubVerified } from '../lib/pilotClubs';
 import {
   applyPreservesPitch,
@@ -800,6 +801,9 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
             ))}
           </div>
         )}
+
+        {/* Club page details (Part 4: cover, coach photo, bio, timings, Maps, WhatsApp) */}
+        <ClubPageDetails club={currentClub} />
       </div>
 
       {/* Membership Banner or Join CTA */}

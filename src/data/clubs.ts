@@ -360,6 +360,12 @@ export const LIMITLESS_BOXING_CLUB: BoxingClub = {
   area: 'Anna Nagar West',
   city: 'Chennai',
   address: '6th Avenue, Anna Nagar West, Chennai, Tamil Nadu 600040',
+  bio: 'Limitless Boxing in Anna Nagar West, Chennai — structured fundamentals, double-leg footwork, straight 1-2 combos, lead hook pivots, and controlled technical sparring.',
+  batches: [
+    { days: 'Mon · Wed · Fri', from: '7:00 AM', to: '8:30 AM' },
+    { days: 'Tue · Thu', from: '7:00 PM', to: '8:30 PM' },
+    { days: 'Saturday', from: '7:30 AM', to: '9:00 AM' },
+  ],
   distanceKm: 0.8,
   rating: 4.9,
   reviewCount: 0,
