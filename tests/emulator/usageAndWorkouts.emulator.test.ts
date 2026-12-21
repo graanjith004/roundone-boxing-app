@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { collectionGroup, deleteDoc, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import {
+  approveClubAsOwner,
   clearEmulatorData,
   cleanupPersonaClients,
   createPersonaClient,
@@ -67,6 +68,7 @@ describe('Firestore Rules — Usage Days & Workouts Security (Emulator)', () => 
       },
       coach.backend,
     );
+    await approveClubAsOwner(club as unknown as Record<string, unknown> & { id: string });
 
     const studentA = await createPersonaClient('studentA', 'studenta@roundone.test', 'Student A');
     let studentAUser = await syncUserOnSignIn(studentA.authSummary, studentA.backend);

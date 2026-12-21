@@ -25,6 +25,7 @@ import {
   updateOwnedClub,
 } from '../../src/lib/firestoreStore';
 import {
+  approveClubAsOwner,
   cleanupPersonaClients,
   clearEmulatorData,
   createPersonaClient,
@@ -137,6 +138,7 @@ describe('Firebase Emulator: Bugs 1-8 & Acceptance Checklist (real firestore.rul
       },
       coachClient.backend,
     );
+    await approveClubAsOwner(club as unknown as Record<string, unknown> & { id: string });
 
     // Existing student signs in BEFORE being invited
     const existingStudentClient = await createPersonaClient('stud-existing', 'existing@test.com', 'Existing Boxer');
@@ -186,6 +188,7 @@ describe('Firebase Emulator: Bugs 1-8 & Acceptance Checklist (real firestore.rul
       },
       coachClient.backend,
     );
+    await approveClubAsOwner(club as unknown as Record<string, unknown> & { id: string });
 
     const waInvite = await createClubInviteAsCoach(
       coachUser,
@@ -377,6 +380,7 @@ describe('Firebase Emulator: Bugs 1-8 & Acceptance Checklist (real firestore.rul
       },
       coachClient.backend,
     );
+    await approveClubAsOwner(club as unknown as Record<string, unknown> & { id: string });
     await inviteStudentByEmailAsCoach(coachUser, club.id, 'monstud@test.com', coachClient.backend);
 
     const studClient = await createPersonaClient('stud7', 'monstud@test.com', 'Monitor Student');
@@ -414,6 +418,7 @@ describe('Firebase Emulator: Bugs 1-8 & Acceptance Checklist (real firestore.rul
       { name: 'Club A', area: 'Area A', openHours: '6-9', monthlyFeeInr: 500, tagline: 'A' },
       coachA.backend,
     );
+    await approveClubAsOwner(clubA as unknown as Record<string, unknown> & { id: string });
 
     const coachB = await createPersonaClient('coachb', 'coachb@test.com', 'Coach B');
     const coachB0 = await syncUserOnSignIn(coachB.authSummary, coachB.backend);
@@ -422,6 +427,7 @@ describe('Firebase Emulator: Bugs 1-8 & Acceptance Checklist (real firestore.rul
       { name: 'Club B', area: 'Area B', openHours: '6-9', monthlyFeeInr: 500, tagline: 'B' },
       coachB.backend,
     );
+    await approveClubAsOwner(clubB as unknown as Record<string, unknown> & { id: string });
 
     await inviteStudentByEmailAsCoach(coachAUser, clubA.id, 'mover@test.com', coachA.backend);
     const stud = await createPersonaClient('mover', 'mover@test.com', 'Mover');
@@ -473,6 +479,7 @@ describe('Firebase Emulator: Bugs 1-8 & Acceptance Checklist (real firestore.rul
       { name: 'Toggle Gym', area: 'OMR', openHours: '6-9', monthlyFeeInr: 700, tagline: 'Toggle' },
       coach.backend,
     );
+    await approveClubAsOwner(club as unknown as Record<string, unknown> & { id: string });
 
     const disabled = await disableClub(
       coachUser,
@@ -618,6 +625,7 @@ describe('Firebase Emulator: Bugs 1-8 & Acceptance Checklist (real firestore.rul
       { name: 'Leave Gym', area: 'Porur', openHours: '6-9', monthlyFeeInr: 800, tagline: 'Leave' },
       coach.backend,
     );
+    await approveClubAsOwner(club as unknown as Record<string, unknown> & { id: string });
     await inviteStudentByEmailAsCoach(coachUser, club.id, 'leaver@test.com', coach.backend);
 
     const stud = await createPersonaClient('leaver', 'leaver@test.com', 'Leaver');

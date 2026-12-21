@@ -26,7 +26,13 @@ service cloud.firestore {
     }
 
     function isClubDataActive(data) {
-      return !('status' in data) || data.status != 'disabled';
+      return !('status' in data) || data.status == 'active';
+    }
+
+    function isPilotApprovedClub(clubId) {
+      return exists(/databases/$(database)/documents/clubs/$(clubId)) &&
+        isClubDataActive(clubDoc(clubId)) &&
+        clubDoc(clubId).pilotApproved == true;
     }
 
     function isClubActive(clubId) {
@@ -107,7 +113,10 @@ service cloud.firestore {
       return isSignedIn() &&
         existsAfter(/databases/$(database)/documents/clubs/$(clubId)) &&
         getAfter(/databases/$(database)/documents/clubs/$(clubId)).data.ownerUid == request.auth.uid &&
-        isClubDataActive(getAfter(/databases/$(database)/documents/clubs/$(clubId)).data);
+        (
+          isClubDataActive(getAfter(/databases/$(database)/documents/clubs/$(clubId)).data) ||
+          getAfter(/databases/$(database)/documents/clubs/$(clubId)).data.status == 'pending'
+        );
     }
 
     function userDoc(uid) {
@@ -252,7 +261,10 @@ service cloud.firestore {
       );
       let joiningClub = request.resource.data.primaryClubId != null;
       let joinAuthOk = !joiningClub || isCoach || (
-        hasAcceptedCodeInvite(request.resource.data.primaryClubId, request.resource.data.joinedInviteCode) &&
+        (
+          isPilotApprovedClub(request.resource.data.primaryClubId) ||
+          hasAcceptedCodeInvite(request.resource.data.primaryClubId, request.resource.data.joinedInviteCode)
+        ) &&
         existsAfter(/databases/$(database)/documents/clubs/$(request.resource.data.primaryClubId)/members/$(uid))
       );
       return subOk && trialOk && singleHomeClubOk && joinAuthOk;
@@ -316,6 +328,7 @@ service cloud.firestore {
       let joiningNewClub = changingClub && request.resource.data.primaryClubId != null;
       let joinAuthOk = !joiningNewClub || isCoach || (
         (
+          isPilotApprovedClub(request.resource.data.primaryClubId) ||
           (('isSubscribed' in resource.data) && resource.data.isSubscribed == true) ||
           hasAcceptedCodeInvite(request.resource.data.primaryClubId, request.resource.data.joinedInviteCode) ||
           hasOwnerInvite(request.resource.data.primaryClubId)
@@ -335,7 +348,7 @@ service cloud.firestore {
         isAdmin() ||
         isClubOwner(clubId) ||
         isExistingMember(clubId, request.auth.uid) ||
-        (isClubActive(clubId) && (clubId == 'limitless-boxing' || hasOwnerInvite(clubId)))
+        (isClubActive(clubId) && (clubId == 'limitless-boxing' || clubDoc(clubId).pilotApproved == true || hasOwnerInvite(clubId)))
       );
     }
 
@@ -402,6 +415,39 @@ service cloud.firestore {
     match /admins/{adminUid} {
       allow read: if isSelf(adminUid);
       allow create, update, delete: if false;
+    }
+
+    // Pilot club approval counter (Part 3: max 5 approved pilot clubs)
+    match /pilotStats/{statId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() &&
+        statId == 'clubs' &&
+        request.resource.data.approvedCount is int &&
+        request.resource.data.approvedCount >= 0 &&
+        request.resource.data.approvedCount <= 5;
+      allow delete: if false;
+    }
+
+    // Create-once club creation gift claim (Part 13)
+    match /clubGifts/{clubId} {
+      allow read: if isClubOwner(clubId) || isAdmin();
+      allow create: if isClubOwner(clubId) &&
+        request.resource.data.clubId == clubId &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.createdAt is string &&
+        request.resource.data.keys().hasOnly(['clubId', 'ownerUid', 'createdAt']);
+      allow update, delete: if isAdmin();
+    }
+
+    // Long-video upload job status (Part 14A)
+    match /coachUploads/{uploadId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.clubId is string &&
+        isClubOwner(request.resource.data.clubId) &&
+        request.resource.data.status == 'queued';
+      allow update, delete: if isAdmin();
     }
 
     // Create-once trial start record so deleting users/{uid} cannot restart the 30-day trial
@@ -472,7 +518,9 @@ service cloud.firestore {
         (clubId == 'limitless-boxing' && isAdmin()) ||
         (
           clubId != 'limitless-boxing' &&
-          (!('status' in request.resource.data) || request.resource.data.status == 'active') &&
+          request.resource.data.status == 'pending' &&
+          (!('pilotApproved' in request.resource.data) || request.resource.data.pilotApproved == false) &&
+          (!('verified' in request.resource.data) || request.resource.data.verified == false) &&
           request.resource.data.ownerUid == request.auth.uid &&
           (
             !('ownerEmails' in request.resource.data) ||
@@ -489,13 +537,29 @@ service cloud.firestore {
           canCreateAnotherClub(request.auth.uid)
         )
       );
-      allow update: if isAdmin() ||
+      allow update: if (
+        isAdmin() && (
+          !(request.resource.data.pilotApproved == true && (!('pilotApproved' in resource.data) || resource.data.pilotApproved != true)) ||
+          (
+            existsAfter(/databases/$(database)/documents/pilotStats/clubs) &&
+            getAfter(/databases/$(database)/documents/pilotStats/clubs).data.approvedCount is int &&
+            getAfter(/databases/$(database)/documents/pilotStats/clubs).data.approvedCount <= 5 &&
+            (
+              (!exists(/databases/$(database)/documents/pilotStats/clubs) &&
+                getAfter(/databases/$(database)/documents/pilotStats/clubs).data.approvedCount == 1) ||
+              (exists(/databases/$(database)/documents/pilotStats/clubs) &&
+                getAfter(/databases/$(database)/documents/pilotStats/clubs).data.approvedCount ==
+                  get(/databases/$(database)/documents/pilotStats/clubs).data.approvedCount + 1)
+            )
+          )
+        )
+      ) ||
         isClaimingClubWithValidCode(clubId) ||
         isMemberAdjustingStudentCount(clubId) ||
         isOwnerRemovingMemberCount(clubId) || (
         isClubOwnerData(resource.data) &&
         !request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['planStatus', 'pricePerMonthInr', 'trialEndsAt', 'trialEndsAtMs', 'studentCount']) &&
+          .hasAny(['planStatus', 'pricePerMonthInr', 'trialEndsAt', 'trialEndsAtMs', 'studentCount', 'verified', 'pilotApproved', 'approvedAt', 'approvedByUid', 'rejectedReason']) &&
         (
           clubId != 'limitless-boxing' ||
           (
@@ -518,8 +582,13 @@ service cloud.firestore {
           ) ||
           (
             !isClubDataActive(resource.data) &&
+            resource.data.status == 'disabled' &&
             resource.data.disabledBy == 'owner' &&
             request.resource.data.status == 'active'
+          ) ||
+          (
+            resource.data.status == 'pending' &&
+            request.resource.data.status == 'pending'
           )
         )
       );
@@ -527,7 +596,111 @@ service cloud.firestore {
 
       match /videos/{videoId} {
         allow read: if canReadClub(clubId);
-        allow create, update, delete: if isClubActive(clubId) && isClubOwner(clubId);
+        allow create, update: if (isClubActive(clubId) || clubDoc(clubId).status == 'pending') &&
+          isClubOwner(clubId) &&
+          (!('startSec' in request.resource.data) || request.resource.data.startSec == null || (request.resource.data.startSec is number && request.resource.data.startSec >= 0)) &&
+          (!('endSec' in request.resource.data) || request.resource.data.endSec == null || (request.resource.data.endSec is number && request.resource.data.endSec >= 0));
+        allow delete: if (isClubActive(clubId) || clubDoc(clubId).status == 'pending') && isClubOwner(clubId);
+      }
+
+      // Part 7: Attendance (coach only) & per-student monthly copy (student reads own only)
+      match /attendance/{dateId} {
+        allow read, write: if isClubOwner(clubId) || isAdmin();
+      }
+
+      match /attendanceByStudent/{entryId} {
+        allow read: if isClubOwner(clubId) || isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+        allow create, update, delete: if isClubOwner(clubId) || isAdmin();
+      }
+
+      // Part 8 & 9: Club settings (fees & requests; strict allow-list so no card/bank/PAN fields)
+      match /settings/{settingId} {
+        allow read: if isClubOwner(clubId) || isExistingMember(clubId, request.auth.uid) || isAdmin();
+        allow create, update: if (isClubOwner(clubId) || isAdmin()) && (
+          (
+            settingId == 'fees' &&
+            request.resource.data.keys().hasOnly(['monthlyFeeInr', 'upiId', 'payeeName', 'dueDay', 'updatedAt'])
+          ) ||
+          (
+            settingId == 'requests' &&
+            request.resource.data.keys().hasOnly(['sparringEnabled', 'reviewEnabled', 'cancellationRule', 'cancelWindowHours', 'updatedAt'])
+          )
+        );
+        allow delete: if isAdmin();
+      }
+
+      // Part 8: Monthly fee records (no card/bank/PAN fields)
+      match /fees/{feeId} {
+        allow read: if isClubOwner(clubId) || isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+        allow create, update: if request.resource.data.keys().hasOnly([
+          'id', 'uid', 'clubId', 'month', 'amountInr', 'status',
+          'studentSaidPaidAt', 'paidAt', 'paidDate', 'method', 'upiRef', 'receiptSerial', 'updatedAt'
+        ]) && (
+          isClubOwner(clubId) ||
+          isAdmin() ||
+          (
+            isSignedIn() &&
+            isExistingMember(clubId, request.auth.uid) &&
+            request.resource.data.uid == request.auth.uid &&
+            request.resource.data.clubId == clubId &&
+            request.resource.data.status == 'student_paid' &&
+            (resource == null || resource.data.status != 'paid')
+          )
+        );
+        allow delete: if isAdmin();
+      }
+
+      // Part 8: Receipt serial counter (strictly +1 only)
+      match /counters/{counterId} {
+        allow read: if isClubOwner(clubId) || isAdmin();
+        allow create: if isClubOwner(clubId) &&
+          counterId == 'receipts' &&
+          request.resource.data.count == 1;
+        allow update: if isClubOwner(clubId) &&
+          counterId == 'receipts' &&
+          request.resource.data.count is int &&
+          resource.data.count is int &&
+          request.resource.data.count == resource.data.count + 1;
+        allow delete: if isAdmin();
+      }
+
+      // Part 8: Immutable numbered receipts (only admin can update or delete)
+      match /receipts/{serial} {
+        allow read: if isClubOwner(clubId) || isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+        allow create: if isClubOwner(clubId) &&
+          request.resource.data.keys().hasOnly([
+            'serial', 'number', 'clubId', 'clubName', 'coachName', 'uid', 'studentName',
+            'month', 'amountInr', 'method', 'upiRef', 'paidDate', 'createdAt', 'note'
+          ]) &&
+          request.resource.data.clubId == clubId &&
+          existsAfter(/databases/$(database)/documents/clubs/$(clubId)/counters/receipts) &&
+          request.resource.data.number == getAfter(/databases/$(database)/documents/clubs/$(clubId)/counters/receipts).data.count;
+        allow update, delete: if isAdmin();
+      }
+
+      // Part 9: Sparring & video review requests
+      match /requests/{reqId} {
+        allow read: if isClubOwner(clubId) || isAdmin() || (isSignedIn() && resource.data.studentUid == request.auth.uid);
+        allow create: if isSignedIn() &&
+          isExistingMember(clubId, request.auth.uid) &&
+          request.resource.data.clubId == clubId &&
+          request.resource.data.studentUid == request.auth.uid &&
+          request.resource.data.status == 'requested' &&
+          (
+            request.resource.data.type != 'sparring' ||
+            (request.resource.data.waiverVersion is string && request.resource.data.waiverAcceptedAt is string)
+          );
+        allow update: if isAdmin() || (
+          isClubOwner(clubId) &&
+          request.resource.data.studentUid == resource.data.studentUid &&
+          request.resource.data.status in ['confirmed', 'declined', 'done', 'no_show']
+        ) || (
+          isSignedIn() &&
+          resource.data.studentUid == request.auth.uid &&
+          request.resource.data.studentUid == resource.data.studentUid &&
+          request.resource.data.status in ['cancelled', 'late_cancel']
+        );
+        allow delete: if isAdmin();
       }
 
       match /invites/{inviteId} {
@@ -591,6 +764,7 @@ service cloud.firestore {
               (!exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
                 canSwitchHomeClubData(userDoc(request.auth.uid))) &&
               (
+                isPilotApprovedClub(clubId) ||
                 hasActiveSubscription() ||
                 hasAcceptedCodeInvite(clubId, request.resource.data.inviteCode) ||
                 hasOwnerInvite(clubId)

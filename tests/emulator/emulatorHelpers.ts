@@ -170,3 +170,7 @@ export async function writeDocAsOwner(
 export async function seedAdminDocAsOwner(uid: string): Promise<void> {
   await writeDocAsOwner(`admins/${uid}`, { uid, active: true });
 }
+
+export async function approveClubAsOwner(club: Record<string, unknown> & { id: string }): Promise<void> {
+  await writeDocAsOwner(`clubs/${club.id}`, { ...club, status: 'active', pilotApproved: true });
+}
