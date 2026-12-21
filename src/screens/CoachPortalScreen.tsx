@@ -35,6 +35,8 @@ import {
 import { CoachMovePlayer } from '../components/CoachMovePlayer';
 import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
 import { ClubPageEditor, type ClubPageFieldsUpdate } from '../components/pilot/ClubPageEditor';
+import { SoftTrimVideoPlayer } from '../components/pilot/SoftTrimVideoPlayer';
+import { formatSecondsToMmSs, parseMmSsToSeconds, resolveVideoTrim } from '../lib/videoTrim';
 import { CLUB_PENDING_MESSAGE, isClubVerified } from '../lib/pilotClubs';
 import {
   CLUB_PLAN_MAX_STUDENTS,
@@ -233,6 +235,9 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
   const [videoLevel, setVideoLevel] = useState<'Beginner' | 'Intermediate' | 'All Levels'>('Beginner');
   const [videoCategory, setVideoCategory] = useState<ClubVideoCategory>('Technique');
   const [videoMinutes, setVideoMinutes] = useState('5');
+  const [videoStartText, setVideoStartText] = useState('');
+  const [videoEndText, setVideoEndText] = useState('');
+  const [showTrimPreview, setShowTrimPreview] = useState(false);
   const [videoError, setVideoError] = useState<string | null>(null);
 
   // Student invite & removal confirmation state
@@ -401,6 +406,9 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
     setVideoError(null);
     setToast(null);
     try {
+      const parsedStart = parseMmSsToSeconds(videoStartText);
+      const parsedEnd = parseMmSsToSeconds(videoEndText);
+      const trimCheck = resolveVideoTrim(parsedStart, parsedEnd);
       if (editingVideoId) {
         const updated = await updateClubVideoAsCoach(
           resolvedActor,
@@ -412,11 +420,13 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
             level: videoLevel,
             category: videoCategory,
             durationMin: Number(videoMinutes) || 5,
+            startSec: trimCheck.startSec,
+            endSec: trimCheck.endSec,
           },
           storeBackend,
         );
         setVideos((prev) => prev.map((v) => (v.id === updated.id ? updated : v)));
-        setToast(`Updated video "${updated.title}".`);
+        setToast(trimCheck.warning ? `Updated "${updated.title}". ${trimCheck.warning}` : `Updated video "${updated.title}".`);
       } else {
         const created = await addClubVideoAsCoach(
           resolvedActor,
@@ -427,16 +437,21 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
             level: videoLevel,
             category: videoCategory,
             durationMin: Number(videoMinutes) || 5,
+            startSec: trimCheck.startSec,
+            endSec: trimCheck.endSec,
           },
           storeBackend,
         );
         setVideos((prev) => [created, ...prev]);
-        setToast(`Added video "${created.title}".`);
+        setToast(trimCheck.warning ? `Added "${created.title}". ${trimCheck.warning}` : `Added video "${created.title}".`);
       }
       setEditingVideoId(null);
       setVideoTitle('');
       setVideoUrl('');
       setVideoMinutes('5');
+      setVideoStartText('');
+      setVideoEndText('');
+      setShowTrimPreview(false);
       onStoreChanged?.();
     } catch (err) {
       setVideoError(err instanceof Error ? err.message : 'Could not save video.');
@@ -1383,6 +1398,66 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
               />
             </div>
 
+            {/* Part 5: Soft trim start/end (mm:ss) + Preview */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '6px', alignItems: 'center' }}>
+              <input
+                type="text"
+                value={videoStartText}
+                onChange={(e) => setVideoStartText(e.target.value)}
+                placeholder="Start (mm:ss)"
+                aria-label="Trim start time"
+                data-testid="coach-video-start-input"
+                style={{ minHeight: '36px', borderRadius: '10px', border: '1px solid #dce3ee', padding: '0 8px', fontSize: '12px' }}
+              />
+              <input
+                type="text"
+                value={videoEndText}
+                onChange={(e) => setVideoEndText(e.target.value)}
+                placeholder="End (mm:ss)"
+                aria-label="Trim end time"
+                data-testid="coach-video-end-input"
+                style={{ minHeight: '36px', borderRadius: '10px', border: '1px solid #dce3ee', padding: '0 8px', fontSize: '12px' }}
+              />
+              <button
+                type="button"
+                disabled={!videoUrl.trim()}
+                data-testid="coach-video-preview-trim-btn"
+                onClick={() => setShowTrimPreview((v) => !v)}
+                style={{
+                  minHeight: '36px',
+                  padding: '0 10px',
+                  borderRadius: '10px',
+                  border: '1px solid #c7d2fe',
+                  backgroundColor: '#eef2ff',
+                  color: '#2557ff',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  cursor: videoUrl.trim() ? 'pointer' : 'not-allowed',
+                }}
+              >
+                {showTrimPreview ? 'Hide preview' : 'Preview'}
+              </button>
+            </div>
+            {(() => {
+              const trimCheck = resolveVideoTrim(
+                parseMmSsToSeconds(videoStartText),
+                parseMmSsToSeconds(videoEndText),
+              );
+              return trimCheck.warning ? (
+                <div data-testid="coach-video-trim-warning" style={{ fontSize: '11px', fontWeight: 700, color: '#92400e' }}>
+                  {trimCheck.warning}
+                </div>
+              ) : null;
+            })()}
+            {showTrimPreview && videoUrl.trim() && (
+              <SoftTrimVideoPlayer
+                title={videoTitle || 'Preview'}
+                url={videoUrl.trim()}
+                startSec={parseMmSsToSeconds(videoStartText)}
+                endSec={parseMmSsToSeconds(videoEndText)}
+              />
+            )}
+
             <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
               {editingVideoId && (
                 <button
@@ -1481,6 +1556,8 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                           setEditingVideoId(v.id);
                           setVideoTitle(v.title);
                           setVideoUrl(v.url);
+                          setVideoStartText(formatSecondsToMmSs(v.startSec));
+                          setVideoEndText(formatSecondsToMmSs(v.endSec));
                           setVideoLevel(v.level);
                           setVideoCategory(v.category);
                           setVideoMinutes(String(v.durationMin));

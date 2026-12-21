@@ -74,6 +74,9 @@ export interface ClubTrainingVideo {
   sourceType?: 'clip' | 'youtube' | 'drive';
   /** Exact clip duration in seconds for short looping coach moves */
   durationSec?: number;
+  /** Soft-trim window in seconds (Part 5). */
+  startSec?: number | null;
+  endSec?: number | null;
   /** Source timestamp range in coach reference video */
   sourceTimestampLabel?: string;
   /** Common mistake to avoid for this move */

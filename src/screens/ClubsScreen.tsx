@@ -44,6 +44,7 @@ import { WorkoutRecord, saveWorkout } from '../lib/activity';
 import { CoachMovePlayer } from '../components/CoachMovePlayer';
 import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
 import { ClubPageDetails } from '../components/pilot/ClubPageDetails';
+import { SoftTrimVideoPlayer } from '../components/pilot/SoftTrimVideoPlayer';
 import { isClubVerified } from '../lib/pilotClubs';
 import {
   applyPreservesPitch,
@@ -357,21 +358,25 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
           }}
         >
           {ytEmbed ? (
-            <div style={{ position: 'relative', aspectRatio: '16 / 9', backgroundColor: '#111318' }}>
-              <iframe
-                src={ytEmbed}
+            <div style={{ padding: '10px' }} data-testid="club-youtube-embed">
+              <SoftTrimVideoPlayer
                 title={activeVideo.title}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                data-testid="club-youtube-embed"
-                style={{ width: '100%', height: '100%', border: 'none' }}
+                url={activeVideo.externalUrl ?? ytEmbed}
+                sourceType="youtube"
+                startSec={activeVideo.startSec}
+                endSec={activeVideo.endSec}
               />
             </div>
           ) : activeVideo.externalUrl ? (
-            <div style={{ padding: '20px', textAlign: 'center', backgroundColor: '#f8fafc' }}>
-              <p style={{ margin: '0 0 12px 0', fontSize: '13px', color: '#475569' }}>
-                This coach video opens in Google Drive.
-              </p>
+            <div style={{ padding: '12px', backgroundColor: '#f8fafc', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <SoftTrimVideoPlayer
+                title={activeVideo.title}
+                url={activeVideo.externalUrl}
+                sourceType={activeVideo.sourceType}
+                startSec={activeVideo.startSec}
+                endSec={activeVideo.endSec}
+                poster={activeVideo.poster}
+              />
               <a
                 href={activeVideo.externalUrl}
                 target="_blank"
@@ -380,13 +385,14 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
+                  justifyContent: 'center',
                   gap: '6px',
-                  minHeight: '42px',
-                  padding: '8px 16px',
-                  borderRadius: '12px',
+                  minHeight: '38px',
+                  padding: '6px 14px',
+                  borderRadius: '10px',
                   backgroundColor: '#2557ff',
                   color: '#ffffff',
-                  fontSize: '13px',
+                  fontSize: '12px',
                   fontWeight: 800,
                   textDecoration: 'none',
                 }}

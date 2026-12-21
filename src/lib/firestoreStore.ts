@@ -64,6 +64,7 @@ import {
   normalizeImageLink,
   sanitizeClubBio,
 } from './clubPage';
+import { resolveVideoTrim } from './videoTrim';
 
 // Note: Direct video file upload requires Firebase Storage on the Blaze plan, which is not enabled.
 
@@ -203,6 +204,9 @@ export interface FirestoreClubVideoDoc {
   level: 'Beginner' | 'Intermediate' | 'All Levels';
   category: ClubVideoCategory;
   durationMin: number;
+  /** Soft-trim window in seconds (Part 5). */
+  startSec?: number | null;
+  endSec?: number | null;
   createdAt: string;
   updatedAt?: string;
 }
@@ -288,6 +292,8 @@ export interface SaveClubVideoInput {
   level: 'Beginner' | 'Intermediate' | 'All Levels';
   category: ClubVideoCategory;
   durationMin: number;
+  startSec?: number | null;
+  endSec?: number | null;
 }
 
 export interface AtomicJoinClubParams {
@@ -747,6 +753,8 @@ export function toBoxingClubModel(
     frames: [],
     externalUrl: v.url,
     sourceType: v.sourceType,
+    startSec: typeof v.startSec === 'number' ? v.startSec : null,
+    endSec: typeof v.endSec === 'number' ? v.endSec : null,
   }));
 
   return {
@@ -2472,6 +2480,7 @@ export async function addClubVideoAsCoach(
     throw new Error(urlCheck.reason);
   }
 
+  const trim = resolveVideoTrim(input.startSec, input.endSec);
   const nowIso = new Date().toISOString();
   const video: FirestoreClubVideoDoc = {
     id: `vid-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -2482,6 +2491,8 @@ export async function addClubVideoAsCoach(
     level: input.level,
     category: input.category,
     durationMin: Math.max(1, Math.min(180, Math.round(input.durationMin || 5))),
+    startSec: trim.startSec,
+    endSec: trim.endSec,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -2519,6 +2530,7 @@ export async function updateClubVideoAsCoach(
     throw new Error(urlCheck.reason);
   }
 
+  const trim = resolveVideoTrim(input.startSec, input.endSec);
   const updated: FirestoreClubVideoDoc = {
     ...existing,
     title,
@@ -2527,6 +2539,8 @@ export async function updateClubVideoAsCoach(
     level: input.level,
     category: input.category,
     durationMin: Math.max(1, Math.min(180, Math.round(input.durationMin || existing.durationMin))),
+    startSec: trim.startSec,
+    endSec: trim.endSec,
     updatedAt: new Date().toISOString(),
   };
 
