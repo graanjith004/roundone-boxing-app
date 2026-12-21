@@ -42,6 +42,8 @@ import {
 } from '../lib/firestoreStore';
 import { WorkoutRecord, saveWorkout } from '../lib/activity';
 import { CoachMovePlayer } from '../components/CoachMovePlayer';
+import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
+import { isClubVerified } from '../lib/pilotClubs';
 import {
   applyPreservesPitch,
   loadCoachSoundPreference,
@@ -121,10 +123,10 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   onOpenCreateClub,
   pilotMode = PILOT_MODE,
 }) => {
-  // Normal users see ONLY active clubs (Limitless Boxing + any active club a coach invited them to).
+  // Normal users see ONLY active clubs (Limitless Boxing + approved pilot clubs + any active club they belong to).
   const accessibleClubs = useMemo(() => {
     const source = availableClubs !== undefined ? availableClubs : [LIMITLESS_BOXING_CLUB];
-    return source.filter((c) => c.status !== 'disabled');
+    return source.filter((c) => c.status !== 'disabled' && c.status !== 'pending' && c.status !== 'rejected');
   }, [availableClubs]);
 
   const defaultClubId =
@@ -723,9 +725,12 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
             >
               {isMember ? 'YOUR CLUB' : 'BOXING CLUB'}
             </span>
-            <h1 style={{ margin: '2px 0 0 0', fontSize: '23px', fontWeight: 900, color: '#111318', letterSpacing: '-0.02em' }}>
-              {currentClub.name}
-            </h1>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '2px' }}>
+              <h1 style={{ margin: 0, fontSize: '23px', fontWeight: 900, color: '#111318', letterSpacing: '-0.02em' }}>
+                {currentClub.name}
+              </h1>
+              {isClubVerified(currentClub) && <VerifiedBadge testId="club-page-verified-badge" />}
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
               <MapPin size={13} color="#2557ff" style={{ flexShrink: 0 }} />
               <span>
@@ -784,9 +789,13 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
                   backgroundColor: '#f8fafc',
                   border: '1px solid #e2e8f0',
                   color: '#111318',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
                 }}
               >
                 Coach {coach.name}
+                {isClubVerified(currentClub) && <VerifiedBadge compact testId={`coach-verified-badge-${coach.name}`} />}
               </span>
             ))}
           </div>

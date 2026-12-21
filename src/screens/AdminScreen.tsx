@@ -20,14 +20,20 @@ import {
   FirestoreWorkoutDoc,
   StoreBackend,
   addLimitlessOwnerEmailAsAdmin,
+  approvePilotClubAsAdmin,
   createClubClaimCodeAsAdmin,
   disableClub,
   enableClub,
   getDefaultStoreBackend,
+  rejectPilotClubAsAdmin,
   removeLimitlessOwnerEmailAsAdmin,
   removeStudentFromClubAsCoach,
   seedLimitlessBoxingClubAsAdmin,
+  setClubVerifiedAsAdmin,
 } from '../lib/firestoreStore';
+import { PILOT_MAX_CLUBS } from '../config/pilot';
+import { countApprovedPilotClubs, isClubVerified } from '../lib/pilotClubs';
+import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
 import { formatShortUtcDate } from '../lib/clubInvites';
 import { addDaysToDateKey, toLocalDateKey } from '../lib/activity';
 import { UsageDayDoc, createEmptyHoursArray, roundUsageMinutes } from '../lib/usageTimer';
@@ -378,6 +384,47 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       setErrorMsg(err instanceof Error ? err.message : 'Could not enable club.');
     }
   };
+
+  const handleApprovePilotClub = async (club: FirestoreClubDoc) => {
+    setErrorMsg(null);
+    setToast(null);
+    try {
+      const updated = await approvePilotClubAsAdmin(user, club.id, storeBackend);
+      upsertClubInState(updated);
+      setToast(`Approved ${updated.name} for the pilot.`);
+      onClubsChanged?.();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not approve club.');
+    }
+  };
+
+  const handleRejectPilotClub = async (club: FirestoreClubDoc) => {
+    setErrorMsg(null);
+    setToast(null);
+    try {
+      const updated = await rejectPilotClubAsAdmin(user, club.id, reasonByClub[club.id] ?? '', storeBackend);
+      upsertClubInState(updated);
+      setToast(`Rejected ${updated.name}.`);
+      onClubsChanged?.();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not reject club.');
+    }
+  };
+
+  const handleToggleVerified = async (club: FirestoreClubDoc) => {
+    setErrorMsg(null);
+    setToast(null);
+    try {
+      const updated = await setClubVerifiedAsAdmin(user, club.id, !club.verified, storeBackend);
+      upsertClubInState(updated);
+      setToast(updated.verified ? `Marked ${updated.name} as Verified by RoundOne.` : `Removed Verified badge from ${updated.name}.`);
+      onClubsChanged?.();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not update Verified status.');
+    }
+  };
+
+  const approvedPilotCount = countApprovedPilotClubs(clubs);
 
   const handleToggleMembers = async (clubId: string) => {
     if (expandedClubId === clubId) {
@@ -743,6 +790,168 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
               )}
             </div>
           </>
+        )}
+      </section>
+
+      {/* Pilot Clubs Approval & Verification (Part 3) */}
+      <section
+        data-testid="admin-pilot-clubs"
+        style={{
+          backgroundColor: '#ffffff',
+          border: '1px solid #dbe4ff',
+          borderRadius: '20px',
+          padding: '16px',
+          marginBottom: '14px',
+          boxShadow: '0 8px 22px rgba(37, 87, 255, 0.06)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+          <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 900, color: '#111318' }}>
+            Pilot clubs
+          </h2>
+          <span
+            data-testid="pilot-approved-count"
+            style={{
+              fontSize: '11px',
+              fontWeight: 800,
+              padding: '3px 9px',
+              borderRadius: '999px',
+              backgroundColor: approvedPilotCount >= PILOT_MAX_CLUBS ? '#fef2f2' : '#eff6ff',
+              color: approvedPilotCount >= PILOT_MAX_CLUBS ? '#b91c1c' : '#1d4ed8',
+            }}
+          >
+            {approvedPilotCount} / {PILOT_MAX_CLUBS} pilot clubs approved
+          </span>
+        </div>
+
+        {clubs.length === 0 ? (
+          <div style={{ fontSize: '12px', color: '#64748b' }}>No clubs yet.</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {clubs.map((c) => {
+              const status = c.status ?? 'active';
+              const isApproved = c.pilotApproved === true && status === 'active';
+              const isVerified = isClubVerified(c);
+              const capReached = approvedPilotCount >= PILOT_MAX_CLUBS && !c.pilotApproved;
+              return (
+                <div
+                  key={`pilot-${c.id}`}
+                  data-testid={`admin-pilot-club-${c.id}`}
+                  style={{
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '12px',
+                    padding: '10px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                    backgroundColor: status === 'pending' ? '#fffbeb' : '#f8fafc',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: '13px', color: '#111318' }}>{c.name}</strong>
+                      {isVerified && <VerifiedBadge compact testId={`admin-verified-badge-${c.id}`} />}
+                    </div>
+                    <span
+                      data-testid={`admin-pilot-status-${c.id}`}
+                      style={{
+                        fontSize: '10px',
+                        fontWeight: 900,
+                        textTransform: 'uppercase',
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        backgroundColor:
+                          status === 'pending'
+                            ? '#fef3c7'
+                            : status === 'rejected'
+                              ? '#fee2e2'
+                              : isApproved
+                                ? '#dcfce7'
+                                : '#e2e8f0',
+                        color:
+                          status === 'pending'
+                            ? '#92400e'
+                            : status === 'rejected'
+                              ? '#991b1b'
+                              : isApproved
+                                ? '#166534'
+                                : '#475569',
+                      }}
+                    >
+                      {isApproved ? 'approved' : status}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    {!isApproved && status !== 'disabled' && (
+                      <button
+                        type="button"
+                        data-testid={`admin-approve-club-${c.id}`}
+                        disabled={capReached}
+                        onClick={() => void handleApprovePilotClub(c)}
+                        style={{
+                          minHeight: '32px',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          border: 'none',
+                          backgroundColor: capReached ? '#cbd5e1' : '#16a34a',
+                          color: '#ffffff',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          cursor: capReached ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        Approve
+                      </button>
+                    )}
+                    {status === 'pending' && (
+                      <button
+                        type="button"
+                        data-testid={`admin-reject-club-${c.id}`}
+                        onClick={() => void handleRejectPilotClub(c)}
+                        style={{
+                          minHeight: '32px',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          border: '1px solid #fecaca',
+                          backgroundColor: '#fff1f2',
+                          color: '#b91c1c',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Reject
+                      </button>
+                    )}
+                    <label
+                      style={{
+                        marginLeft: 'auto',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        fontSize: '11px',
+                        fontWeight: 800,
+                        color: '#334155',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(c.verified)}
+                        data-testid={`admin-verify-toggle-${c.id}`}
+                        onChange={() => void handleToggleVerified(c)}
+                      />
+                      Verified
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )}
       </section>
 

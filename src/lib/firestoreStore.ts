@@ -52,6 +52,13 @@ import {
   clearUsageCheckpoint,
   mergeVisitIntoUsageDay,
 } from './usageTimer';
+import { PILOT_MAX_CLUBS, PILOT_MODE } from '../config/pilot';
+import {
+  CLUB_NOT_OPEN_MESSAGE,
+  CLUB_PENDING_JOIN_MESSAGE,
+  PILOT_CLUB_CAP_MESSAGE,
+  countApprovedPilotClubs,
+} from './pilotClubs';
 
 // Note: Direct video file upload requires Firebase Storage on the Blaze plan, which is not enabled.
 
@@ -339,6 +346,12 @@ export interface StoreBackend {
   ): Promise<void>;
   listClubsForUser(user: FirestoreUserDoc): Promise<FirestoreClubDoc[]>;
   listAllClubs(): Promise<FirestoreClubDoc[]>;
+  getPilotApprovedCount(): Promise<number>;
+  approvePilotClubAtomic(
+    club: FirestoreClubDoc,
+    nextApprovedCount: number,
+    nowIso: string,
+  ): Promise<void>;
 
   getClaimCode(code: string): Promise<FirestoreClaimCodeDoc | null>;
   setClaimCode(claim: FirestoreClaimCodeDoc): Promise<void>;
@@ -696,6 +709,8 @@ export function buildLimitlessClubSeedDoc(
     schedule: LIMITLESS_BOXING_CLUB.schedule,
     isPartnerClub: true,
     status: 'active',
+    pilotApproved: false,
+    verified: false,
     disabledBy: null,
     disabledByUid: null,
     disabledAt: null,
@@ -807,6 +822,7 @@ export function createMemoryStoreBackend(
   const sessions = new Map<string, Map<string, FirestoreSessionSummaryDoc>>();
   const usageDays = new Map<string, Map<string, UsageDayDoc>>();
   const workouts = new Map<string, Map<string, FirestoreWorkoutDoc>>();
+  let pilotApprovedCount = 0;
 
   for (const a of seedAdmins) {
     admins.set(a.uid, { ...a });
@@ -889,8 +905,14 @@ export function createMemoryStoreBackend(
       const result: FirestoreClubDoc[] = [];
       for (const c of clubs.values()) {
         const owner = isClubOwner(c, user);
-        const active = c.status !== 'disabled';
-        if (owner || (active && (c.id === LIMITLESS_BOXING_CLUB_ID || user.clubIds.includes(c.id)))) {
+        const active = !c.status || c.status === 'active';
+        if (
+          owner ||
+          (active &&
+            (c.pilotApproved === true ||
+              c.id === LIMITLESS_BOXING_CLUB_ID ||
+              user.clubIds.includes(c.id)))
+        ) {
           result.push(c);
         }
       }
@@ -898,6 +920,17 @@ export function createMemoryStoreBackend(
     },
     async listAllClubs() {
       return Array.from(clubs.values());
+    },
+    async getPilotApprovedCount() {
+      return Math.max(pilotApprovedCount, countApprovedPilotClubs(Array.from(clubs.values())));
+    },
+    async approvePilotClubAtomic(club, nextApprovedCount, _nowIso) {
+      assertNoUndefined(club, `clubs/${club.id}`);
+      if (nextApprovedCount > PILOT_MAX_CLUBS) {
+        throw new StoreAuthorizationError(PILOT_CLUB_CAP_MESSAGE);
+      }
+      clubs.set(club.id, cloneClub(club));
+      pilotApprovedCount = nextApprovedCount;
     },
     async getClaimCode(code) {
       return claimCodes.get(code) ?? null;
@@ -943,6 +976,12 @@ export function createMemoryStoreBackend(
       const targetClub = clubs.get(params.clubId);
       if (!targetClub || targetClub.status === 'disabled') {
         throw new StoreAuthorizationError('This club is no longer active.');
+      }
+      if (targetClub.status === 'pending') {
+        throw new StoreAuthorizationError(CLUB_PENDING_JOIN_MESSAGE);
+      }
+      if (targetClub.status === 'rejected') {
+        throw new StoreAuthorizationError(CLUB_NOT_OPEN_MESSAGE);
       }
       if (params.memberDoc && params.incrementStudentCount) {
         const storedCount =
@@ -1286,14 +1325,50 @@ export function createFirestoreStoreBackend(db: Firestore): StoreBackend {
           }
         }),
       );
-      return loaded.filter(
-        (c): c is FirestoreClubDoc =>
-          c !== null && (isClubOwner(c, user) || c.status !== 'disabled'),
-      );
+      const byId = new Map<string, FirestoreClubDoc>();
+      for (const c of loaded) {
+        if (c && (isClubOwner(c, user) || !c.status || c.status === 'active')) {
+          byId.set(c.id, c);
+        }
+      }
+      try {
+        const pilotSnap = await getDocs(
+          query(collection(db, 'clubs'), where('pilotApproved', '==', true), where('status', '==', 'active')),
+        );
+        for (const d of pilotSnap.docs) {
+          const c = d.data() as FirestoreClubDoc;
+          byId.set(c.id, c);
+        }
+      } catch {
+        // Ignore if rules/indexes do not allow query in a specific context.
+      }
+      return Array.from(byId.values());
     },
     async listAllClubs() {
       const snap = await getDocs(collection(db, 'clubs'));
       return snap.docs.map((d) => d.data() as FirestoreClubDoc);
+    },
+    async getPilotApprovedCount() {
+      try {
+        const snap = await getDoc(doc(db, 'pilotStats', 'clubs'));
+        if (snap.exists()) {
+          const n = snap.data()?.approvedCount;
+          if (typeof n === 'number' && Number.isFinite(n)) return Math.max(0, Math.floor(n));
+        }
+      } catch {
+        // fall through
+      }
+      return 0;
+    },
+    async approvePilotClubAtomic(club, nextApprovedCount, nowIso) {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'clubs', club.id), stripUndefined(club), { merge: true });
+      batch.set(
+        doc(db, 'pilotStats', 'clubs'),
+        { approvedCount: nextApprovedCount, lastClubId: club.id, updatedAt: nowIso },
+        { merge: true },
+      );
+      await batch.commit();
     },
     async getClaimCode(code) {
       const snap = await getDoc(doc(db, 'clubClaimCodes', code));
@@ -2112,7 +2187,12 @@ export async function createCoachClubForUser(
         experience: 'Club Owner',
       },
     ],
-    status: 'active',
+    status: PILOT_MODE ? 'pending' : 'active',
+    pilotApproved: false,
+    verified: false,
+    approvedAt: null,
+    approvedByUid: null,
+    rejectedReason: null,
     disabledBy: null,
     disabledByUid: null,
     disabledAt: null,
@@ -2892,6 +2972,86 @@ export async function enableClub(
   return nextClub;
 }
 
+export async function approvePilotClubAsAdmin(
+  actor: FirestoreUserDoc,
+  clubId: string,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<FirestoreClubDoc> {
+  if (!(await backend.isAdmin(actor.uid))) {
+    throw new StoreAuthorizationError('Only RoundOne admins can approve pilot clubs.');
+  }
+  const club = await backend.getClub(clubId);
+  if (!club) throw new Error('Club not found.');
+  if (club.pilotApproved === true && club.status === 'active') {
+    return club;
+  }
+  const currentApproved = await backend.getPilotApprovedCount();
+  const nextCount = club.pilotApproved === true ? currentApproved : currentApproved + 1;
+  if (nextCount > PILOT_MAX_CLUBS) {
+    throw new StoreAuthorizationError(PILOT_CLUB_CAP_MESSAGE);
+  }
+  const nowIso = new Date().toISOString();
+  const nextClub: FirestoreClubDoc = {
+    ...club,
+    status: 'active',
+    pilotApproved: true,
+    approvedAt: nowIso,
+    approvedByUid: actor.uid,
+    rejectedReason: null,
+    disabledBy: null,
+    disabledByUid: null,
+    disabledAt: null,
+    disabledReason: null,
+    updatedAt: nowIso,
+  };
+  await backend.approvePilotClubAtomic(nextClub, nextCount, nowIso);
+  return nextClub;
+}
+
+export async function rejectPilotClubAsAdmin(
+  actor: FirestoreUserDoc,
+  clubId: string,
+  reason = '',
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<FirestoreClubDoc> {
+  if (!(await backend.isAdmin(actor.uid))) {
+    throw new StoreAuthorizationError('Only RoundOne admins can reject pilot clubs.');
+  }
+  const club = await backend.getClub(clubId);
+  if (!club) throw new Error('Club not found.');
+  const nowIso = new Date().toISOString();
+  const nextClub: FirestoreClubDoc = {
+    ...club,
+    status: 'rejected',
+    pilotApproved: false,
+    verified: false,
+    rejectedReason: reason.trim().slice(0, 200) || null,
+    updatedAt: nowIso,
+  };
+  await backend.setClub(nextClub);
+  return nextClub;
+}
+
+export async function setClubVerifiedAsAdmin(
+  actor: FirestoreUserDoc,
+  clubId: string,
+  verified: boolean,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<FirestoreClubDoc> {
+  if (!(await backend.isAdmin(actor.uid))) {
+    throw new StoreAuthorizationError('Only RoundOne admins can set Verified status.');
+  }
+  const club = await backend.getClub(clubId);
+  if (!club) throw new Error('Club not found.');
+  const nextClub: FirestoreClubDoc = {
+    ...club,
+    verified: Boolean(verified),
+    updatedAt: new Date().toISOString(),
+  };
+  await backend.setClub(nextClub);
+  return nextClub;
+}
+
 export async function joinClubAsUser(
   user: FirestoreUserDoc,
   clubId: string,
@@ -2913,6 +3073,12 @@ export async function joinClubAsUser(
   const club = await backend.getClub(clubId);
   if (!club || club.status === 'disabled') {
     throw new StoreAuthorizationError('This club is no longer active.');
+  }
+  if (club.status === 'pending') {
+    throw new StoreAuthorizationError(CLUB_PENDING_JOIN_MESSAGE);
+  }
+  if (club.status === 'rejected') {
+    throw new StoreAuthorizationError(CLUB_NOT_OPEN_MESSAGE);
   }
 
   const enforceSub = options.requireSubscription !== false;

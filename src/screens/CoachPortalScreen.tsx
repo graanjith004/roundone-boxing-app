@@ -33,6 +33,8 @@ import {
   toggleClubMoveEnabledAsCoach,
 } from '../lib/clubStore';
 import { CoachMovePlayer } from '../components/CoachMovePlayer';
+import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
+import { CLUB_PENDING_MESSAGE, isClubVerified } from '../lib/pilotClubs';
 import {
   CLUB_PLAN_MAX_STUDENTS,
   CLUB_PLAN_PRICE_MONTHLY_INR,
@@ -628,19 +630,22 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
           </h1>
         </div>
         {selectedClub && (
-          <span
-            style={{
-              backgroundColor: '#eef2ff',
-              color: '#2557ff',
-              borderRadius: '999px',
-              padding: '6px 11px',
-              fontSize: '11px',
-              fontWeight: 900,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {selectedClub.name}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <span
+              style={{
+                backgroundColor: '#eef2ff',
+                color: '#2557ff',
+                borderRadius: '999px',
+                padding: '6px 11px',
+                fontSize: '11px',
+                fontWeight: 900,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {selectedClub.name}
+            </span>
+            {isClubVerified(selectedClub) && <VerifiedBadge compact testId="coach-header-verified-badge" />}
+          </div>
         )}
       </header>
 
@@ -802,14 +807,59 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                     fontWeight: 900,
                     padding: '3px 9px',
                     borderRadius: '999px',
-                    backgroundColor: isSelectedClubDisabled ? '#fee2e2' : '#dcfce7',
-                    color: isSelectedClubDisabled ? '#b91c1c' : '#15803d',
+                    backgroundColor:
+                      selectedClub.status === 'pending'
+                        ? '#fef3c7'
+                        : selectedClub.status === 'rejected' || isSelectedClubDisabled
+                          ? '#fee2e2'
+                          : '#dcfce7',
+                    color:
+                      selectedClub.status === 'pending'
+                        ? '#92400e'
+                        : selectedClub.status === 'rejected' || isSelectedClubDisabled
+                          ? '#b91c1c'
+                          : '#15803d',
                     textTransform: 'uppercase',
                   }}
                 >
-                  {isSelectedClubDisabled ? 'disabled' : 'active'}
+                  {selectedClub.status ?? 'active'}
                 </span>
               </div>
+
+              {selectedClub.status === 'pending' && (
+                <div
+                  data-testid="coach-club-pending-banner"
+                  style={{
+                    backgroundColor: '#fffbeb',
+                    border: '1px solid #fde68a',
+                    borderRadius: '12px',
+                    padding: '10px 12px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: '#92400e',
+                  }}
+                >
+                  {CLUB_PENDING_MESSAGE}
+                </div>
+              )}
+
+              {selectedClub.status === 'rejected' && (
+                <div
+                  data-testid="coach-club-rejected-banner"
+                  style={{
+                    backgroundColor: '#fff1f2',
+                    border: '1px solid #fecaca',
+                    borderRadius: '12px',
+                    padding: '10px 12px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: '#991b1b',
+                  }}
+                >
+                  This club was not approved for the pilot.
+                  {selectedClub.rejectedReason ? ` (${selectedClub.rejectedReason})` : ''}
+                </div>
+              )}
 
               {!isSelectedOwner && (
                 <div style={{ fontSize: '12px', color: '#b91c1c', fontWeight: 700 }}>

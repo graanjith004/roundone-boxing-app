@@ -863,6 +863,7 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
       },
       backend,
     );
+    await backend.setClub({ ...secondClub, status: 'active', pilotApproved: true });
 
     await inviteStudentByEmailAsCoach(owner, LIMITLESS_BOXING_CLUB_ID, 'boxer@example.com', backend);
     let student = await syncUserOnSignIn(
@@ -1104,6 +1105,7 @@ describe('4b: Remove members, RoundOne admins, and disable/re-enable clubs', () 
       },
       backend,
     );
+    await backend.setClub({ ...activeClub, status: 'active', pilotApproved: true });
 
     await inviteStudentByEmailAsCoach(owner, LIMITLESS_BOXING_CLUB_ID, 'stud@example.com', backend);
     let member = await syncUserOnSignIn(

@@ -94,6 +94,7 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
       },
       backend,
     );
+    await backend.setClub({ ...otherClub, status: 'active', pilotApproved: true });
 
     // Non-subscriber (even during free trial) CANNOT join a club without subscribing or being invited
     const trialBoxer = await syncUserOnSignIn(
@@ -261,6 +262,7 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
       },
       backend,
     );
+    await backend.setClub({ ...otherClub, status: 'active', pilotApproved: true });
     const otherInvite = await inviteStudentByEmailAsCoach(
       otherCoachUser,
       otherClub.id,

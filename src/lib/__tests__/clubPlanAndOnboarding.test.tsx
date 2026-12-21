@@ -176,7 +176,7 @@ describe('Part D: Atomic coach club creation, cooldown/limits, and one-time clai
     expect(coach.role).toBe('coach');
     expect(coach.clubIds).toContain(club.id);
     expect(coach.primaryClubId).toBe(club.id);
-    expect(club.status).toBe('active');
+    expect(club.status).toBe('pending');
     expect(club.planStatus).toBe('trial');
     expect(club.pricePerMonthInr).toBe(500);
     expect(await base.getClubMember(club.id, boxer.uid)).not.toBeNull();
@@ -332,6 +332,7 @@ describe('Part E & F: Universal invites, club plan (₹500 preview), gym fee lab
       backend,
       T0,
     );
+    await backend.setClub({ ...customClub, status: 'active', pilotApproved: true });
 
     // Phone/WhatsApp invite works on non-Limitless club
     const phoneInv = await createClubInviteAsCoach(
@@ -732,6 +733,7 @@ describe('Part H: Comprehensive Firestore rules & rulesLogic checks', () => {
       backend,
       T0,
     );
+    await backend.setClub({ ...club, status: 'active', pilotApproved: true });
     expect(club.studentCount).toBe(0);
 
     // Fill 25 student slots (owner member doc does NOT consume a student slot)
