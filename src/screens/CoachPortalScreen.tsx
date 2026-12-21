@@ -37,6 +37,7 @@ import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
 import { ClubPageEditor, type ClubPageFieldsUpdate } from '../components/pilot/ClubPageEditor';
 import { SoftTrimVideoPlayer } from '../components/pilot/SoftTrimVideoPlayer';
 import { QrCodeCard } from '../components/pilot/QrCodeCard';
+import { CoachAttendanceCard } from '../components/pilot/CoachAttendanceCard';
 import { buildClubJoinLink } from '../lib/clubInvites';
 import { formatSecondsToMmSs, parseMmSsToSeconds, resolveVideoTrim } from '../lib/videoTrim';
 import { CLUB_PENDING_MESSAGE, isClubVerified } from '../lib/pilotClubs';
@@ -1777,6 +1778,13 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
       {/* ================================================================= */}
       {activeSection === 'students' && (
         <div data-testid="coach-students-section" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {selectedClub && (
+            <CoachAttendanceCard
+              clubId={selectedClub.id}
+              members={members.filter((m) => m.uid !== selectedClub.ownerUid)}
+            />
+          )}
+
           {selectedClub && (
             <QrCodeCard
               value={buildClubJoinLink(getAppBaseUrl(), selectedClub.id)}

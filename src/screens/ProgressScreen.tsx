@@ -8,15 +8,28 @@ import {
   msUntilNextMidnight,
 } from '../lib/activity';
 import { AttemptProgressSummary, getAttemptProgressSummary } from '../live/attemptHistory';
+import {
+  AttendanceBackend,
+  formatStudentAttendanceLine,
+  getDefaultAttendanceBackend,
+} from '../lib/pilotAttendance';
 
 interface ProgressScreenProps {
   workouts?: WorkoutRecord[];
   onViewSummary?: () => void;
+  clubId?: string | null;
+  clubName?: string | null;
+  studentUid?: string | null;
+  attendanceBackend?: AttendanceBackend;
 }
 
 export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   workouts: externalWorkouts,
   onViewSummary,
+  clubId,
+  clubName,
+  studentUid,
+  attendanceBackend,
 }) => {
   const [last7Days, setLast7Days] = useState<DailyActivityPoint[]>(() =>
     getLast7DaysActivity({ workouts: externalWorkouts }),
@@ -27,6 +40,30 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   const [jabProgress, setJabProgress] = useState<AttemptProgressSummary>(() =>
     getAttemptProgressSummary('jab'),
   );
+  const [monthlyClubSessions, setMonthlyClubSessions] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!clubId || !studentUid) {
+      setMonthlyClubSessions(null);
+      return;
+    }
+    let cancelled = false;
+    const month = new Date().toISOString().slice(0, 7);
+    const store = attendanceBackend ?? getDefaultAttendanceBackend();
+    void store
+      .getStudentMonth(clubId, studentUid, month)
+      .then((doc) => {
+        if (!cancelled) {
+          setMonthlyClubSessions(doc ? Object.keys(doc.days ?? {}).length : 0);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setMonthlyClubSessions(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clubId, studentUid, attendanceBackend]);
 
   useEffect(() => {
     const refresh = () => {
@@ -88,6 +125,25 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
 
   return (
     <div style={{ padding: '12px 18px 104px 18px', maxWidth: '480px', margin: '0 auto' }}>
+      {/* Student Club Attendance Banner (Part 7) */}
+      {clubId && clubName && monthlyClubSessions !== null && (
+        <div
+          data-testid="progress-club-attendance"
+          style={{
+            backgroundColor: '#eff6ff',
+            border: '1px solid #bfdbfe',
+            borderRadius: '14px',
+            padding: '10px 14px',
+            marginBottom: '12px',
+            fontSize: '13px',
+            fontWeight: 800,
+            color: '#1d4ed8',
+          }}
+        >
+          {formatStudentAttendanceLine(monthlyClubSessions, clubName)}
+        </div>
+      )}
+
       {/* Header */}
       <div
         style={{

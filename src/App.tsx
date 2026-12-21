@@ -1427,6 +1427,9 @@ export const App: React.FC<AppProps> = ({
 
         {currentTab === 'progress' && (
           <ProgressScreen
+            clubId={clubMembership?.clubId ?? authUser?.primaryClubId ?? null}
+            clubName={clubMembership?.clubName ?? null}
+            studentUid={authUser?.uid ?? null}
             workouts={cloudWorkouts ?? undefined}
             onViewSummary={() => handleSelectTab('summary')}
           />
