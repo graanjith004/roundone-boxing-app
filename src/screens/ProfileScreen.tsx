@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { VoiceCoach } from '../lib/audioQueue';
 import { Language } from '../lib/i18n';
+import { HelpFaqSection } from '../components/pilot/HelpFaqSection';
 import { GearMode } from '../lib/userProfile';
 import { Stance } from '../live/reference';
 import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
@@ -821,6 +822,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </form>
         )}
       </section>
+
+      {/* Part 10: Help & FAQ (EN + TA) */}
+      <div style={{ marginBottom: '12px' }}>
+        <HelpFaqSection lang={language} />
+      </div>
 
       {/* "Claim a club board" (next to Create your club) */}
       <section
