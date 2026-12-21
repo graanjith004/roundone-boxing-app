@@ -101,6 +101,19 @@ one-tap join and leave; attendance tap; Mark paid gives 0001 then 0002; sparring
 - Clubs made before the pilot with status `active` keep working by invite link but are not counted in the
   5 and are not listed in search. Review them in Admin and approve or disable them.
 
+## Part 14A: Deploy command and expected monthly cost (5 pilot clubs)
+
+Do NOT deploy until reviewed. When ready:
+```bash
+cd functions && npm install && npm run build && cd ..
+firebase deploy --only functions,storage --project roundone-ai-live
+```
+
+Expected monthly cost for 5 pilot clubs (Blaze plan, region `asia-south1`):
+- **Cloud Functions (2nd gen, 2 GiB, Node 20):** ~10–20 long videos/month across 5 clubs, ~60–120s processing each → well within the 400,000 GB-seconds/month free tier (~₹0–₹50/mo).
+- **Cloud Storage:** Source file is deleted immediately after clips are created. ~150–300 short 720p clips across 5 clubs (~3–5 GB total storage, ~10–20 GB/mo egress for 125 students) → ~₹150–₹400/month (within or slightly above the 5 GB storage / 1 GB/day egress free tier).
+- **Total expected Blaze cost for 5 clubs:** ~₹0–₹450/month.
+
 ## Problems found while building
 
 (filled in per part below)

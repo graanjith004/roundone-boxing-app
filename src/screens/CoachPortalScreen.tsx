@@ -41,6 +41,7 @@ import { CoachAttendanceCard } from '../components/pilot/CoachAttendanceCard';
 import { CoachFeesPanel } from '../components/pilot/CoachFeesPanel';
 import { CoachRequestsPanel } from '../components/pilot/CoachRequestsPanel';
 import { CoachGiftCard } from '../components/pilot/CoachGiftCard';
+import { LongVideoUploadPanel } from '../components/pilot/LongVideoUploadPanel';
 import { buildClubJoinLink } from '../lib/clubInvites';
 import { formatSecondsToMmSs, parseMmSsToSeconds, resolveVideoTrim } from '../lib/videoTrim';
 import { CLUB_PENDING_MESSAGE, isClubVerified } from '../lib/pilotClubs';
@@ -1328,6 +1329,10 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                 : 'This club is disabled. Videos cannot be edited until re-enabled.'}
             </div>
           )}
+          {selectedClub && (
+            <LongVideoUploadPanel clubId={selectedClub.id} disabled={isSelectedClubDisabled} />
+          )}
+
           <form
             onSubmit={handleSaveVideo}
             data-testid="coach-video-form"

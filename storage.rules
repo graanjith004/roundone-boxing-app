@@ -1,0 +1,37 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isClubOwner(clubId) {
+      return isSignedIn() &&
+        firestore.exists(/databases/(default)/documents/clubs/$(clubId)) &&
+        firestore.get(/databases/(default)/documents/clubs/$(clubId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isClubMember(clubId) {
+      return isSignedIn() &&
+        firestore.exists(/databases/(default)/documents/clubs/$(clubId)/members/$(request.auth.uid));
+    }
+
+    // Part 14A: Only the club owner can upload long MP4/MOV videos (max 1 GB)
+    match /coachUploads/{clubId}/{uploadId}/{fileName} {
+      allow read: if isClubOwner(clubId);
+      allow write: if isClubOwner(clubId) &&
+        request.resource != null &&
+        request.resource.size <= 1024 * 1024 * 1024 &&
+        (
+          request.resource.contentType == 'video/mp4' ||
+          request.resource.contentType == 'video/quicktime'
+        );
+    }
+
+    // Part 14A: Only the club owner and club members can read cut clips
+    match /clips/{clubId}/{clipFile} {
+      allow read: if isClubOwner(clubId) || isClubMember(clubId);
+      allow write: if false; // Written by Cloud Function (Admin SDK) only
+    }
+  }
+}
