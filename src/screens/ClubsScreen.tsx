@@ -45,7 +45,7 @@ import { CoachMovePlayer } from '../components/CoachMovePlayer';
 import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
 import { ClubPageDetails } from '../components/pilot/ClubPageDetails';
 import { SoftTrimVideoPlayer } from '../components/pilot/SoftTrimVideoPlayer';
-import { isClubVerified } from '../lib/pilotClubs';
+import { PILOT_CLUB_FULL_MESSAGE, isClubFull, isClubVerified } from '../lib/pilotClubs';
 import {
   applyPreservesPitch,
   loadCoachSoundPreference,
@@ -259,6 +259,8 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
       setJoinError(formatFirestoreActionError(err, 'join'));
     }
   };
+
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
 
   const handleLeaveClub = async () => {
     setJoinError(null);
@@ -1514,24 +1516,84 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
                   Home club changes are allowed once every 30 days. Next change allowed: {nextClubChangeDateLabel}.
                 </div>
               )}
-              <button
-                type="button"
-                disabled={!homeClubSwitchStatus.allowed}
-                onClick={handleLeaveClub}
-                data-testid="leave-club-btn"
-                style={{
-                  minHeight: '42px',
-                  borderRadius: '14px',
-                  border: '1px solid #fecaca',
-                  backgroundColor: homeClubSwitchStatus.allowed ? '#fff1f2' : '#f1f5f9',
-                  color: homeClubSwitchStatus.allowed ? '#dc2626' : '#94a3b8',
-                  fontSize: '12px',
-                  fontWeight: 800,
-                  cursor: homeClubSwitchStatus.allowed ? 'pointer' : 'not-allowed',
-                }}
-              >
-                Leave {currentClub.name}
-              </button>
+              {!confirmLeaveOpen ? (
+                <button
+                  type="button"
+                  disabled={!homeClubSwitchStatus.allowed}
+                  onClick={() => setConfirmLeaveOpen(true)}
+                  data-testid="leave-club-btn"
+                  style={{
+                    minHeight: '42px',
+                    borderRadius: '14px',
+                    border: '1px solid #fecaca',
+                    backgroundColor: homeClubSwitchStatus.allowed ? '#fff1f2' : '#f1f5f9',
+                    color: homeClubSwitchStatus.allowed ? '#dc2626' : '#94a3b8',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: homeClubSwitchStatus.allowed ? 'pointer' : 'not-allowed',
+                  }}
+                >
+                  Leave {currentClub.name}
+                </button>
+              ) : (
+                <div
+                  data-testid="leave-club-confirm-box"
+                  style={{
+                    backgroundColor: '#fff1f2',
+                    border: '1px solid #fecaca',
+                    borderRadius: '14px',
+                    padding: '12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                  }}
+                >
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#991b1b' }}>
+                    You will stop sharing your progress with {currentClub.coaches[0]?.name ?? currentClub.name}.
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      data-testid="leave-club-confirm-btn"
+                      onClick={() => {
+                        setConfirmLeaveOpen(false);
+                        void handleLeaveClub();
+                      }}
+                      style={{
+                        flex: 1,
+                        minHeight: '38px',
+                        borderRadius: '10px',
+                        border: 'none',
+                        backgroundColor: '#dc2626',
+                        color: '#ffffff',
+                        fontSize: '12px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Confirm leave
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="leave-club-cancel-btn"
+                      onClick={() => setConfirmLeaveOpen(false)}
+                      style={{
+                        flex: 1,
+                        minHeight: '38px',
+                        borderRadius: '10px',
+                        border: '1px solid #e2e8f0',
+                        backgroundColor: '#ffffff',
+                        color: '#334155',
+                        fontSize: '12px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -110,6 +110,7 @@ import {
   getDefaultStoreBackend,
   isClubPlanEntitled,
   joinClubAsUser,
+  joinPilotClubOneTap,
   leaveHomeClubAsUser,
   recordConsentedSessionSummary,
   recordUserAiReview,
@@ -869,7 +870,10 @@ export const App: React.FC<AppProps> = ({
 
   const handleJoinClubInCloud = async (club: BoxingClub) => {
     if (!authUser) return;
-    const updated = await joinClubAsUser(authUser, club.id, backend);
+    const updated =
+      PILOT_MODE && club.pilotApproved
+        ? await joinPilotClubOneTap(authUser, club.id, { joinedVia: 'link' }, backend)
+        : await joinClubAsUser(authUser, club.id, backend);
     setAuthUser(updated);
     if (updated.coachShareConsent === null) {
       setConsentPromptClub(club.name);

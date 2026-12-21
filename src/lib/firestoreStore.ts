@@ -57,7 +57,9 @@ import {
   CLUB_NOT_OPEN_MESSAGE,
   CLUB_PENDING_JOIN_MESSAGE,
   PILOT_CLUB_CAP_MESSAGE,
+  PILOT_CLUB_FULL_MESSAGE,
   countApprovedPilotClubs,
+  getJoinBlockReason,
 } from './pilotClubs';
 import {
   normalizeClubBatches,
@@ -248,6 +250,14 @@ export interface FirestoreClaimCodeDoc {
   expiresAtMs: number;
 }
 
+export interface GuardianConsentRecord {
+  agreed: boolean;
+  name: string;
+  phone: string;
+  sparring: boolean;
+  agreedAt: string;
+}
+
 export interface FirestoreClubMemberDoc {
   uid: string;
   clubId: string;
@@ -262,6 +272,9 @@ export interface FirestoreClubMemberDoc {
   joinedAt: string;
   inviteCode?: string | null;
   joinedViaInvite?: boolean;
+  ageGroup?: UserAgeGroup;
+  guardianConsent?: GuardianConsentRecord | null;
+  joinedVia?: 'invite' | 'qr' | 'link' | 'directory';
 }
 
 export interface FirestoreSessionSummaryDoc {
@@ -3209,6 +3222,60 @@ export async function joinClubAsUser(
   }
 
   return nextUser;
+}
+
+export async function joinPilotClubOneTap(
+  user: FirestoreUserDoc,
+  clubId: string,
+  options: {
+    ageGroup?: UserAgeGroup;
+    guardianConsent?: GuardianConsentRecord | null;
+    joinedVia?: 'qr' | 'link' | 'directory';
+  } = {},
+  backend: StoreBackend = getDefaultStoreBackend(),
+  now: Date = new Date(),
+): Promise<FirestoreUserDoc> {
+  const club = await backend.getClub(clubId);
+  const blockReason = getJoinBlockReason(club);
+  if (blockReason) {
+    throw new StoreAuthorizationError(blockReason);
+  }
+  const currentStudents = await getClubStudentCount(club!, backend);
+  const existingMember = await backend.getClubMember(clubId, user.uid).catch(() => null);
+  if (!existingMember && !isClubOwner(club!, user) && currentStudents >= CLUB_PLAN_MAX_STUDENTS) {
+    throw new StoreAuthorizationError(PILOT_CLUB_FULL_MESSAGE);
+  }
+
+  // Under-18 guardian consent gate (Part 10)
+  const effectiveAge = options.ageGroup ?? user.ageGroup;
+  if (effectiveAge === 'under18') {
+    const gc = options.guardianConsent;
+    if (!gc || !gc.agreed || !gc.name.trim() || gc.phone.replace(/\D/g, '').length < 10) {
+      throw new StoreAuthorizationError(
+        'Parent or guardian consent (name and phone) is required for under-18 students.',
+      );
+    }
+  }
+
+  const joined = await joinClubAsUser(user, clubId, backend, now, { requireSubscription: false });
+  const member = await backend.getClubMember(clubId, user.uid);
+  if (member) {
+    await backend.setClubMember(
+      clubId,
+      stripUndefined({
+        ...member,
+        ...(effectiveAge ? { ageGroup: effectiveAge } : {}),
+        ...(options.guardianConsent ? { guardianConsent: options.guardianConsent } : {}),
+        ...(options.joinedVia ? { joinedVia: options.joinedVia } : {}),
+      }),
+    );
+  }
+  if (effectiveAge && effectiveAge !== joined.ageGroup) {
+    const withAge: FirestoreUserDoc = { ...joined, ageGroup: effectiveAge, updatedAt: now.toISOString() };
+    await backend.setUser(withAge);
+    return withAge;
+  }
+  return joined;
 }
 
 export async function leaveHomeClubAsUser(

@@ -99,6 +99,12 @@ export function buildInviteLink(appUrl: string, clubId: string, code: string): s
   return `${cleanBase}/join?club=${encodeURIComponent(clubId)}&code=${encodeURIComponent(code)}`;
 }
 
+/** One-tap club join link for QR codes and direct sharing (Part 6). */
+export function buildClubJoinLink(appUrl: string, clubId: string): string {
+  const cleanBase = appUrl.replace(/\/+$/, '');
+  return `${cleanBase}/join?club=${encodeURIComponent(clubId)}`;
+}
+
 export function buildInviteMessage(clubName: string, inviteLink: string): string {
   return `You're invited to join ${clubName} on RoundOne AI! Open this link to join: ${inviteLink}`;
 }

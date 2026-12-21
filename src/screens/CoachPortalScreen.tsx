@@ -36,6 +36,8 @@ import { CoachMovePlayer } from '../components/CoachMovePlayer';
 import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
 import { ClubPageEditor, type ClubPageFieldsUpdate } from '../components/pilot/ClubPageEditor';
 import { SoftTrimVideoPlayer } from '../components/pilot/SoftTrimVideoPlayer';
+import { QrCodeCard } from '../components/pilot/QrCodeCard';
+import { buildClubJoinLink } from '../lib/clubInvites';
 import { formatSecondsToMmSs, parseMmSsToSeconds, resolveVideoTrim } from '../lib/videoTrim';
 import { CLUB_PENDING_MESSAGE, isClubVerified } from '../lib/pilotClubs';
 import {
@@ -1775,6 +1777,16 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
       {/* ================================================================= */}
       {activeSection === 'students' && (
         <div data-testid="coach-students-section" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {selectedClub && (
+            <QrCodeCard
+              value={buildClubJoinLink(getAppBaseUrl(), selectedClub.id)}
+              title={`Join ${selectedClub.name} QR code`}
+              subtitle="Print or share this QR code so students can join in one tap."
+              fileName={`${selectedClub.id}-qr.png`}
+              testId="coach-club-qr-card"
+            />
+          )}
+
           <form
             onSubmit={handleInviteStudent}
             data-testid="invite-student-form"
