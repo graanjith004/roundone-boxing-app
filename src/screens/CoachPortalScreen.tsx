@@ -42,6 +42,7 @@ import { CoachFeesPanel } from '../components/pilot/CoachFeesPanel';
 import { CoachRequestsPanel } from '../components/pilot/CoachRequestsPanel';
 import { CoachGiftCard } from '../components/pilot/CoachGiftCard';
 import { LongVideoUploadPanel } from '../components/pilot/LongVideoUploadPanel';
+import { YouTubeTimestampsPanel } from '../components/pilot/YouTubeTimestampsPanel';
 import { buildClubJoinLink } from '../lib/clubInvites';
 import { formatSecondsToMmSs, parseMmSsToSeconds, resolveVideoTrim } from '../lib/videoTrim';
 import { CLUB_PENDING_MESSAGE, isClubVerified } from '../lib/pilotClubs';
@@ -1331,6 +1332,35 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
           )}
           {selectedClub && (
             <LongVideoUploadPanel clubId={selectedClub.id} disabled={isSelectedClubDisabled} />
+          )}
+
+          {selectedClub && (
+            <YouTubeTimestampsPanel
+              disabled={isSelectedClubDisabled}
+              onSaveClips={async (ytUrl, clips) => {
+                const createdList = [];
+                for (const c of clips) {
+                  const created = await addClubVideoAsCoach(
+                    resolvedActor,
+                    selectedClub.id,
+                    {
+                      title: c.title,
+                      url: ytUrl,
+                      level: 'All Levels',
+                      category: 'Technique',
+                      durationMin: Math.max(1, Math.round(c.durationSec / 60)),
+                      startSec: c.startSec,
+                      endSec: c.endSec,
+                    },
+                    storeBackend,
+                  );
+                  createdList.push(created);
+                }
+                setVideos((prev) => [...createdList, ...prev]);
+                setToast(`Saved ${createdList.length} clips from YouTube timestamps.`);
+                onStoreChanged?.();
+              }}
+            />
           )}
 
           <form
