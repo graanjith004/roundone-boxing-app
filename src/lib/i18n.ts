@@ -293,3 +293,109 @@ export const SKIP_SHEET_COPY: Record<Language, SkipSheetCopy> = {
     pausedForBreakNotice: 'ஓய்வுக்காக அமர்வு இடைநிறுத்தப்பட்டது. தயாரானதும் தொடரவும்.',
   },
 };
+
+export interface ThirtyDayCopy {
+  planTitle: string;
+  dayOfTotal: (day: number, total: number) => string;
+  startBtn: string;
+  startDayBtn: (day: number) => string;
+  markDoneBtn: string;
+  completedBadge: string;
+  todayBadge: string;
+  upcomingBadge: string;
+  recoveryBadge: string;
+  planCompleteTitle: string;
+  planCompleteSubtitle: string;
+  startAgainBtn: string;
+  startAgainConfirm: string;
+  confirmYes: string;
+  confirmCancel: string;
+  backToPlan: string;
+  backToDrills: string;
+  weekRowLabel: (week: number) => string;
+  finalDaysRowLabel: string;
+  stanceOrthodox: string;
+  stanceSouthpaw: string;
+  stanceOrthodoxDesc: string;
+  stanceSouthpawDesc: string;
+  stepsHeading: string;
+  commonMistakeHeading: string;
+  southpawTipHeading: string;
+  warmupLabel: string;
+  cooldownLabel: string;
+  movesLabel: string;
+  writtenOnlyNote: string;
+  completedToast: (day: number) => string;
+  progressSummary: (done: number, total: number) => string;
+}
+
+export const THIRTY_DAY_COPY: Record<Language, ThirtyDayCopy> = {
+  en: {
+    planTitle: '30-day plan',
+    dayOfTotal: (day, total) => `Day ${day} of ${total}`,
+    startBtn: 'Start',
+    startDayBtn: (day) => `Start day ${day}`,
+    markDoneBtn: 'Mark done',
+    completedBadge: 'Done',
+    todayBadge: 'Today',
+    upcomingBadge: 'Upcoming',
+    recoveryBadge: 'Recovery',
+    planCompleteTitle: 'Plan complete',
+    planCompleteSubtitle: 'You finished all 30 days. Great consistency.',
+    startAgainBtn: 'Start again',
+    startAgainConfirm: 'Reset your 30-day plan progress and start again from Day 1?',
+    confirmYes: 'Yes, start again',
+    confirmCancel: 'Cancel',
+    backToPlan: 'All 30 days',
+    backToDrills: 'Back to drills',
+    weekRowLabel: (week) => `Week ${week}`,
+    finalDaysRowLabel: 'Days 29–30',
+    stanceOrthodox: 'Orthodox',
+    stanceSouthpaw: 'Southpaw',
+    stanceOrthodoxDesc: 'Left foot forward',
+    stanceSouthpawDesc: 'Right foot forward (mirrored)',
+    stepsHeading: 'How to do it',
+    commonMistakeHeading: 'Common mistake',
+    southpawTipHeading: 'Southpaw tip',
+    warmupLabel: 'Warm-up',
+    cooldownLabel: 'Cool-down',
+    movesLabel: 'Focus moves',
+    writtenOnlyNote: 'Follow the written steps below (demo pictures for this move are coming soon).',
+    completedToast: (day) => `Day ${day} complete!`,
+    progressSummary: (done, total) => `${done} of ${total} days done`,
+  },
+  ta: {
+    planTitle: '30 நாள் பயிற்சித் திட்டம்',
+    dayOfTotal: (day, total) => `நாள் ${day} / ${total}`,
+    startBtn: 'தொடங்கு',
+    startDayBtn: (day) => `நாள் ${day} தொடங்கு`,
+    markDoneBtn: 'முடிந்ததாக குறி',
+    completedBadge: 'முடிந்தது',
+    todayBadge: 'இன்று',
+    upcomingBadge: 'வரவிருப்பது',
+    recoveryBadge: 'ஓய்வு',
+    planCompleteTitle: 'திட்டம் முடிந்தது',
+    planCompleteSubtitle: '30 நாட்களையும் வெற்றிகரமாக முடித்துவிட்டீர்கள்.',
+    startAgainBtn: 'மீண்டும் தொடங்கு',
+    startAgainConfirm: 'உங்கள் 30 நாள் முன்னேற்றத்தை அழித்து நாள் 1-இல் இருந்து மீண்டும் தொடங்கவா?',
+    confirmYes: 'ஆம், மீண்டும் தொடங்கு',
+    confirmCancel: 'ரத்து செய்',
+    backToPlan: 'அனைத்து 30 நாட்கள்',
+    backToDrills: 'பயிற்சிகளுக்குத் திரும்பு',
+    weekRowLabel: (week) => `வாரம் ${week}`,
+    finalDaysRowLabel: 'நாட்கள் 29–30',
+    stanceOrthodox: 'ஆர்த்தடாக்ஸ்',
+    stanceSouthpaw: 'சவுத்பா',
+    stanceOrthodoxDesc: 'இடது கால் முன்னால்',
+    stanceSouthpawDesc: 'வலது கால் முன்னால் (கண்ணாடிப் பிரதிபலிப்பு)',
+    stepsHeading: 'செய்முறை',
+    commonMistakeHeading: 'பொதுவான தவறு',
+    southpawTipHeading: 'சவுத்பா குறிப்பு',
+    warmupLabel: 'வார்ம்-அப்',
+    cooldownLabel: 'கூல்-டவுன்',
+    movesLabel: 'முக்கிய நகர்வுகள்',
+    writtenOnlyNote: 'கீழே உள்ள எழுத்துப் படிகளைப் பின்தொடரவும் (இந்த நகர்வுக்கான படங்கள் விரைவில் சேர்க்கப்படும்).',
+    completedToast: (day) => `நாள் ${day} முடிந்தது!`,
+    progressSummary: (done, total) => `${done} / ${total} நாட்கள் முடிந்தது`,
+  },
+};
