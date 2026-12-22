@@ -7,7 +7,9 @@ import {
   voiceFileForDrillFrame,
 } from '../lib/audioQueue';
 import { Language, speechLocale } from '../lib/i18n';
+import { getDrillTransform } from '../lib/drills';
 import { DEFAULT_GEAR_MODE, GearMode, resolveDrillIdForGear } from '../lib/userProfile';
+import { Stance, loadStance } from '../live/reference';
 
 export interface DrillFrame {
   /** File inside the drill folder, e.g. frame-1.png */
@@ -68,6 +70,8 @@ interface DrillDemoProps {
   language?: Language;
   /** Session-wide hand gear preference ('bare' default or 'gloves'). */
   gearMode?: GearMode;
+  /** Boxer stance: mirrors ONLY the drill picture when 'southpaw'. */
+  stance?: Stance;
   /** Fired after the last frame finishes when playOnce is true. */
   onComplete?: () => void;
   /** Renders a Skip demo button when provided. */
@@ -87,6 +91,7 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
   voiceCoach,
   language = 'en',
   gearMode = DEFAULT_GEAR_MODE,
+  stance,
   onComplete,
   onSkip,
 }) => {
@@ -96,6 +101,7 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
   const [missing, setMissing] = useState<Record<string, boolean>>({});
   const completedRef = useRef(false);
 
+  const activeStance: Stance = stance ?? loadStance();
   const activeVoice: VoiceCoach = voiceCoach ?? loadVoiceCoach();
   const effectiveDrillId = resolveDrillIdForGear(drillId, gearMode);
   const folder = `${base()}drills/${effectiveDrillId}/`;
@@ -228,7 +234,7 @@ export const DrillDemo: React.FC<DrillDemoProps> = ({
             src={folder + frame.image}
             alt={frame.caption}
             onError={() => setMissing((m) => ({ ...m, [frame.image]: true }))}
-            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            style={{ width: '100%', height: '100%', objectFit: 'contain', transform: getDrillTransform(activeStance) }}
           />
         )}
       </div>

@@ -2226,6 +2226,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
                         intervalMs={2400}
                         language={language}
                         gearMode={gearMode}
+                        stance={stance}
                       />
                       <div
                         style={{

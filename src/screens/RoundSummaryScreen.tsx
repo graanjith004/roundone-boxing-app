@@ -3,7 +3,7 @@ import { Zap, Repeat, HeartHandshake, ArrowRight, ChevronDown, ChevronUp, Lock, 
 import { RoundReview } from '../types';
 import { FormBars } from '../components/FormBars';
 import { DrillDemo } from '../components/DrillDemo';
-import { REFERENCE_LABEL } from '../live/reference';
+import { REFERENCE_LABEL, Stance } from '../live/reference';
 import { getAttemptProgressSummary } from '../live/attemptHistory';
 import { GEMINI_STATIC_NOTICE } from '../data/mode';
 import { Language } from '../lib/i18n';
@@ -23,6 +23,7 @@ interface RoundSummaryScreenProps {
   voiceCoach?: VoiceCoach;
   userName?: string;
   gearMode?: GearMode;
+  stance?: Stance;
   canAccessBox?: boolean;
   onStartNextRound: () => void;
   onViewProgress: () => void;
@@ -35,6 +36,7 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
   voiceCoach,
   userName = DEFAULT_USER_NAME,
   gearMode = DEFAULT_GEAR_MODE,
+  stance,
   canAccessBox = true,
   onStartNextRound,
   onViewProgress,
@@ -405,7 +407,7 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
       )}
 
       {/* 5. DrillDemo */}
-      <DrillDemo voiceCoach={voiceCoach} language={language} gearMode={gearMode} />
+      <DrillDemo voiceCoach={voiceCoach} language={language} gearMode={gearMode} stance={stance} />
 
       {/* Coach Encouragement */}
       <div

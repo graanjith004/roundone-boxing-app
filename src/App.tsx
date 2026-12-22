@@ -1455,6 +1455,7 @@ export const App: React.FC<AppProps> = ({
               voiceCoach={voiceCoach}
               userName={userName || authUser.name}
               gearMode={gearMode}
+              stance={stance}
               canAccessBox
               onStartNextRound={() => handleSelectTab('live')}
               onViewProgress={() => handleSelectTab('progress')}
