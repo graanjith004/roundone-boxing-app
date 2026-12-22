@@ -1426,6 +1426,8 @@ export const App: React.FC<AppProps> = ({
             onOpenPlans={() => handleSelectTab('plans')}
             onBackHome={() => handleSelectTab('home')}
             stance={stance}
+            onChangeStance={handleChangeStance}
+            userId={authUser?.uid ?? null}
           />
         )}
 

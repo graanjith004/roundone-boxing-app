@@ -1,12 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Timer } from 'lucide-react';
 import { FREE_DRILLS, FreeDrill, getDrillSteps, getDrillTransform } from '../../lib/drills';
+import type { Language } from '../../lib/i18n';
 import { resolvePublicUrl } from '../../data/workouts';
 import type { Stance } from '../../live/reference';
 import { RoundTimer } from './RoundTimer';
+import { ThirtyDayPlan } from './ThirtyDayPlan';
 
 interface DrillsSectionProps {
   stance: Stance;
+  onChangeStance?: (stance: Stance) => void;
+  language?: Language;
+  userId?: string | null;
   /** Frame interval for the looping animation; tests pass a large value. */
   frameMs?: number;
   timerTickMs?: number;
@@ -37,15 +42,41 @@ const DrillAnimation: React.FC<{ drill: FreeDrill; stance: Stance; frameMs: numb
 };
 
 /** Free GIF-style drills and the round timer: every signed-in user, no camera, no trial needed. */
-export const DrillsSection: React.FC<DrillsSectionProps> = ({ stance, frameMs = 700, timerTickMs }) => {
+export const DrillsSection: React.FC<DrillsSectionProps> = ({
+  stance,
+  onChangeStance,
+  language = 'en',
+  userId = null,
+  frameMs = 700,
+  timerTickMs,
+}) => {
+  const [localStance, setLocalStance] = useState<Stance>(stance);
+  useEffect(() => {
+    setLocalStance(stance);
+  }, [stance]);
+  const activeStance: Stance = onChangeStance ? stance : localStance;
+  const handleStanceChange = (next: Stance) => {
+    setLocalStance(next);
+    onChangeStance?.(next);
+  };
+
   const [timerFor, setTimerFor] = useState<FreeDrill | null>(null);
   const [plainTimer, setPlainTimer] = useState(false);
 
   return (
     <div data-testid="drills-section" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.45 }}>
+      <ThirtyDayPlan
+        stance={activeStance}
+        onChangeStance={handleStanceChange}
+        language={language}
+        userId={userId}
+        frameMs={frameMs}
+        timerTickMs={timerTickMs}
+      />
+
+      <div style={{ fontSize: '14px', color: '#475569', lineHeight: 1.45 }}>
         Free for everyone, no camera needed.{' '}
-        {stance === 'southpaw' ? 'Shown for a southpaw (right foot forward).' : 'Shown for an orthodox stance (left foot forward).'}
+        {activeStance === 'southpaw' ? 'Shown for a southpaw (right foot forward).' : 'Shown for an orthodox stance (left foot forward).'}
       </div>
 
       {(timerFor || plainTimer) && (
@@ -78,10 +109,10 @@ export const DrillsSection: React.FC<DrillsSectionProps> = ({ stance, frameMs = 
           data-testid={`drill-card-${drill.id}`}
           style={{ backgroundColor: '#ffffff', border: '1px solid #eceff5', borderRadius: '16px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}
         >
-          <DrillAnimation drill={drill} stance={stance} frameMs={frameMs} />
+          <DrillAnimation drill={drill} stance={activeStance} frameMs={frameMs} />
           <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 900, color: '#111318' }}>{drill.name}</h3>
-          <ol style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', color: '#334155', lineHeight: 1.5 }}>
-            {getDrillSteps(drill, stance).map((step) => (
+          <ol style={{ margin: 0, paddingLeft: '18px', fontSize: '14px', color: '#334155', lineHeight: 1.5 }}>
+            {getDrillSteps(drill, activeStance).map((step) => (
               <li key={step}>{step}</li>
             ))}
           </ol>

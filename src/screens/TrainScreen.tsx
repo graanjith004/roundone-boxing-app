@@ -10,7 +10,7 @@ import {
   Timer,
 } from 'lucide-react';
 import { DrillsSection } from '../components/pilot/DrillsSection';
-import { Stance, loadStance } from '../live/reference';
+import { Stance, loadStance, saveStance } from '../live/reference';
 import { RoundReview } from '../types';
 import { Language, PROGRAMS_COPY } from '../lib/i18n';
 import { WorkoutRecord, saveWorkout } from '../lib/activity';
@@ -81,6 +81,9 @@ interface TrainScreenProps {
   onBackHome?: () => void;
   /** Orthodox / Southpaw from Profile: flips the free drill animations and steps. */
   stance?: Stance;
+  onChangeStance?: (stance: Stance) => void;
+  /** Signed-in user id for isolating 30-day drill plan progress on device. */
+  userId?: string | null;
 }
 
 const LEVEL_BADGE_STYLE: Record<
@@ -113,9 +116,20 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
   onOpenPlans,
   onBackHome,
   stance,
+  onChangeStance,
+  userId = null,
 }) => {
   const [mode, setMode] = useState<TrainMode>(initialMode);
-  const activeStance: Stance = stance ?? loadStance();
+  const [localStance, setLocalStance] = useState<Stance>(() => stance ?? loadStance());
+  useEffect(() => {
+    if (stance) setLocalStance(stance);
+  }, [stance]);
+  const activeStance: Stance = stance ?? localStance;
+  const handleChangeStance = (next: Stance) => {
+    saveStance(next);
+    setLocalStance(next);
+    onChangeStance?.(next);
+  };
   const [localVoiceCoach, setLocalVoiceCoach] = useState<VoiceCoach>(() => voiceCoach ?? loadVoiceCoach());
   const activeVoiceCoach: VoiceCoach = voiceCoach ?? localVoiceCoach;
 
@@ -431,7 +445,12 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
       </div>
 
       {mode === 'drills' ? (
-        <DrillsSection stance={activeStance} />
+        <DrillsSection
+          stance={activeStance}
+          onChangeStance={handleChangeStance}
+          language={language}
+          userId={userId}
+        />
       ) : mode === 'live' ? (
         <div style={{ margin: '0 -18px' }}>
           <LiveCoachScreen

@@ -20,6 +20,8 @@ interface RoundTimerProps {
   /** Optional title (e.g. the drill name). */
   title?: string;
   onClose?: () => void;
+  /** Fired once when the timer finishes its last round. Closing early does not fire it. */
+  onComplete?: () => void;
 }
 
 function beep(cue: TimerCue): void {
@@ -65,12 +67,13 @@ const input: React.CSSProperties = {
   backgroundColor: '#ffffff',
 };
 
-export const RoundTimer: React.FC<RoundTimerProps> = ({ initialConfig, tickMs = 1000, title, onClose }) => {
+export const RoundTimer: React.FC<RoundTimerProps> = ({ initialConfig, tickMs = 1000, title, onClose, onComplete }) => {
   const [config, setConfig] = useState<RoundTimerConfig>(() => clampTimerConfig(initialConfig ?? {}));
   const [elapsed, setElapsed] = useState<number>(0);
   const [running, setRunning] = useState<boolean>(false);
   const [started, setStarted] = useState<boolean>(false);
   const wakeRef = useRef<ScreenWakeLock>(new ScreenWakeLock());
+  const completedRef = useRef<boolean>(false);
 
   const state = getTimerState(config, elapsed);
 
@@ -89,6 +92,10 @@ export const RoundTimer: React.FC<RoundTimerProps> = ({ initialConfig, tickMs = 
     if (getTimerState(config, elapsed).phase === 'done') {
       setRunning(false);
       void wakeRef.current.release();
+      if (!completedRef.current) {
+        completedRef.current = true;
+        onComplete?.();
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [elapsed, started]);
@@ -112,6 +119,7 @@ export const RoundTimer: React.FC<RoundTimerProps> = ({ initialConfig, tickMs = 
     setRunning(false);
     setStarted(false);
     setElapsed(0);
+    completedRef.current = false;
     void wakeRef.current.release();
   };
 
@@ -172,6 +180,7 @@ export const RoundTimer: React.FC<RoundTimerProps> = ({ initialConfig, tickMs = 
               style={input}
             >
               <option value={60}>1</option>
+              <option value={90}>1:30</option>
               <option value={120}>2</option>
               <option value={180}>3</option>
             </select>
