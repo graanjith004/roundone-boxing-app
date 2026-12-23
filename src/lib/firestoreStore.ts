@@ -8,6 +8,7 @@ import {
   getDoc,
   getDocs,
   increment,
+  limit,
   query,
   setDoc,
   where,
@@ -428,6 +429,8 @@ export interface StoreBackend {
   listUserWorkouts(uid: string): Promise<FirestoreWorkoutDoc[]>;
   setUserWorkout(uid: string, workout: FirestoreWorkoutDoc): Promise<void>;
   deleteUserWorkouts(uid: string): Promise<void>;
+  /** Saved AI reviews are written by the server only; the client clears them on account deletion. */
+  deleteUserAiReviews(uid: string): Promise<void>;
   listAllWorkouts(): Promise<FirestoreWorkoutDoc[]>;
 }
 
@@ -1281,6 +1284,9 @@ export function createMemoryStoreBackend(
     async deleteUserWorkouts(uid) {
       workouts.delete(uid);
     },
+    async deleteUserAiReviews() {
+      // No server behind the memory backend, so there are none.
+    },
     async listAllWorkouts() {
       const out: FirestoreWorkoutDoc[] = [];
       for (const map of workouts.values()) {
@@ -1635,6 +1641,14 @@ export function createFirestoreStoreBackend(db: Firestore): StoreBackend {
     async deleteUserWorkouts(uid) {
       const snap = await getDocs(collection(db, 'users', uid, 'workouts'));
       await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+    },
+    async deleteUserAiReviews(uid) {
+      const page = query(collection(db, 'users', uid, 'aiReviews'), limit(100));
+      for (let i = 0; i < 20; i += 1) {
+        const snap = await getDocs(page);
+        await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+        if (snap.docs.length < 100) return;
+      }
     },
     async listAllWorkouts() {
       const snap = await getDocs(collectionGroup(db, 'workouts'));
@@ -3503,6 +3517,7 @@ export async function deleteUserAccountData(
   await backend.deleteUserSessions(user.uid);
   await backend.deleteUserUsageDays(user.uid).catch(() => undefined);
   await backend.deleteUserWorkouts(user.uid).catch(() => undefined);
+  await backend.deleteUserAiReviews(user.uid).catch(() => undefined);
   clearUsageCheckpoint();
   const nowIso = new Date().toISOString();
   for (const clubId of user.clubIds) {

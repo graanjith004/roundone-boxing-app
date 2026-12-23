@@ -1,6 +1,7 @@
-import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
+import { AI_CONFIG } from '../config/ai.js';
 import { MistakeType, RawEvent } from '../scoring.js';
+import { callGemini, errorName } from './geminiClient.js';
 
 // Response Schema for Zod Validation
 export const GeminiReviewSchema = z.object({
@@ -106,25 +107,33 @@ export function getDeterministicFallback(events: RawEvent[]): GeminiReviewOutput
   };
 }
 
-export async function generateGeminiReview(
+/** Keeps only known fault fields, so free text in a request never reaches the prompt. */
+function promptEvents(events: RawEvent[]): RawEvent[] {
+  return events
+    .filter((e) => e && Object.keys(DETERMINISTIC_DRILLS).includes(e.type))
+    .slice(0, AI_CONFIG.maxPromptEvents)
+    .map((e) => ({
+      type: e.type,
+      ts: Number(e.ts) || 0,
+      severity: e.severity === 'high' || e.severity === 'medium' ? e.severity : 'low',
+    }));
+}
+
+/**
+ * Calls Gemini once and returns null on any failure.
+ * Server routes must go through getRoundReview (roundReview.ts), which applies the age gate and caps.
+ */
+export async function requestGeminiReview(
   punchCount: number,
   durationSec: number,
   events: RawEvent[],
   language = 'en'
-): Promise<GeminiReviewOutput> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    console.warn('[RoundOne AI] GEMINI_API_KEY not set. Using deterministic fallback.');
-    return getDeterministicFallback(events);
-  }
-
+): Promise<GeminiReviewOutput | null> {
   try {
-    const ai = new GoogleGenAI({ apiKey });
-
-    const prompt = `You are an elite professional boxing coach reviewing a ${durationSec}-second sparring round.
-Punches thrown: ${punchCount}.
-Form fault events detected by computer vision: ${JSON.stringify(events)}.
-Language: ${language}.
+    const prompt = `You are an elite professional boxing coach reviewing a ${Number(durationSec)}-second sparring round.
+Punches thrown: ${Number(punchCount)}.
+Form fault events detected by computer vision: ${JSON.stringify(promptEvents(events))}.
+Language: ${language === 'ta' ? 'ta' : 'en'}.
 
 Output a JSON object with:
 - "top_fixes": Array of up to 3 prioritized mistakes from: ["guard_drop", "elbow_flare", "stance_width", "no_hip_turn", "chin_up"].
@@ -138,28 +147,23 @@ Output a JSON object with:
 
 Respond ONLY with valid JSON.`;
 
-    // Current official Gemini Flash model
-    const model = 'gemini-3.8-flash';
-
-    const apiCallPromise = ai.models.generateContent({
-      model,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-      },
-    });
-
-    // 8-second timeout guardrail
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('Gemini API timeout (>8s)')), 8000)
-    );
-
-    const response = await Promise.race([apiCallPromise, timeoutPromise]);
-    const text = response.text || '';
-    const parsed = JSON.parse(text);
-    return GeminiReviewSchema.parse(parsed);
+    return GeminiReviewSchema.parse(JSON.parse(await callGemini('review', prompt, true)));
   } catch (error) {
-    console.warn('[RoundOne AI] Gemini review failed or timed out. Falling back cleanly.', error);
+    console.warn(`[RoundOne AI] Gemini review failed (${errorName(error)}). Falling back cleanly.`);
+    return null;
+  }
+}
+
+/** Unguarded developer helper for scripts/test_local_review.ts. Not used by the server. */
+export async function generateGeminiReview(
+  punchCount: number,
+  durationSec: number,
+  events: RawEvent[],
+  language = 'en'
+): Promise<GeminiReviewOutput> {
+  if (!process.env.GEMINI_API_KEY) {
+    console.warn('[RoundOne AI] GEMINI_API_KEY not set. Using deterministic fallback.');
     return getDeterministicFallback(events);
   }
+  return (await requestGeminiReview(punchCount, durationSec, events, language)) ?? getDeterministicFallback(events);
 }

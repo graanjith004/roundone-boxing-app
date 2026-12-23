@@ -2,6 +2,7 @@ import { Boxer, Fix, MistakeType, RoundReview, WeeklyTrend } from '../types';
 import bundle from './static-bundle.json';
 import { ASK_STATIC_NOTICE, detectMode } from './mode';
 import { computeScore, RawEvent } from '../lib/scoring';
+import { getFirebaseAuth } from '../lib/firebase';
 
 export type AskResult = { answer: string; sql: string; rows: Record<string, unknown>[]; notice?: string };
 
@@ -35,6 +36,16 @@ export function staticAsk(_question: string): AskResult {
 
 const isJson = (res: Response) => (res.headers.get('content-type') ?? '').includes('json');
 
+/** Sends the sign-in token so the server can check age and caps. Signed out: no header, built-in review. */
+async function authHeaders(): Promise<Record<string, string>> {
+  try {
+    const token = await getFirebaseAuth()?.currentUser?.getIdToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 export const dataService = {
   async getLastRound(): Promise<RoundReview | null> {
     return null;
@@ -64,12 +75,14 @@ export const dataService = {
     punchCount: number;
     events: unknown[];
     language?: string;
+    /** Same id for the same round, so a repeat request reuses the saved review. */
+    roundId?: string;
   }): Promise<RoundReview> {
     if ((await detectMode()) !== 'static') {
       try {
         const res = await fetch('/api/review', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
           body: JSON.stringify(payload),
         });
         if (res.ok && isJson(res)) return await res.json();
@@ -85,7 +98,7 @@ export const dataService = {
       try {
         const res = await fetch('/api/ask', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
           body: JSON.stringify({ question }),
         });
         if (res.ok && isJson(res)) return await res.json();
