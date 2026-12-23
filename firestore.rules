@@ -510,6 +510,19 @@ service cloud.firestore {
         );
         allow create, update, delete: if isSelf(uid);
       }
+
+      // Marketplace v3 Part 7: Server-enforced AI review counters (+1 only, cannot decrement or delete)
+      match /aiReviewCounters/{counterId} {
+        allow read: if isSelf(uid) || isAdmin();
+        allow create: if isSelf(uid) &&
+          request.resource.data.count is int &&
+          request.resource.data.count == 1;
+        allow update: if isSelf(uid) &&
+          request.resource.data.count is int &&
+          resource.data.count is int &&
+          request.resource.data.count == resource.data.count + 1;
+        allow delete: if isAdmin();
+      }
     }
 
     match /clubs/{clubId} {

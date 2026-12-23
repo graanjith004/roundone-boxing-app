@@ -82,3 +82,10 @@ This document lists all new Tamil (`ta`) strings added in `feat/marketplace-v3` 
 | 3 Months | 3 Months | 3 மாதங்கள் |
 | Monthly | Monthly | மாதாந்திரம் |
 | Choose plan | Choose plan | தேர்ந்தெடு |
+
+## Part 7: Open Club, Coach Offers & Limits
+
+| Key / Context | English | Tamil |
+|---|---|---|
+| Upgrade to Pro | Upgrade to Pro | Pro-வுக்கு மேம்படுத்து |
+| Open Club description | Your 14-day GIF drill block. Next block starts in N days. | உங்கள் 14 நாள் GIF பயிற்சி தொகுப்பு. அடுத்த தொகுப்பு N நாட்களில் தொடங்கும். |
