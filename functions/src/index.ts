@@ -289,3 +289,5 @@ export const processCoachUpload = onObjectFinalized(
     }
   },
 );
+
+export { generateVideoSubtitles } from './subtitles.js';

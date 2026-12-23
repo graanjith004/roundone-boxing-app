@@ -53,5 +53,13 @@ service firebase.storage {
           request.resource.contentType == 'application/pdf'
         );
     }
+    // Marketplace v3 Part 8.2: WebVTT subtitles for coach videos
+    match /subtitles/{clubId}/{fileName} {
+      allow read: if isClubOwner(clubId) || isClubMember(clubId);
+      allow write: if isClubOwner(clubId) &&
+        request.resource != null &&
+        request.resource.size <= 2 * 1024 * 1024 &&
+        (request.resource.contentType == 'text/vtt' || fileName.matches('.*\\.vtt$'));
+    }
   }
 }
