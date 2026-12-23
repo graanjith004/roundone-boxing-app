@@ -16,9 +16,16 @@ import {
 } from '../../lib/marketplaceBookings';
 import { resolveCoachPlanSummary } from '../../lib/coachPlans';
 import type { Language } from '../../lib/i18n';
+import type { ReviewDoc } from '../../lib/fairRules';
+import {
+  FairRulesStore,
+  createFirestoreFairRulesStore,
+  createMemoryFairRulesStore,
+} from '../../lib/marketplaceStores';
 import { CoachPlanCard } from './CoachPlanCard';
 import { CoachProfileEditor } from './CoachProfileEditor';
 import { CoachCalendarEditor } from './CoachCalendarEditor';
+import { CoachReviewsPanel } from './FairRulesPanels';
 
 interface CoachMarketplaceSectionProps {
   coachUid: string;
@@ -29,6 +36,7 @@ interface CoachMarketplaceSectionProps {
   pilotMode?: boolean;
   profileStore?: CoachProfileStore;
   bookingStore?: BookingStore;
+  fairRulesStore?: FairRulesStore;
 }
 
 /**
@@ -44,6 +52,7 @@ export const CoachMarketplaceSection: React.FC<CoachMarketplaceSectionProps> = (
   pilotMode = PILOT_MODE,
   profileStore,
   bookingStore,
+  fairRulesStore,
 }) => {
   const hasFirestore = Boolean(getFirestoreDb());
   const profiles = useMemo(
@@ -55,9 +64,14 @@ export const CoachMarketplaceSection: React.FC<CoachMarketplaceSectionProps> = (
     () => bookingStore ?? (hasFirestore ? createFirestoreBookingStore() : createMemoryBookingStore()),
     [bookingStore, hasFirestore],
   );
+  const fairRules = useMemo(
+    () => fairRulesStore ?? (hasFirestore ? createFirestoreFairRulesStore() : createMemoryFairRulesStore()),
+    [fairRulesStore, hasFirestore],
+  );
 
   const [profile, setProfile] = useState<CoachProfileDoc | null>(null);
   const [certificates, setCertificates] = useState<CoachCertificateDoc[]>([]);
+  const [reviews, setReviews] = useState<ReviewDoc[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -65,13 +79,15 @@ export const CoachMarketplaceSection: React.FC<CoachMarketplaceSectionProps> = (
     setLoadError(null);
     (async () => {
       try {
-        const [existing, certs] = await Promise.all([
+        const [existing, certs, loadedReviews] = await Promise.all([
           profiles.getProfile(coachUid),
           profiles.listCertificatesForCoach(coachUid),
+          fairRules.listReviewsForCoach(coachUid),
         ]);
         if (cancelled) return;
         setProfile(existing ?? createEmptyCoachProfile(coachUid, clubId, coachName));
         setCertificates(certs);
+        setReviews(loadedReviews);
       } catch (err) {
         if (cancelled) return;
         setLoadError(err instanceof Error ? err.message : 'Could not load marketplace profile.');
@@ -81,7 +97,7 @@ export const CoachMarketplaceSection: React.FC<CoachMarketplaceSectionProps> = (
     return () => {
       cancelled = true;
     };
-  }, [profiles, coachUid, clubId, coachName]);
+  }, [profiles, fairRules, coachUid, clubId, coachName]);
 
   // approvalOrderIndex is not persisted yet, so Founding Coach status stays off until it is.
   const planSummary = useMemo(
@@ -131,6 +147,22 @@ export const CoachMarketplaceSection: React.FC<CoachMarketplaceSectionProps> = (
         language={language}
         pilotMode={pilotMode}
         onAddSlot={(slot) => bookings.createSlot(slot)}
+      />
+      <CoachReviewsPanel
+        reviews={reviews}
+        canLeaveReview={false}
+        isCoachOwner
+        language={language}
+        onCoachReply={async (reviewId, reply) => {
+          await fairRules.replyToReview(reviewId, reply);
+          setReviews((prev) =>
+            prev.map((r) =>
+              r.id === reviewId
+                ? { ...r, coachReply: reply, coachRepliedAt: new Date().toISOString() }
+                : r,
+            ),
+          );
+        }}
       />
     </section>
   );

@@ -43,6 +43,8 @@ import { CoachRequestsPanel } from '../components/pilot/CoachRequestsPanel';
 import { CoachGiftCard } from '../components/pilot/CoachGiftCard';
 import { LongVideoUploadPanel } from '../components/pilot/LongVideoUploadPanel';
 import { CoachMarketplaceSection } from '../components/marketplace/CoachMarketplaceSection';
+import { CoachVideosMarketplaceSection } from '../components/marketplace/CoachVideosMarketplaceSection';
+import { CoachStudentsMarketplaceSection } from '../components/marketplace/CoachStudentsMarketplaceSection';
 import { YouTubeTimestampsPanel } from '../components/pilot/YouTubeTimestampsPanel';
 import { buildClubJoinLink } from '../lib/clubInvites';
 import { formatSecondsToMmSs, parseMmSsToSeconds, resolveVideoTrim } from '../lib/videoTrim';
@@ -1832,6 +1834,14 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
               </div>
             </section>
           )}
+          {selectedClub && (
+            <CoachVideosMarketplaceSection
+              coachUid={resolvedActor.uid}
+              clubId={selectedClub.id}
+              students={studentMembers.map((m) => ({ uid: m.uid, name: m.name }))}
+              videos={videos.map((v) => ({ id: v.id, title: v.title }))}
+            />
+          )}
         </div>
       )}
 
@@ -2271,6 +2281,19 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                   })}
               </div>
             </section>
+          )}
+          {selectedClub && (
+            <CoachStudentsMarketplaceSection
+              coachUid={resolvedActor.uid}
+              clubId={selectedClub.id}
+              clubName={selectedClub.name}
+              inviteLink={buildInviteLink(
+                typeof window !== 'undefined' ? window.location.origin : 'https://roundone-ai-live.web.app',
+                selectedClub.id,
+                '',
+              )}
+              students={studentMembers.map((m) => ({ uid: m.uid, name: m.name }))}
+            />
           )}
         </div>
       )}
