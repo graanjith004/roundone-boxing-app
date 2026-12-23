@@ -58,7 +58,7 @@ export const OpenClubCard: React.FC<OpenClubCardProps> = ({
             color: '#111318',
           }}
         >
-          Day {d.day}: {d.titleEn}
+          Day {d.day}: {d.title}
         </div>
       ))}
     </div>

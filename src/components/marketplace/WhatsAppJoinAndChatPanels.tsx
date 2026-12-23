@@ -69,7 +69,7 @@ export const CoachWhatsAppAndJoinCodesPanel: React.FC<CoachWhatsAppAndJoinCodesP
         {language === 'ta' ? 'WhatsApp-இல் அழை' : 'Invite on WhatsApp'}
       </a>
 
-      <QrCodeCard url={inviteLink} clubName={clubName} />
+      <QrCodeCard value={inviteLink} title={clubName} />
 
       <div
         data-testid="roundone-joined-count"

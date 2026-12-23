@@ -106,11 +106,11 @@ export async function uploadCoachVideoResumable(params: {
     });
     task.on(
       'state_changed',
-      (snap) => {
+      (snap: { totalBytes: number; bytesTransferred: number }) => {
         const pct = snap.totalBytes > 0 ? Math.round((snap.bytesTransferred / snap.totalBytes) * 100) : 0;
         params.onProgress?.(pct);
       },
-      (err) => reject(err),
+      (err: unknown) => reject(err),
       () => resolve(),
     );
   });

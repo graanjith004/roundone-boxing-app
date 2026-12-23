@@ -30,7 +30,7 @@ export interface ClubAssignmentDoc {
 function matchD15DaysForLesson(lessonTitle: string): number[] {
   const key = lessonTitle.toLowerCase();
   const matched = THIRTY_DAY_PLAN.filter((d) => {
-    const hay = `${d.titleEn} ${d.goalEn}`.toLowerCase();
+    const hay = `${d.title} ${d.goal}`.toLowerCase();
     if (key === 'sparring prep') return hay.includes('sparring') || hay.includes('ring') || d.day >= 26;
     if (key === 'combinations') return hay.includes('combo') || hay.includes('1-2');
     if (key === 'defence') return hay.includes('slip') || hay.includes('roll') || hay.includes('parry') || hay.includes('defen');
