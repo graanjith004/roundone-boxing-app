@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Lock, LogIn, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ExternalLink, Lock, LogIn, Mail, RefreshCw, ShieldCheck, Users } from 'lucide-react';
 import { HealthDisclaimer } from './HealthDisclaimer';
 import {
   FormattedAuthError,
+  PendingAuthRole,
   formatFirebaseAuthError,
   isInAppBrowser,
 } from '../lib/firebase';
@@ -13,6 +14,11 @@ export const SLOW_SIGN_IN_RECOVERY_MS = 5000;
 export interface AuthGateScreenProps {
   onGoogleSignIn: () => Promise<void>;
   onGoogleRedirectSignIn?: () => Promise<void>;
+  onSendEmailLink?: (email: string) => Promise<void>;
+  onCompleteEmailLink?: (email: string) => Promise<void>;
+  needsEmailLinkConfirmation?: boolean;
+  selectedRole?: PendingAuthRole;
+  onSelectRole?: (role: PendingAuthRole) => void;
   healthAccepted: boolean;
   onAcceptHealth: () => void;
   authError?: unknown;
@@ -25,6 +31,11 @@ export interface AuthGateScreenProps {
 export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   onGoogleSignIn,
   onGoogleRedirectSignIn,
+  onSendEmailLink,
+  onCompleteEmailLink,
+  needsEmailLinkConfirmation = false,
+  selectedRole: selectedRoleProp,
+  onSelectRole,
   healthAccepted,
   onAcceptHealth,
   authError = null,
@@ -35,8 +46,51 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   const [busy, setBusy] = useState(false);
   const [showHangRecovery, setShowHangRecovery] = useState(false);
   const [localError, setLocalError] = useState<FormattedAuthError | null>(null);
+  const [internalRole, setInternalRole] = useState<PendingAuthRole>(selectedRoleProp ?? 'boxer');
+  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [emailInput, setEmailInput] = useState('');
+  const [emailLinkSentTo, setEmailLinkSentTo] = useState<string | null>(null);
+  const [confirmEmailInput, setConfirmEmailInput] = useState('');
+  const activeRole = selectedRoleProp ?? internalRole;
   const attemptRef = useRef(0);
   const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleChooseRole = (role: PendingAuthRole) => {
+    setInternalRole(role);
+    onSelectRole?.(role);
+  };
+
+  const handleSendEmailLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!healthAccepted || busy || !onSendEmailLink) return;
+    setBusy(true);
+    setLocalError(null);
+    setEmailLinkSentTo(null);
+    try {
+      await onSendEmailLink(emailInput.trim());
+      setEmailLinkSentTo(emailInput.trim().toLowerCase());
+    } catch (err) {
+      const formatted = formatFirebaseAuthError(err, language);
+      setLocalError(formatted.message ? formatted : null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmEmailLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy || !onCompleteEmailLink) return;
+    setBusy(true);
+    setLocalError(null);
+    try {
+      await onCompleteEmailLink(confirmEmailInput.trim());
+    } catch (err) {
+      const formatted = formatFirebaseAuthError(err, language);
+      setLocalError(formatted.message ? formatted : null);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const clearSlowTimer = () => {
     if (slowTimerRef.current !== null) {
@@ -186,14 +240,150 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
           </h1>
           <p
             style={{
-              margin: '0 0 20px 0',
+              margin: '0 0 16px 0',
               fontSize: '14px',
               color: '#64748b',
               lineHeight: 1.45,
             }}
           >
-            On-device AI boxing form coach and guided training.
+            {language === 'ta'
+              ? 'உங்கள் போனிலேயே AI குத்துச்சண்டை பயிற்சியாளர் மற்றும் வழிகாட்டுதல்.'
+              : 'On-device AI boxing form coach and guided training.'}
           </p>
+
+          {/* Two large role cards on the first screen (Marketplace v3 Part 1) */}
+          <div
+            data-testid="first-screen-role-cards"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '10px',
+              marginBottom: '16px',
+            }}
+          >
+            <button
+              type="button"
+              data-testid="role-card-student"
+              aria-pressed={activeRole === 'boxer'}
+              onClick={() => handleChooseRole('boxer')}
+              style={{
+                minHeight: '84px',
+                padding: '12px 10px',
+                borderRadius: '16px',
+                border: activeRole === 'boxer' ? '2px solid #2557ff' : '1.5px solid #e2e8f0',
+                backgroundColor: activeRole === 'boxer' ? '#eef2ff' : '#ffffff',
+                color: '#111318',
+                cursor: 'pointer',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                textAlign: 'center',
+              }}
+            >
+              <Users size={22} color={activeRole === 'boxer' ? '#2557ff' : '#475569'} />
+              <span style={{ fontSize: '14px', fontWeight: 900, lineHeight: 1.25 }}>
+                {language === 'ta' ? 'நான் பயிற்சி செய்ய விரும்புகிறேன்' : 'I want to train'}
+              </span>
+              <span style={{ fontSize: '14px', color: '#475569', fontWeight: 600 }}>
+                {language === 'ta' ? 'மாணவர்' : 'Student'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="role-card-coach"
+              aria-pressed={activeRole === 'coach'}
+              onClick={() => handleChooseRole('coach')}
+              style={{
+                minHeight: '84px',
+                padding: '12px 10px',
+                borderRadius: '16px',
+                border: activeRole === 'coach' ? '2px solid #2557ff' : '1.5px solid #e2e8f0',
+                backgroundColor: activeRole === 'coach' ? '#eef2ff' : '#ffffff',
+                color: '#111318',
+                cursor: 'pointer',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                textAlign: 'center',
+              }}
+            >
+              <ShieldCheck size={22} color={activeRole === 'coach' ? '#2557ff' : '#475569'} />
+              <span style={{ fontSize: '14px', fontWeight: 900, lineHeight: 1.25 }}>
+                {language === 'ta' ? 'நான் ஒரு கிளப்பைப் பயிற்றுவிக்கிறேன்' : 'I coach a club'}
+              </span>
+              <span style={{ fontSize: '14px', color: '#475569', fontWeight: 600 }}>
+                {language === 'ta' ? 'பயிற்சியாளர்' : 'Coach'}
+              </span>
+            </button>
+          </div>
+
+          {needsEmailLinkConfirmation && onCompleteEmailLink && (
+            <form
+              onSubmit={(e) => void handleConfirmEmailLink(e)}
+              data-testid="email-link-other-device-form"
+              style={{
+                backgroundColor: '#eff6ff',
+                border: '1px solid #bfdbfe',
+                borderRadius: '14px',
+                padding: '12px',
+                marginBottom: '12px',
+                textAlign: 'left',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+              }}
+            >
+              <strong style={{ fontSize: '14px', color: '#1e3a8a' }}>
+                {language === 'ta'
+                  ? 'மின்னஞ்சல் இணைப்பை உறுதிப்படுத்தவும்'
+                  : 'Confirm your email to finish sign-in'}
+              </strong>
+              <p style={{ margin: 0, fontSize: '14px', color: '#334155', lineHeight: 1.4 }}>
+                {language === 'ta'
+                  ? 'நீங்கள் இந்த இணைப்பை வேறு சாதனத்தில் திறந்தீர்கள். தொடர உங்கள் மின்னஞ்சலை மீண்டும் உள்ளிடவும்.'
+                  : 'You opened this sign-in link on another device. Enter the same email address to finish signing in.'}
+              </p>
+              <input
+                type="email"
+                required
+                value={confirmEmailInput}
+                onChange={(e) => setConfirmEmailInput(e.target.value)}
+                placeholder="you@example.com"
+                data-testid="email-link-confirm-input"
+                style={{
+                  width: '100%',
+                  minHeight: '44px',
+                  borderRadius: '10px',
+                  border: '1px solid #93c5fd',
+                  padding: '0 12px',
+                  fontSize: '14px',
+                  boxSizing: 'border-box',
+                }}
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                data-testid="email-link-confirm-btn"
+                style={{
+                  minHeight: '44px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: '#2557ff',
+                  color: '#ffffff',
+                  fontSize: '14px',
+                  fontWeight: 800,
+                  cursor: busy ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {language === 'ta' ? 'உள்நுழைவை முடிக்கவும்' : 'Complete sign-in'}
+              </button>
+            </form>
+          )}
 
           {inAppBrowser && (
             <div
@@ -309,6 +499,111 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
             {healthAccepted ? <LogIn size={17} /> : <Lock size={16} />}
             {busy ? 'Signing in...' : 'Continue with Google'}
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowEmailForm((v) => !v);
+              setLocalError(null);
+            }}
+            disabled={!healthAccepted || busy}
+            data-testid="email-signin-toggle-btn"
+            className="touch-target"
+            style={{
+              width: '100%',
+              minHeight: '48px',
+              marginTop: '10px',
+              borderRadius: '14px',
+              border: '1.5px solid #cbd5e1',
+              backgroundColor: healthAccepted ? '#ffffff' : '#f1f5f9',
+              color: healthAccepted ? '#111318' : '#64748b',
+              fontSize: '15px',
+              fontWeight: 800,
+              cursor: !healthAccepted || busy ? 'not-allowed' : 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+            }}
+          >
+            <Mail size={17} />
+            {language === 'ta' ? 'மின்னஞ்சல் மூலம் தொடரவும்' : 'Continue with email'}
+          </button>
+
+          {showEmailForm && (
+            <form
+              onSubmit={(e) => void handleSendEmailLink(e)}
+              data-testid="email-signin-form"
+              style={{
+                marginTop: '10px',
+                backgroundColor: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '14px',
+                padding: '12px',
+                textAlign: 'left',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+              }}
+            >
+              <label style={{ fontSize: '14px', fontWeight: 700, color: '#334155' }}>
+                {language === 'ta'
+                  ? 'கடவுச்சொல் இல்லாமல் உள்நுழைவு இணைப்பைப் பெற மின்னஞ்சலை உள்ளிடவும்:'
+                  : 'Enter your email for a passwordless sign-in link:'}
+              </label>
+              <input
+                type="email"
+                required
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                placeholder="you@example.com"
+                data-testid="email-signin-input"
+                style={{
+                  width: '100%',
+                  minHeight: '44px',
+                  borderRadius: '10px',
+                  border: '1px solid #cbd5e1',
+                  padding: '0 12px',
+                  fontSize: '14px',
+                  boxSizing: 'border-box',
+                }}
+              />
+              <button
+                type="submit"
+                disabled={!healthAccepted || busy || !emailInput.trim()}
+                data-testid="email-signin-send-btn"
+                style={{
+                  minHeight: '44px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: '#2557ff',
+                  color: '#ffffff',
+                  fontSize: '14px',
+                  fontWeight: 800,
+                  cursor: !healthAccepted || busy ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {language === 'ta' ? 'உள்நுழைவு இணைப்பை அனுப்பு' : 'Send sign-in link'}
+              </button>
+              {emailLinkSentTo && (
+                <div
+                  data-testid="email-signin-sent-msg"
+                  style={{
+                    fontSize: '14px',
+                    fontWeight: 700,
+                    color: '#166534',
+                    backgroundColor: '#dcfce7',
+                    borderRadius: '10px',
+                    padding: '8px 10px',
+                  }}
+                >
+                  {language === 'ta'
+                    ? `${emailLinkSentTo} என்ற மின்னஞ்சலுக்கு இணைப்பு அனுப்பப்பட்டது. அதைத் தட்டி உள்நுழையவும்.`
+                    : `Sign-in link sent to ${emailLinkSentTo}. Open your email and tap the link to sign in.`}
+                </div>
+              )}
+            </form>
+          )}
 
           {!healthAccepted && (
             <div

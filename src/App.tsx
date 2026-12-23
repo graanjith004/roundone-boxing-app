@@ -94,14 +94,21 @@ import {
 } from './lib/featureAccess';
 import {
   AuthUserSummary,
+  PendingAuthRole,
+  clearPendingAuthRole,
+  completeEmailLinkSignIn,
   completeGoogleRedirectSignIn,
   deleteCurrentAuthUser,
+  loadPendingAuthRole,
+  savePendingAuthRole,
+  sendEmailSignInLink,
   signInWithGoogle,
   signInWithGoogleRedirect,
   signOutUser,
   subscribeToAuthState,
 } from './lib/firebase';
 import {
+  AccountRole,
   CreateCoachClubInput,
   FirestoreClubDoc,
   FirestoreUserDoc,
@@ -123,6 +130,7 @@ import {
   redeemClubClaimCode,
   redeemClubInviteByCode,
   saveWorkoutToCloudIfAllowed,
+  setCoachAlsoTrains,
   setCoachShareConsent,
   syncUserOnSignIn,
   syncWorkoutsOnSignIn,
@@ -266,6 +274,10 @@ export const App: React.FC<AppProps> = ({
   const [authError, setAuthError] = useState<unknown>(null);
   const [syncFailed, setSyncFailed] = useState<boolean>(false);
   const [syncRetrying, setSyncRetrying] = useState<boolean>(false);
+  const [pendingAuthRole, setPendingAuthRole] = useState<PendingAuthRole>(
+    () => loadPendingAuthRole() ?? 'boxer',
+  );
+  const [needsEmailLinkConfirmation, setNeedsEmailLinkConfirmation] = useState<boolean>(false);
 
   const [planStatus, setPlanStatus] = useState<PlanStatus>(() => {
     if (initialPlanStatus) return initialPlanStatus;
@@ -428,7 +440,21 @@ export const App: React.FC<AppProps> = ({
 
   const applySyncedUser = useCallback(
     async (syncedRaw: FirestoreUserDoc, adminFlag: boolean) => {
-      const synced = await tryRedeemJoinInviteFromUrl(syncedRaw);
+      let synced = await tryRedeemJoinInviteFromUrl(syncedRaw);
+      const chosenPreSignInRole = loadPendingAuthRole();
+      if (synced.roleChosenAt === null && chosenPreSignInRole) {
+        try {
+          synced = await chooseUserRole(synced, chosenPreSignInRole, backend);
+        } catch {
+          // If Firestore write fails (e.g. offline), apply locally
+          synced = {
+            ...synced,
+            role: chosenPreSignInRole,
+            roleChosenAt: new Date().toISOString(),
+          };
+        }
+        clearPendingAuthRole();
+      }
       setAuthUser(synced);
       setIsAdmin(adminFlag);
       setPlanStatus(
@@ -540,6 +566,21 @@ export const App: React.FC<AppProps> = ({
         setAuthError(err);
       });
 
+    // Complete passwordless email link sign-in if opened from an email link
+    void completeEmailLinkSignIn()
+      .then(async (res) => {
+        if (res.status === 'needs_email') {
+          setNeedsEmailLinkConfirmation(true);
+        } else if (res.status === 'signed_in') {
+          setNeedsEmailLinkConfirmation(false);
+          await syncAuthenticatedUserWithFallback(res.user);
+        }
+      })
+      .catch((err) => {
+        console.error('Email link sign-in failed:', err);
+        setAuthError(err);
+      });
+
     const unsub = subscribeToAuthState(async (summary) => {
       if (!summary) {
         lastSignedInUidRef.current = null;
@@ -563,6 +604,7 @@ export const App: React.FC<AppProps> = ({
 
   const handleGoogleSignIn = async () => {
     setAuthError(null);
+    savePendingAuthRole(pendingAuthRole);
     const signInFn = googleSignInOverride ?? (() => signInWithGoogle());
     const summary = await signInFn();
     if (!summary) {
@@ -574,7 +616,36 @@ export const App: React.FC<AppProps> = ({
 
   const handleGoogleRedirectSignIn = async () => {
     setAuthError(null);
+    savePendingAuthRole(pendingAuthRole);
     await signInWithGoogleRedirect();
+  };
+
+  const handleSendEmailLink = async (email: string) => {
+    setAuthError(null);
+    savePendingAuthRole(pendingAuthRole);
+    await sendEmailSignInLink(email);
+  };
+
+  const handleCompleteEmailLink = async (email: string) => {
+    setAuthError(null);
+    const res = await completeEmailLinkSignIn(email);
+    if (res.status === 'signed_in') {
+      setNeedsEmailLinkConfirmation(false);
+      await syncAuthenticatedUserWithFallback(res.user);
+    }
+  };
+
+  const handleSwitchRole = async (nextRole: AccountRole) => {
+    if (!authUser) return;
+    const updated = await chooseUserRole(authUser, nextRole, backend);
+    setAuthUser(updated);
+    setCurrentTab(updated.role === 'coach' ? 'coach_club' : 'home');
+  };
+
+  const handleToggleCoachAlsoTrains = async (enabled: boolean) => {
+    if (!authUser) return;
+    const updated = await setCoachAlsoTrains(authUser, enabled, backend);
+    setAuthUser(updated);
   };
 
   const handleRetrySync = async () => {
@@ -953,12 +1024,20 @@ export const App: React.FC<AppProps> = ({
     }
   };
 
-  // Signed-out first screen (Part 15: keeps "Continue with Google" simple)
+  // Signed-out first screen: Role cards + Google + Email link (Marketplace v3 Part 1)
   if (!authUser) {
     return (
       <AuthGateScreen
         onGoogleSignIn={handleGoogleSignIn}
         onGoogleRedirectSignIn={handleGoogleRedirectSignIn}
+        onSendEmailLink={handleSendEmailLink}
+        onCompleteEmailLink={handleCompleteEmailLink}
+        needsEmailLinkConfirmation={needsEmailLinkConfirmation}
+        selectedRole={pendingAuthRole}
+        onSelectRole={(r) => {
+          setPendingAuthRole(r);
+          savePendingAuthRole(r);
+        }}
         healthAccepted={healthAccepted}
         onAcceptHealth={handleAcceptHealth}
         authError={authError}
@@ -967,7 +1046,7 @@ export const App: React.FC<AppProps> = ({
     );
   }
 
-  // Part 12: Role chooser once after Google sign-in
+  // Fallback for users who signed in before Part 1 and have no role chosen yet
   if (authUser.roleChosenAt === null && !isAdmin && (authUser.ownedClubIds ?? []).length === 0) {
     return (
       <RoleChooserScreen
@@ -976,10 +1055,9 @@ export const App: React.FC<AppProps> = ({
           const updated = await chooseUserRole(authUser, pickedRole, backend);
           setAuthUser(updated);
           if (pickedRole === 'coach') {
-            setUserRole('coach');
-            setActiveTab('coach');
+            setCurrentTab('coach_club');
           } else {
-            setUserRole('user');
+            setCurrentTab('home');
           }
         }}
       />
@@ -1532,6 +1610,8 @@ export const App: React.FC<AppProps> = ({
             onDeleteUsageHistory={handleDeleteUsageHistory}
             onCreateClub={handleCreateClubFromProfile}
             onClaimClub={handleClaimClubFromProfile}
+            onSwitchRole={handleSwitchRole}
+            onToggleCoachAlsoTrains={handleToggleCoachAlsoTrains}
             initialOpenCreateClub={openCreateClubOnProfile}
             onSignOut={handleSignOut}
             onDeleteAccount={handleDeleteAccount}

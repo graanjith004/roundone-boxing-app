@@ -16,6 +16,7 @@ import { GearMode } from '../lib/userProfile';
 import { Stance } from '../live/reference';
 import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
 import {
+  AccountRole,
   CreateCoachClubInput,
   FirestoreUserDoc,
   UserAgeGroup,
@@ -42,6 +43,8 @@ export interface ProfileScreenProps {
   onDeleteUsageHistory?: () => Promise<void> | void;
   onCreateClub: (input: CreateCoachClubInput) => Promise<void>;
   onClaimClub?: (code: string) => Promise<void>;
+  onSwitchRole?: (nextRole: AccountRole) => Promise<void>;
+  onToggleCoachAlsoTrains?: (enabled: boolean) => Promise<void>;
   /** When true, automatically expands the "Create your club" form on mount. */
   initialOpenCreateClub?: boolean;
   onSignOut: () => Promise<void>;
@@ -68,6 +71,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onDeleteUsageHistory,
   onCreateClub,
   onClaimClub,
+  onSwitchRole,
+  onToggleCoachAlsoTrains,
   initialOpenCreateClub = false,
   onSignOut,
   onDeleteAccount,
@@ -95,6 +100,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   // Delete usage history feedback
   const [usageDeleteBusy, setUsageDeleteBusy] = useState(false);
   const [usageDeleteNotice, setUsageDeleteNotice] = useState<string | null>(null);
+
+  // Role switcher state (Part 1)
+  const [roleBusy, setRoleBusy] = useState(false);
+  const [roleError, setRoleError] = useState<string | null>(null);
 
   // Delete account confirmation
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -950,6 +959,116 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </form>
         )}
       </section>
+
+      {/* Role switcher & "I also train" for coaches (Marketplace v3 Part 1) */}
+      {(onSwitchRole || onToggleCoachAlsoTrains) && (
+        <section
+          data-testid="profile-role-section"
+          style={{
+            backgroundColor: '#ffffff',
+            border: '1px solid #eceff5',
+            borderRadius: '18px',
+            padding: '16px',
+            marginBottom: '12px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+          }}
+        >
+          <div style={{ fontSize: '14px', fontWeight: 900, color: '#111318' }}>
+            {language === 'ta' ? 'உங்கள் பங்கு' : 'Your role'}
+          </div>
+          {onSwitchRole && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <button
+                type="button"
+                disabled={roleBusy}
+                data-testid="profile-switch-student-btn"
+                onClick={async () => {
+                  setRoleBusy(true);
+                  setRoleError(null);
+                  try {
+                    await onSwitchRole('boxer');
+                  } catch (err) {
+                    setRoleError(err instanceof Error ? err.message : 'Could not switch role.');
+                  } finally {
+                    setRoleBusy(false);
+                  }
+                }}
+                style={{
+                  minHeight: '44px',
+                  borderRadius: '12px',
+                  border: user.role === 'boxer' ? '2px solid #2557ff' : '1px solid #cbd5e1',
+                  backgroundColor: user.role === 'boxer' ? '#eef2ff' : '#ffffff',
+                  color: '#111318',
+                  fontSize: '14px',
+                  fontWeight: 800,
+                  cursor: roleBusy ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {language === 'ta' ? 'மாணவர்' : 'Student'}
+              </button>
+              <button
+                type="button"
+                disabled={roleBusy}
+                data-testid="profile-switch-coach-btn"
+                onClick={async () => {
+                  setRoleBusy(true);
+                  setRoleError(null);
+                  try {
+                    await onSwitchRole('coach');
+                  } catch (err) {
+                    setRoleError(err instanceof Error ? err.message : 'Could not switch role.');
+                  } finally {
+                    setRoleBusy(false);
+                  }
+                }}
+                style={{
+                  minHeight: '44px',
+                  borderRadius: '12px',
+                  border: user.role === 'coach' ? '2px solid #2557ff' : '1px solid #cbd5e1',
+                  backgroundColor: user.role === 'coach' ? '#eef2ff' : '#ffffff',
+                  color: '#111318',
+                  fontSize: '14px',
+                  fontWeight: 800,
+                  cursor: roleBusy ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {language === 'ta' ? 'பயிற்சியாளர்' : 'Coach'}
+              </button>
+            </div>
+          )}
+          {user.role === 'coach' && onToggleCoachAlsoTrains && (
+            <label
+              data-testid="profile-coach-also-trains-toggle"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+                minHeight: '44px',
+                fontSize: '14px',
+                fontWeight: 700,
+                color: '#334155',
+                cursor: 'pointer',
+              }}
+            >
+              <span>{language === 'ta' ? 'நானும் பயிற்சி செய்கிறேன்' : 'I also train'}</span>
+              <input
+                type="checkbox"
+                checked={Boolean(user.coachAlsoTrains)}
+                onChange={(e) => void onToggleCoachAlsoTrains(e.target.checked)}
+                style={{ width: '20px', height: '20px' }}
+              />
+            </label>
+          )}
+          {roleError && (
+            <div role="alert" style={{ fontSize: '14px', fontWeight: 700, color: '#b91c1c' }}>
+              {roleError}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Sign Out & Delete My Account */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '8px' }}>

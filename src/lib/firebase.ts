@@ -6,7 +6,10 @@ import {
   deleteUser,
   getAuth,
   getRedirectResult,
+  isSignInWithEmailLink,
   onAuthStateChanged,
+  sendSignInLinkToEmail,
+  signInWithEmailLink,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -159,6 +162,28 @@ export function formatFirebaseAuthError(
     };
   }
 
+  if (code === 'auth/invalid-email') {
+    return {
+      message:
+        language === 'ta'
+          ? 'சரியான மின்னஞ்சல் முகவரியை உள்ளிடவும்.'
+          : 'Please enter a valid email address.',
+      canRetry: true,
+      code,
+    };
+  }
+
+  if (code === 'auth/invalid-action-code' || code === 'auth/expired-action-code') {
+    return {
+      message:
+        language === 'ta'
+          ? 'இந்த உள்நுழைவு இணைப்பு காலாவதியாகிவிட்டது. புதிய இணைப்பை அனுப்பவும்.'
+          : 'This sign-in link has expired or was already used. Request a new link.',
+      canRetry: true,
+      code,
+    };
+  }
+
   return {
     message:
       language === 'ta'
@@ -298,4 +323,131 @@ export function subscribeToAuthState(
   return onAuthStateChanged(auth, (user) => {
     callback(toAuthUserSummary(user));
   });
+}
+
+// ---------------------------------------------------------------------------
+// Passwordless Email Link Sign-In & Pre-Sign-In Role Choice (Marketplace v3 Part 1)
+// ---------------------------------------------------------------------------
+export const EMAIL_LINK_STORAGE_KEY = 'roundone_email_link_signin_v1';
+export const PENDING_AUTH_ROLE_STORAGE_KEY = 'roundone_pending_auth_role_v1';
+
+export type PendingAuthRole = 'boxer' | 'coach';
+
+export function savePendingAuthRole(role: PendingAuthRole): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(PENDING_AUTH_ROLE_STORAGE_KEY, role);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadPendingAuthRole(): PendingAuthRole | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const val = window.localStorage.getItem(PENDING_AUTH_ROLE_STORAGE_KEY);
+      if (val === 'boxer' || val === 'coach') return val;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+export function clearPendingAuthRole(): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(PENDING_AUTH_ROLE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export interface EmailLinkDeps {
+  auth?: Auth | null;
+  sendFn?: typeof sendSignInLinkToEmail;
+  isLinkFn?: typeof isSignInWithEmailLink;
+  signInFn?: typeof signInWithEmailLink;
+  continueUrl?: string;
+}
+
+export async function sendEmailSignInLink(
+  email: string,
+  deps: Pick<EmailLinkDeps, 'auth' | 'sendFn' | 'continueUrl'> = {},
+): Promise<string> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw Object.assign(new Error('Invalid email address.'), { code: 'auth/invalid-email' });
+  }
+  const auth = deps.auth !== undefined ? deps.auth : getFirebaseAuth();
+  if (!auth) {
+    throw new Error('Sign-in is not configured yet.');
+  }
+  const continueUrl =
+    deps.continueUrl ??
+    (typeof window !== 'undefined' ? window.location.origin + window.location.pathname : 'https://roundone.app');
+  const send = deps.sendFn ?? sendSignInLinkToEmail;
+  await send(auth, cleanEmail, {
+    url: continueUrl,
+    handleCodeInApp: true,
+  });
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(EMAIL_LINK_STORAGE_KEY, cleanEmail);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return cleanEmail;
+}
+
+export type CompleteEmailLinkResult =
+  | { status: 'not_a_link' }
+  | { status: 'needs_email' }
+  | { status: 'signed_in'; user: AuthUserSummary };
+
+export async function completeEmailLinkSignIn(
+  emailOverride?: string,
+  href?: string,
+  deps: Pick<EmailLinkDeps, 'auth' | 'isLinkFn' | 'signInFn'> = {},
+): Promise<CompleteEmailLinkResult> {
+  const auth = deps.auth !== undefined ? deps.auth : getFirebaseAuth();
+  if (!auth) return { status: 'not_a_link' };
+  const linkUrl = href ?? (typeof window !== 'undefined' ? window.location.href : '');
+  if (!linkUrl) return { status: 'not_a_link' };
+  const isLink = deps.isLinkFn ?? isSignInWithEmailLink;
+  if (!isLink(auth, linkUrl)) {
+    return { status: 'not_a_link' };
+  }
+
+  let storedEmail: string | null = null;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      storedEmail = window.localStorage.getItem(EMAIL_LINK_STORAGE_KEY);
+    }
+  } catch {
+    storedEmail = null;
+  }
+
+  const cleanEmail = (emailOverride ?? storedEmail ?? '').trim().toLowerCase();
+  if (!cleanEmail) {
+    return { status: 'needs_email' };
+  }
+
+  const signIn = deps.signInFn ?? signInWithEmailLink;
+  const cred = await signIn(auth, cleanEmail, linkUrl);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(EMAIL_LINK_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+  const summary = toAuthUserSummary(cred.user);
+  if (!summary) {
+    throw new Error('Email link sign-in did not return a user.');
+  }
+  return { status: 'signed_in', user: summary };
 }
