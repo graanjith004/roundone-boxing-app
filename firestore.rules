@@ -616,6 +616,24 @@ service cloud.firestore {
         allow delete: if (isClubActive(clubId) || clubDoc(clubId).status == 'pending') && isClubOwner(clubId);
       }
 
+      // Marketplace v3 Part 8.1: Club lesson order (coach writes, members read)
+      match /lessons/{lessonId} {
+        allow read: if canReadClub(clubId);
+        allow create, update, delete: if isClubOwner(clubId) || isAdmin();
+      }
+
+      // Marketplace v3 Part 8.1: Clip/lesson assignments (coach owns; student reads own & marks completed only)
+      match /assignments/{assignmentId} {
+        allow read: if isClubOwner(clubId) || isAdmin() || (isSignedIn() && resource.data.studentUid == request.auth.uid);
+        allow create, delete: if isClubOwner(clubId) || isAdmin();
+        allow update: if isClubOwner(clubId) || isAdmin() || (
+          isSignedIn() &&
+          resource.data.studentUid == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['completed', 'completedAt']) &&
+          request.resource.data.completed == true
+        );
+      }
+
       // Part 7: Attendance (coach only) & per-student monthly copy (student reads own only)
       match /attendance/{dateId} {
         allow read, write: if isClubOwner(clubId) || isAdmin();
