@@ -1,15 +1,25 @@
-import React, { useState } from 'react';
-import { Upload, Film, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowDown, ArrowUp, Upload, Film, CheckCircle2 } from 'lucide-react';
 import {
   MAX_UPLOAD_SIZE_BYTES,
   RECORDING_INSTRUCTIONS,
   CoachUploadStatus,
 } from '../../lib/videoCutPlan';
+import {
+  ReviewableClipItem,
+  renameReviewClip,
+  reorderReviewClip,
+  shouldSkipCuttingForShortVideo,
+  subscribeToCoachUploadStatus,
+  updateReviewClipCutWindow,
+} from '../../lib/coachVideoUpload';
 
 interface LongVideoUploadPanelProps {
   clubId: string;
   disabled?: boolean;
-  onStartUpload?: (params: { file: File; timestamps: string }) => Promise<{ uploadId: string }>;
+  initialReviewClips?: ReviewableClipItem[];
+  onStartUpload?: (params: { file: File; timestamps: string; durationSec?: number | null }) => Promise<{ uploadId: string }>;
+  onPublishClips?: (clips: ReviewableClipItem[]) => Promise<void>;
 }
 
 /**
@@ -19,14 +29,27 @@ interface LongVideoUploadPanelProps {
 export const LongVideoUploadPanel: React.FC<LongVideoUploadPanelProps> = ({
   clubId,
   disabled = false,
+  initialReviewClips = [],
   onStartUpload,
+  onPublishClips,
 }) => {
   const [file, setFile] = useState<File | null>(null);
   const [timestamps, setTimestamps] = useState('');
+  const [durationSec] = useState<number | null>(null);
+  const [activeUploadId, setActiveUploadId] = useState<string | null>(null);
   const [status, setStatus] = useState<CoachUploadStatus | null>(null);
   const [progressPct, setProgressPct] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showInstructions, setShowInstructions] = useState(false);
+  const [reviewClips, setReviewClips] = useState<ReviewableClipItem[]>(initialReviewClips);
+  const [publishedMsg, setPublishedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!activeUploadId) return undefined;
+    return subscribeToCoachUploadStatus(activeUploadId, (live) => {
+      setStatus(live.status);
+    });
+  }, [activeUploadId]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setErrorMsg(null);
@@ -50,10 +73,11 @@ export const LongVideoUploadPanel: React.FC<LongVideoUploadPanelProps> = ({
     setProgressPct(10);
     try {
       if (onStartUpload) {
-        await onStartUpload({ file, timestamps });
+        const res = await onStartUpload({ file, timestamps, durationSec });
+        setActiveUploadId(res.uploadId);
       }
       setProgressPct(100);
-      setStatus('processing');
+      setStatus(shouldSkipCuttingForShortVideo(durationSec) ? 'ready' : 'processing');
     } catch (err) {
       setStatus('failed');
       setErrorMsg(err instanceof Error ? err.message : 'Upload failed.');
@@ -162,12 +186,12 @@ export const LongVideoUploadPanel: React.FC<LongVideoUploadPanelProps> = ({
         data-testid="long-video-upload-btn"
         onClick={() => void handleUpload()}
         style={{
-          minHeight: '40px',
+          minHeight: '44px',
           borderRadius: '10px',
           border: 'none',
           backgroundColor: file && !disabled ? '#2557ff' : '#cbd5e1',
           color: '#ffffff',
-          fontSize: '12px',
+          fontSize: '14px',
           fontWeight: 800,
           cursor: file && !disabled ? 'pointer' : 'not-allowed',
           display: 'inline-flex',
@@ -176,8 +200,130 @@ export const LongVideoUploadPanel: React.FC<LongVideoUploadPanelProps> = ({
           gap: '6px',
         }}
       >
-        <Upload size={14} /> Upload &amp; cut into clips
+        <Upload size={14} />{' '}
+        {shouldSkipCuttingForShortVideo(durationSec)
+          ? 'Upload & publish directly (< 3 min)'
+          : 'Upload & cut into clips'}
       </button>
+
+      {reviewClips.length > 0 && (
+        <div
+          data-testid="clip-review-list"
+          style={{
+            marginTop: '8px',
+            borderTop: '1px solid #e2e8f0',
+            paddingTop: '10px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            fontSize: '14px',
+          }}
+        >
+          <strong style={{ color: '#111318' }}>Clip Review List</strong>
+          {[...reviewClips]
+            .sort((a, b) => a.order - b.order)
+            .map((clip, idx, arr) => (
+              <div
+                key={clip.id}
+                data-testid={`review-clip-${clip.id}`}
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '10px',
+                  padding: '10px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                }}
+              >
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    value={clip.title}
+                    data-testid={`review-clip-title-${clip.id}`}
+                    onChange={(e) => setReviewClips((prev) => renameReviewClip(prev, clip.id, e.target.value))}
+                    style={{ flex: 1, minHeight: '44px', borderRadius: '8px', border: '1px solid #cbd5e1', padding: '0 8px', fontSize: '14px' }}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Move clip up"
+                    disabled={idx === 0}
+                    onClick={() => setReviewClips((prev) => reorderReviewClip(prev, clip.id, 'up'))}
+                    style={{ minWidth: '44px', minHeight: '44px', borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: '#fff', cursor: 'pointer' }}
+                  >
+                    <ArrowUp size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Move clip down"
+                    disabled={idx === arr.length - 1}
+                    onClick={() => setReviewClips((prev) => reorderReviewClip(prev, clip.id, 'down'))}
+                    style={{ minWidth: '44px', minHeight: '44px', borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: '#fff', cursor: 'pointer' }}
+                  >
+                    <ArrowDown size={15} />
+                  </button>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <label style={{ fontSize: '14px', color: '#475569' }}>
+                    Start (s)
+                    <input
+                      type="number"
+                      min={0}
+                      value={clip.startSec}
+                      onChange={(e) =>
+                        setReviewClips((prev) =>
+                          updateReviewClipCutWindow(prev, clip.id, Number(e.target.value), clip.endSec),
+                        )
+                      }
+                      style={{ width: '100%', minHeight: '44px', borderRadius: '8px', border: '1px solid #cbd5e1', padding: '0 8px', fontSize: '14px', boxSizing: 'border-box' }}
+                    />
+                  </label>
+                  <label style={{ fontSize: '14px', color: '#475569' }}>
+                    End (s)
+                    <input
+                      type="number"
+                      min={1}
+                      value={clip.endSec}
+                      onChange={(e) =>
+                        setReviewClips((prev) =>
+                          updateReviewClipCutWindow(prev, clip.id, clip.startSec, Number(e.target.value)),
+                        )
+                      }
+                      style={{ width: '100%', minHeight: '44px', borderRadius: '8px', border: '1px solid #cbd5e1', padding: '0 8px', fontSize: '14px', boxSizing: 'border-box' }}
+                    />
+                  </label>
+                </div>
+              </div>
+            ))}
+
+          {publishedMsg && (
+            <div data-testid="clips-published-msg" style={{ color: '#166534', fontWeight: 800 }}>
+              {publishedMsg}
+            </div>
+          )}
+
+          <button
+            type="button"
+            data-testid="publish-clips-btn"
+            onClick={async () => {
+              await onPublishClips?.(reviewClips);
+              setPublishedMsg(`Published ${reviewClips.length} clip(s) to club.`);
+            }}
+            style={{
+              minHeight: '46px',
+              borderRadius: '10px',
+              border: 'none',
+              backgroundColor: '#16a34a',
+              color: '#ffffff',
+              fontSize: '14px',
+              fontWeight: 800,
+              cursor: 'pointer',
+            }}
+          >
+            Publish to club
+          </button>
+        </div>
+      )}
     </section>
   );
 };

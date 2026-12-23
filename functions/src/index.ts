@@ -215,8 +215,19 @@ export const processCoachUpload = onObjectFinalized(
       await bucket.file(objectPath).download({ destination: localSource });
 
       const durationSec = await probeDurationSec(bin, localSource);
+      const isShortDirectPublish = durationSec > 0 && durationSec < AUTO_MAX_SEC && !timestampsText;
       let segments: CutSegment[];
-      if (timestampsText) {
+      if (isShortDirectPublish) {
+        // Part 8.4: Short videos under 3 minutes skip cutting and publish directly
+        segments = [
+          {
+            title: String(uploadSnap.data()?.title ?? 'Coach Drill'),
+            startSec: 0,
+            endSec: Math.max(1, Math.floor(durationSec)),
+            durationSec: Math.max(1, Math.floor(durationSec)),
+          },
+        ];
+      } else if (timestampsText) {
         segments = buildSegmentsFromTimestamps(timestampsText, durationSec);
       } else {
         const detected = await detectSceneAndSilenceCuts(bin, localSource);
@@ -232,7 +243,11 @@ export const processCoachUpload = onObjectFinalized(
         const seg = segments[i];
         const clipId = `clip-${uploadId}-${String(i + 1).padStart(2, '0')}`;
         const localClip = path.join(tmpDir, `${clipId}.mp4`);
-        await cutClip(bin, localSource, localClip, seg.startSec, seg.endSec);
+        if (isShortDirectPublish) {
+          await fs.copyFile(localSource, localClip);
+        } else {
+          await cutClip(bin, localSource, localClip, seg.startSec, seg.endSec);
+        }
 
         const storagePath = `clips/${clubId}/${clipId}.mp4`;
         await bucket.upload(localClip, {
@@ -258,7 +273,7 @@ export const processCoachUpload = onObjectFinalized(
             level: 'All Levels',
             category: 'Technique',
             status: 'ready',
-            published: false,
+            published: isShortDirectPublish,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
           });
