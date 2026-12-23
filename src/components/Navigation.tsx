@@ -87,7 +87,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     },
     {
       id: 'clubs',
-      label: hasClubMembership ? 'Your Club' : 'Clubs',
+      label: 'Clubs',
       icon: <Building2 size={20} />,
       locked: false,
       activeMatches: ['clubs'],

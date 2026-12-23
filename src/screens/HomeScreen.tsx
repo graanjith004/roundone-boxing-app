@@ -47,7 +47,7 @@ interface HomeScreenProps {
 const CATEGORY_META: Record<WorkoutCategory, { label: string; color: string; bg: string }> = {
   guided: { label: 'Guided', color: '#2557ff', bg: '#eef2ff' },
   club_video: { label: 'Club', color: '#16a34a', bg: '#dcfce7' },
-  live_box: { label: 'AI Box', color: '#ea580c', bg: '#ffedd5' },
+  live_box: { label: 'AI Coach', color: '#ea580c', bg: '#ffedd5' },
 };
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({

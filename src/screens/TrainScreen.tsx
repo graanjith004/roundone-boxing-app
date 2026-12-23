@@ -414,7 +414,7 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
             }}
           >
             <Camera size={15} />
-            Live AI Box
+            AI Coach
           </button>
 
           <button

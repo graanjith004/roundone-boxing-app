@@ -917,7 +917,7 @@ export const App: React.FC<AppProps> = ({
 
   const handleFinishRound = async (review: RoundReview, startedAt?: string) => {
     const saved = recordFinishedRound(review, {
-      title: review.camera ? 'Live AI Boxing Round' : 'Boxing Round',
+      title: review.camera ? 'AI Coach Round' : 'Boxing Round',
       category: 'live_box',
       startedAt,
       clubId: authUser?.primaryClubId ?? undefined,
@@ -941,7 +941,7 @@ export const App: React.FC<AppProps> = ({
           date: toLocalDateKey(now),
           finishedAt: now.toISOString(),
           programId: 'live-ai-box',
-          programName: 'Live AI Box',
+          programName: 'AI Coach',
           sessionNumber: 1,
           minutes: Math.max(1, Math.round(review.duration_sec / 60)),
           cameraScoreSummary: review.camera

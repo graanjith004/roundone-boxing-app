@@ -423,7 +423,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
 
         {jabProgress.totalAttempts === 0 ? (
           <p style={{ margin: 0, fontSize: '12px', color: '#64748b', lineHeight: 1.45 }}>
-            No evaluated Jab attempts yet on this device. Open Train → Live AI Box to track real form scores.
+            No evaluated Jab attempts yet on this device. Open Train → AI Coach to track real form scores.
           </p>
         ) : (
           <div style={{ display: 'flex', gap: '6px', overflowX: 'auto' }}>
