@@ -21,3 +21,28 @@ This document lists all new Tamil (`ta`) strings added in `feat/marketplace-v3` 
 | Expired link error | This sign-in link has expired or was already used. Request a new link. | இந்த உள்நுழைவு இணைப்பு காலாவதியாகிவிட்டது. புதிய இணைப்பை அனுப்பவும். |
 | Profile role heading | Your role | உங்கள் பங்கு |
 | Coach also trains | I also train | நானும் பயிற்சி செய்கிறேன் |
+
+## Part 3: Coach Profile, Certificates & Badges
+
+| Key / Context | English | Tamil |
+|---|---|---|
+| Coach profile heading | Coach Profile & Credentials | பயிற்சியாளர் சுயவிவரம் |
+| Bio | Bio | பயிற்சியாளர் அறிமுகம் |
+| Years coaching | Years coaching | பயிற்சி ஆண்டுகள் |
+| City | City | நகரம் |
+| Club address | Club address | கிளப் முகவரி |
+| Achievements | Achievements | சாதனைகள் |
+| Notable students | Notable students | குறிப்பிடத்தக்க மாணவர்கள் |
+| Fight record | Fight record | போட்டி பதிவு |
+| Certificates section | Certificates & Verification | சான்றிதழ்கள் & சரிபார்ப்பு |
+| Checked certificates | Checked certificates | சரிபார்க்கப்பட்ட சான்றிதழ்கள் |
+| Share on WhatsApp | Share profile on WhatsApp | WhatsApp-இல் சுயவிவரத்தைப் பகிர் |
+| Badge: ID verified | ID verified | அடையாளம் சரிபார்க்கப்பட்டது |
+| Badge: Certificate checked | Certificate checked | சான்றிதழ் சரிபார்க்கப்பட்டது |
+| Badge: Club visited | Club visited | கிளப் நேரில் பார்வையிடப்பட்டது |
+| Cert: BFI course | Boxing Federation of India coaching course | இந்திய குத்துச்சண்டை கூட்டமைப்பு பயிற்சி சான்றிதழ் |
+| Cert: SAI NIS | SAI NIS boxing diploma or certificate | SAI NIS குத்துச்சண்டை டிப்ளோமா அல்லது சான்றிதழ் |
+| Cert: International | International federation coaching course | சர்வதேச கூட்டமைப்பு பயிற்சி சான்றிதழ் |
+| Cert: First aid | First aid / CPR | முதலுதவி / CPR |
+| Cert: Police verification | Police verification | காவல்துறை சரிபார்ப்பு |
+| Cert: Other | Other | மற்றவை |

@@ -28,10 +28,30 @@ service firebase.storage {
         );
     }
 
+    function isAdmin() {
+      return isSignedIn() &&
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid)) &&
+        firestore.get(/databases/(default)/documents/admins/$(request.auth.uid)).data.active == true;
+    }
+
     // Part 14A: Only the club owner and club members can read cut clips
     match /clips/{clubId}/{clipFile} {
       allow read: if isClubOwner(clubId) || isClubMember(clubId);
       allow write: if false; // Written by Cloud Function (Admin SDK) only
+    }
+
+    // Marketplace v3 Part 3: Coach certificates & ID documents (max 10 MB, JPEG/PNG/PDF only; admin or owner read only)
+    match /coachCertificates/{coachUid}/{certId}/{fileName} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == coachUid);
+      allow write: if isSignedIn() &&
+        request.auth.uid == coachUid &&
+        request.resource != null &&
+        request.resource.size <= 10 * 1024 * 1024 &&
+        (
+          request.resource.contentType == 'image/jpeg' ||
+          request.resource.contentType == 'image/png' ||
+          request.resource.contentType == 'application/pdf'
+        );
     }
   }
 }

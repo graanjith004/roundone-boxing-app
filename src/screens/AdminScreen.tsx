@@ -37,6 +37,14 @@ import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
 import { formatShortUtcDate } from '../lib/clubInvites';
 import { addDaysToDateKey, toLocalDateKey } from '../lib/activity';
 import { UsageDayDoc, createEmptyHoursArray, roundUsageMinutes } from '../lib/usageTimer';
+import { AdminCoachVerificationPanel } from '../components/marketplace/AdminCoachVerificationPanel';
+import {
+  CoachCertificateDoc,
+  CoachProfileStore,
+  createFirestoreCoachProfileStore,
+} from '../lib/coachProfile';
+import type { CoachTrustBadgeId } from '../config/marketplace';
+import { isFirebaseConfigured } from '../lib/firebase';
 
 export interface UsageWindowStats {
   activePlayers: number;
@@ -194,6 +202,7 @@ export interface AdminScreenProps {
   user: FirestoreUserDoc;
   isAdmin: boolean;
   backend?: StoreBackend;
+  coachProfileStore?: CoachProfileStore;
   initialClubs?: FirestoreClubDoc[];
   onClubsChanged?: () => void;
   onClose?: () => void;
@@ -203,12 +212,25 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   user,
   isAdmin,
   backend,
+  coachProfileStore,
   initialClubs,
   onClubsChanged,
   onClose,
 }) => {
   const storeBackend = backend ?? getDefaultStoreBackend();
   const [clubs, setClubs] = useState<FirestoreClubDoc[]>(() => initialClubs ?? []);
+  const [coachCerts, setCoachCerts] = useState<CoachCertificateDoc[]>([]);
+  const [coachBadgesByUid, setCoachBadgesByUid] = useState<Record<string, CoachTrustBadgeId[]>>({});
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const store = coachProfileStore ?? (isFirebaseConfigured() ? createFirestoreCoachProfileStore() : null);
+    if (!store) return;
+    void store
+      .listAllCertificates()
+      .then((list) => setCoachCerts(list))
+      .catch(() => undefined);
+  }, [coachProfileStore, isAdmin]);
   const [loading, setLoading] = useState<boolean>(!initialClubs);
   const [reasonByClub, setReasonByClub] = useState<Record<string, string>>({});
   const [expandedClubId, setExpandedClubId] = useState<string | null>(null);
@@ -1404,6 +1426,36 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           })}
         </div>
       )}
+
+      <div style={{ marginTop: '16px' }}>
+        <AdminCoachVerificationPanel
+          certificates={coachCerts}
+          coachBadgesByUid={coachBadgesByUid}
+          onReviewCertificate={async (certId, status, note) => {
+            const store =
+              coachProfileStore ?? (isFirebaseConfigured() ? createFirestoreCoachProfileStore() : null);
+            if (!store) return;
+            const updated = await store.reviewCertificateAsAdmin({
+              certId,
+              status,
+              adminNote: note,
+              adminUid: user.uid,
+            });
+            setCoachCerts((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+          }}
+          onToggleBadge={async (coachUid, badgeId) => {
+            const store =
+              coachProfileStore ?? (isFirebaseConfigured() ? createFirestoreCoachProfileStore() : null);
+            if (!store) return;
+            const current = coachBadgesByUid[coachUid] ?? [];
+            const next = current.includes(badgeId)
+              ? current.filter((b) => b !== badgeId)
+              : [...current, badgeId];
+            const updated = await store.setCoachBadgesAsAdmin({ coachUid, badges: next });
+            setCoachBadgesByUid((prev) => ({ ...prev, [coachUid]: updated.badges }));
+          }}
+        />
+      </div>
     </div>
   );
 };

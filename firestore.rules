@@ -785,5 +785,37 @@ service cloud.firestore {
         allow delete: if isSelf(memberUid) || isClubOwner(clubId) || isAdmin();
       }
     }
+
+    // Marketplace v3 Part 3: Coach profiles (admin-only badges & checkedCertificates)
+    match /coachProfiles/{coachUid} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin() || (
+        isSelf(coachUid) &&
+        request.resource.data.coachUid == coachUid &&
+        (!('badges' in request.resource.data) || request.resource.data.badges.size() == 0) &&
+        (!('checkedCertificates' in request.resource.data) || request.resource.data.checkedCertificates.size() == 0) &&
+        (!('isFoundingCoach' in request.resource.data) || request.resource.data.isFoundingCoach == false)
+      );
+      allow update: if isAdmin() || (
+        isSelf(coachUid) &&
+        request.resource.data.coachUid == resource.data.coachUid &&
+        !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['badges', 'checkedCertificates', 'isFoundingCoach', 'strikeCount', 'hiddenFromSearch', 'pausedForReview'])
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Marketplace v3 Part 3: Coach certificates & ID documents (NEVER readable by students or other coaches)
+    match /coachCertificates/{certId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.coachUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        request.resource.data.coachUid == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.sizeBytes is int &&
+        request.resource.data.sizeBytes > 0 &&
+        request.resource.data.sizeBytes <= 10485760 &&
+        request.resource.data.contentType in ['image/jpeg', 'image/png', 'application/pdf'];
+      allow update, delete: if isAdmin();
+    }
   }
 }
