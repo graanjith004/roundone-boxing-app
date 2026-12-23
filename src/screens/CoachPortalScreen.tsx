@@ -45,6 +45,7 @@ import { LongVideoUploadPanel } from '../components/pilot/LongVideoUploadPanel';
 import { CoachMarketplaceSection } from '../components/marketplace/CoachMarketplaceSection';
 import { CoachVideosMarketplaceSection } from '../components/marketplace/CoachVideosMarketplaceSection';
 import { CoachStudentsMarketplaceSection } from '../components/marketplace/CoachStudentsMarketplaceSection';
+import { StudentRemovalReasonBox } from '../components/marketplace/FairRulesPanels';
 import { YouTubeTimestampsPanel } from '../components/pilot/YouTubeTimestampsPanel';
 import { buildClubJoinLink } from '../lib/clubInvites';
 import { formatSecondsToMmSs, parseMmSsToSeconds, resolveVideoTrim } from '../lib/videoTrim';
@@ -2132,6 +2133,15 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                           <span style={{ fontSize: '11px', fontWeight: 700, color: '#991b1b' }}>
                             Remove {m.name} from {selectedClub?.name ?? 'this club'}?
                           </span>
+                          <div style={{ width: '100%' }}>
+                            <StudentRemovalReasonBox
+                              monthlyFeeInr={selectedClub?.monthlyFeeInr ?? 0}
+                              daysRemainingInMonth={Math.max(1, 30 - new Date().getUTCDate())}
+                              onConfirmRemove={async () => {
+                                await handleRemoveStudent({ uid: m.uid, email: m.email, name: m.name });
+                              }}
+                            />
+                          </div>
                           <div style={{ display: 'flex', gap: '6px' }}>
                             <button
                               type="button"

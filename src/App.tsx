@@ -354,6 +354,24 @@ export const App: React.FC<AppProps> = ({
   const [stance, setStance] = useState<Stance>(() => loadStance());
   const [activityVersion, setActivityVersion] = useState<number>(0);
   const [healthAccepted, setHealthAccepted] = useState<boolean>(false);
+  const [clubJoinHistoryIso, setClubJoinHistoryIso] = useState<string[]>(() => {
+    try {
+      const raw =
+        typeof window !== 'undefined'
+          ? window.localStorage.getItem('roundone_club_join_history_v1')
+          : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string');
+      }
+    } catch {
+      // ignore
+    }
+    const seed: string[] = [];
+    if (initialUser?.lastClubJoinedAt) seed.push(initialUser.lastClubJoinedAt);
+    else if (initialUser?.homeClubChangedAt) seed.push(initialUser.homeClubChangedAt);
+    return seed;
+  });
   const handleAcceptHealth = () => {
     markHealthDisclaimerAcceptedToday(authUser?.uid ?? null);
     setHealthAccepted(true);
@@ -1454,6 +1472,11 @@ export const App: React.FC<AppProps> = ({
             onOpenClubs={() => handleSelectTab('clubs')}
             onOpenLiveBox={() => handleSelectTab('live')}
             onOpenProgress={() => handleSelectTab('progress')}
+            openClubAnchorIso={authUser.createdAt || effectivePlanStatus.trialStartIso}
+            aiReviewsUsedToday={0}
+            aiReviewsUsedThisMonth={aiReviewStatus.used}
+            onOpenPlans={() => handleSelectTab('plans')}
+            onOpenCoaches={() => handleSelectTab('talk')}
           />
         )}
 
@@ -1466,8 +1489,29 @@ export const App: React.FC<AppProps> = ({
             homeClubChangedAt={authUser.homeClubChangedAt ?? authUser.lastClubJoinedAt ?? null}
             clubSwitchExempt={authUser.clubSwitchExempt === true}
             creditUsedThisMonth={creditUsedThisMonth}
+            currentClubIds={authUser.clubIds}
+            clubJoinHistoryIso={
+              clubJoinHistoryIso.length > 0
+                ? clubJoinHistoryIso
+                : authUser.lastClubJoinedAt
+                  ? [authUser.lastClubJoinedAt]
+                  : authUser.homeClubChangedAt
+                    ? [authUser.homeClubChangedAt]
+                    : []
+            }
             onMembershipChange={(next) => {
               setClubMembership(next);
+              if (next?.joinedAt) {
+                setClubJoinHistoryIso((prev) => {
+                  const updated = prev.includes(next.joinedAt) ? prev : [...prev, next.joinedAt];
+                  try {
+                    window.localStorage.setItem('roundone_club_join_history_v1', JSON.stringify(updated));
+                  } catch {
+                    // ignore
+                  }
+                  return updated;
+                });
+              }
               setActivityVersion((v) => v + 1);
             }}
             onJoinClubInCloud={handleJoinClubInCloud}

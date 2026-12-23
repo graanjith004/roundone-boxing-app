@@ -48,6 +48,8 @@ import { SoftTrimVideoPlayer } from '../components/pilot/SoftTrimVideoPlayer';
 import { StudentFeeCard } from '../components/pilot/StudentFeeCard';
 import { StudentRequestsCard } from '../components/pilot/StudentRequestsCard';
 import { StudentMarketplaceSection } from '../components/marketplace/StudentMarketplaceSection';
+import { ClubLimitsNotice } from '../components/marketplace/OpenClubAndLimitsPanel';
+import { evaluateClubJoinLimit } from '../lib/freeTierAndLimits';
 import { PILOT_CLUB_FULL_MESSAGE, isClubFull, isClubVerified } from '../lib/pilotClubs';
 import {
   applyPreservesPitch,
@@ -108,6 +110,10 @@ interface ClubsScreenProps {
   studentCountry?: string;
   /** Under-18 students need guardian consent before booking sparring. */
   isUnder18?: boolean;
+  /** Signed-in user's club IDs (used for ClubLimitsNotice). */
+  currentClubIds?: readonly string[];
+  /** ISO timestamps of the user's recent club joins (used for ClubLimitsNotice). */
+  clubJoinHistoryIso?: readonly string[];
 }
 
 const VIDEO_CATEGORIES: readonly (ClubVideoCategory | 'All')[] = [
@@ -139,6 +145,8 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   studentName,
   studentCountry,
   isUnder18 = false,
+  currentClubIds,
+  clubJoinHistoryIso,
 }) => {
   // Normal users see ONLY active clubs (Limitless Boxing + approved pilot clubs + any active club they belong to).
   const accessibleClubs = useMemo(() => {
@@ -830,6 +838,18 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
       </div>
 
       {/* Membership Banner or Join CTA */}
+      {(currentClubIds !== undefined || clubJoinHistoryIso !== undefined) && (
+        <div style={{ marginBottom: '12px' }}>
+          <ClubLimitsNotice
+            status={evaluateClubJoinLimit({
+              isPro: isSubscriber,
+              currentClubIds: currentClubIds ?? (membership ? [membership.clubId] : []),
+              joinHistoryTimestampsIso: clubJoinHistoryIso ?? [],
+              targetClubId: currentClub.id,
+            })}
+          />
+        </div>
+      )}
       {membership && membership.clubId === currentClub.id ? (
         <div
           data-testid="club-membership-card"
@@ -1554,6 +1574,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
               studentCountry={studentCountry}
               isProStudent={isSubscriber}
               isUnder18={isUnder18}
+              clubMemberSinceIso={membership.joinedAt ?? null}
               pilotMode={pilotMode}
             />
           )}

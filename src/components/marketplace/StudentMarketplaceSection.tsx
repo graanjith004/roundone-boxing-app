@@ -10,12 +10,25 @@ import {
 import {
   createFirestoreBookingStore,
   createMemoryBookingStore,
+  type MarketplaceBookingDoc,
   type BookingStore,
   type CoachSlotDoc,
 } from '../../lib/marketplaceBookings';
 import type { Language } from '../../lib/i18n';
+import {
+  FairRulesStore,
+  WhatsAppChatStore,
+  createFirestoreFairRulesStore,
+  createFirestoreWhatsAppChatStore,
+  createMemoryFairRulesStore,
+  createMemoryWhatsAppChatStore,
+} from '../../lib/marketplaceStores';
+import { type GymJoinCodeDoc } from '../../lib/whatsappAndChat';
+import { checkReviewEligibility, type ReviewDoc } from '../../lib/fairRules';
 import { CoachPublicProfileCard } from './CoachPublicProfileCard';
 import { StudentBookingPanel } from './StudentBookingPanel';
+import { StudentJoinInPersonCard } from './WhatsAppJoinAndChatPanels';
+import { CoachReviewsPanel, DisputePanel } from './FairRulesPanels';
 
 interface StudentMarketplaceSectionProps {
   /** UID of the coach who owns the club being viewed; nothing renders without it. */
@@ -34,6 +47,10 @@ interface StudentMarketplaceSectionProps {
   pilotMode?: boolean;
   profileStore?: CoachProfileStore;
   bookingStore?: BookingStore;
+  chatStore?: WhatsAppChatStore;
+  fairRulesStore?: FairRulesStore;
+  /** ISO date when the student joined this club (used for 30-day review eligibility). */
+  clubMemberSinceIso?: string | null;
   /** Clock override for tests. */
   nowMs?: number;
 }
@@ -61,6 +78,9 @@ export const StudentMarketplaceSection: React.FC<StudentMarketplaceSectionProps>
   pilotMode = PILOT_MODE,
   profileStore,
   bookingStore,
+  chatStore,
+  fairRulesStore,
+  clubMemberSinceIso = null,
   nowMs,
 }) => {
   const hasFirestore = Boolean(getFirestoreDb());
@@ -73,20 +93,33 @@ export const StudentMarketplaceSection: React.FC<StudentMarketplaceSectionProps>
     () => bookingStore ?? (hasFirestore ? createFirestoreBookingStore() : createMemoryBookingStore()),
     [bookingStore, hasFirestore],
   );
+  const waChat = useMemo(
+    () => chatStore ?? (hasFirestore ? createFirestoreWhatsAppChatStore() : createMemoryWhatsAppChatStore()),
+    [chatStore, hasFirestore],
+  );
+  const fairRules = useMemo(
+    () => fairRulesStore ?? (hasFirestore ? createFirestoreFairRulesStore() : createMemoryFairRulesStore()),
+    [fairRulesStore, hasFirestore],
+  );
 
   const [profile, setProfile] = useState<CoachProfileDoc | null>(null);
   const [slots, setSlots] = useState<CoachSlotDoc[]>([]);
   const [hasBookedBefore, setHasBookedBefore] = useState(false);
+  const [completedBooking, setCompletedBooking] = useState<MarketplaceBookingDoc | null>(null);
+  const [issuedCode, setIssuedCode] = useState<GymJoinCodeDoc | null>(null);
+  const [reviews, setReviews] = useState<ReviewDoc[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!coachUid) return;
     try {
-      const [p, allSlots, mine] = await Promise.all([
+      const [p, allSlots, mine, existingCode, coachReviews] = await Promise.all([
         profiles.getProfile(coachUid),
         bookings.listSlotsForCoach(coachUid),
         studentUid ? bookings.listBookingsForStudent(studentUid) : Promise.resolve([]),
+        studentUid ? waChat.getJoinCodeForStudent(clubId, studentUid) : Promise.resolve(null),
+        fairRules.listReviewsForCoach(coachUid),
       ]);
       const now = nowMs ?? Date.now();
       setProfile(p);
@@ -96,13 +129,18 @@ export const StudentMarketplaceSection: React.FC<StudentMarketplaceSectionProps>
           .sort((a, b) => Date.parse(a.startIso) - Date.parse(b.startIso)),
       );
       setHasBookedBefore(mine.some((b) => b.coachUid === coachUid && ACTIVE_BOOKING_STATUSES.has(b.status)));
+      const completed =
+        mine.find((b) => b.coachUid === coachUid && b.status === 'completed') ?? null;
+      setCompletedBooking(completed);
+      setIssuedCode(existingCode);
+      setReviews(coachReviews);
       setLoadError(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Could not load coach availability.');
     } finally {
       setLoaded(true);
     }
-  }, [profiles, bookings, coachUid, clubId, studentUid, nowMs]);
+  }, [profiles, bookings, waChat, fairRules, coachUid, clubId, studentUid, nowMs]);
 
   useEffect(() => {
     setLoaded(false);
@@ -117,8 +155,26 @@ export const StudentMarketplaceSection: React.FC<StudentMarketplaceSectionProps>
       </div>
     );
   }
-  // Nothing to show: no public profile and no bookable slots.
-  if (!profile && slots.length === 0 && !loadError) return null;
+  // Nothing to show: no public profile, no open slots, no join code, no reviews, and no completed booking.
+  if (!profile && slots.length === 0 && !issuedCode && reviews.length === 0 && !completedBooking && !loadError) {
+    return null;
+  }
+
+  const effectiveNowMs = nowMs ?? Date.now();
+  const clubMemberDays =
+    clubMemberSinceIso && !Number.isNaN(Date.parse(clubMemberSinceIso))
+      ? Math.max(0, Math.floor((effectiveNowMs - Date.parse(clubMemberSinceIso)) / (24 * 60 * 60 * 1000)))
+      : 0;
+  const myLastReview = reviews
+    .filter((r) => r.studentUid === studentUid)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+  const reviewEligibility = checkReviewEligibility({
+    hasCompletedBooking: Boolean(completedBooking),
+    clubMemberDays,
+    lastReviewAtIso: myLastReview?.createdAt ?? null,
+    nowMs: effectiveNowMs,
+  });
+  const discountPercent = profile?.gymJoinDiscountPercent ?? 10;
 
   return (
     <section
@@ -164,6 +220,63 @@ export const StudentMarketplaceSection: React.FC<StudentMarketplaceSectionProps>
           }}
         />
       )}
+      <StudentJoinInPersonCard
+        clubName={clubName}
+        discountPercent={discountPercent}
+        issuedCode={issuedCode}
+        onRequestCode={async () => {
+          const created = await waChat.issueJoinCode({
+            clubId,
+            coachUid,
+            studentUid,
+            studentName,
+            discountPercent,
+          });
+          setIssuedCode(created);
+        }}
+      />
+      {completedBooking && (
+        <DisputePanel
+          completedAtIso={completedBooking.completedAt ?? completedBooking.createdAt}
+          language={language}
+          onOpenDispute={async ({ reasonText, photoUrls }) => {
+            await fairRules.openDispute({
+              bookingId: completedBooking.id,
+              coachUid,
+              studentUid,
+              openedBy: 'student',
+              openedByUid: studentUid,
+              reasonText,
+              photoUrls,
+            });
+          }}
+        />
+      )}
+      <CoachReviewsPanel
+        reviews={reviews}
+        canLeaveReview={reviewEligibility.eligible}
+        ineligibleReason={reviewEligibility.reason}
+        isCoachOwner={false}
+        language={language}
+        onSubmitReview={async (stars, text) => {
+          const created = await fairRules.submitReview({
+            coachUid,
+            clubId,
+            studentUid,
+            studentName,
+            stars,
+            text,
+          });
+          setReviews((prev) => [created, ...prev]);
+        }}
+        onReportCoach={async (reason) => {
+          await fairRules.reportCoach({
+            coachUid,
+            reporterUid: studentUid,
+            reason,
+          });
+        }}
+      />
     </section>
   );
 };

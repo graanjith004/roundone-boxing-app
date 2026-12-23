@@ -29,6 +29,14 @@ import { PlanStatus } from '../lib/plan';
 import { DEFAULT_USER_NAME, formatGreeting, sanitizeUserName } from '../lib/userProfile';
 import { LIMITLESS_BOXING_CLUB } from '../data/clubs';
 import { UserRole } from '../lib/rbac';
+import {
+  evaluateAiReviewLimit,
+  getOpenClubDrillBlock,
+} from '../lib/freeTierAndLimits';
+import {
+  AiReviewLimitBanner,
+  OpenClubCard,
+} from '../components/marketplace/OpenClubAndLimitsPanel';
 
 interface HomeScreenProps {
   userName?: string;
@@ -42,6 +50,12 @@ interface HomeScreenProps {
   onOpenClubs: () => void;
   onOpenLiveBox: () => void;
   onOpenProgress?: () => void;
+  /** Account creation or trial start ISO timestamp anchoring the 14-day Open Club drill block. */
+  openClubAnchorIso?: string | null;
+  aiReviewsUsedToday?: number;
+  aiReviewsUsedThisMonth?: number;
+  onOpenPlans?: () => void;
+  onOpenCoaches?: () => void;
 }
 
 const CATEGORY_META: Record<WorkoutCategory, { label: string; color: string; bg: string }> = {
@@ -62,6 +76,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenClubs,
   onOpenLiveBox,
   onOpenProgress,
+  openClubAnchorIso = null,
+  aiReviewsUsedToday = 0,
+  aiReviewsUsedThisMonth = 0,
+  onOpenPlans,
+  onOpenCoaches,
 }) => {
   const [period, setPeriod] = useState<ActivityPeriod>('week');
   const [summary, setSummary] = useState<PeriodActivitySummary>(() =>
@@ -800,6 +819,32 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           AI Box
         </button>
       </div>
+
+      {/* Marketplace v3: AI review limit banner & RoundOne Open Club (14-day drill block) */}
+      {(planStatus || openClubAnchorIso) && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '14px' }}>
+          {planStatus && (
+            <AiReviewLimitBanner
+              status={evaluateAiReviewLimit({
+                tier: planStatus.isPro
+                  ? 'pro'
+                  : planStatus.subscriptionStatus === 'trial'
+                    ? 'trial'
+                    : 'free',
+                usedToday: aiReviewsUsedToday,
+                usedThisMonth: aiReviewsUsedThisMonth,
+              })}
+            />
+          )}
+          {openClubAnchorIso && !planStatus?.isPro && (
+            <OpenClubCard
+              block={getOpenClubDrillBlock(openClubAnchorIso)}
+              onUpgradePro={() => onOpenPlans?.()}
+              onContactCoaches={() => (onOpenCoaches ?? onOpenClubs)()}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 };
