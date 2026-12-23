@@ -60,3 +60,13 @@ This document lists all new Tamil (`ta`) strings added in `feat/marketplace-v3` 
 | Add one-off slot | Add a one-off slot | ஒருமுறை நேர இடைவெளி சேர் |
 | Book a session | Book a session | நேர இடைவெளி முன்பதிவு |
 | Confirm booking | Confirm booking (preview) | முன்பதிவை உறுதிப்படுத்து |
+
+## Part 5: Fair Rules (Cancellations, Disputes & Reviews)
+
+| Key / Context | English | Tamil |
+|---|---|---|
+| Dispute panel title | Dispute & 48-hour payout hold | தகராறு / கட்டணப் பாதுகாப்பு |
+| Open dispute button | Open dispute | தகராறு தொடங்கு |
+| Reviews heading | Reviews | மதிப்பீடுகள் |
+| Report coach button | Report coach | புகார் செய் |
+| Post review button | Post review | மதிப்பீட்டைச் சமர்ப்பி |

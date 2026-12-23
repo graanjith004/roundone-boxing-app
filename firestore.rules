@@ -856,5 +856,59 @@ service cloud.firestore {
       );
       allow delete: if isAdmin();
     }
+
+    // Marketplace v3 Part 5: Disputes (student, coach & admin only; only admin can decide)
+    match /disputes/{disputeId} {
+      allow read: if isAdmin() || (
+        isSignedIn() &&
+        (resource.data.studentUid == request.auth.uid || resource.data.coachUid == request.auth.uid)
+      );
+      allow create: if isSignedIn() &&
+        request.resource.data.openedByUid == request.auth.uid &&
+        (request.resource.data.studentUid == request.auth.uid || request.resource.data.coachUid == request.auth.uid) &&
+        request.resource.data.status == 'open';
+      allow update, delete: if isAdmin();
+    }
+
+    // Marketplace v3 Part 5: Reviews (coach can reply once only, never edit review or delete; admin deletes)
+    match /reviews/{reviewId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.studentUid == request.auth.uid &&
+        request.resource.data.stars is int &&
+        request.resource.data.stars >= 1 &&
+        request.resource.data.stars <= 5 &&
+        (!('coachReply' in request.resource.data) || request.resource.data.coachReply == null);
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        resource.data.coachUid == request.auth.uid &&
+        (!('coachReply' in resource.data) || resource.data.coachReply == null) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coachReply', 'coachRepliedAt']) &&
+        request.resource.data.coachReply is string &&
+        request.resource.data.coachReply.size() > 0
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Marketplace v3 Part 5: Coach-only student ratings (late, no-show, unsafe) — never visible to students or Coach B
+    match /studentRatings/{ratingId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.coachUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        request.resource.data.coachUid == request.auth.uid &&
+        request.resource.data.tag in ['late', 'no_show', 'unsafe'];
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        resource.data.coachUid == request.auth.uid &&
+        request.resource.data.coachUid == resource.data.coachUid
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Marketplace v3 Part 5: Student reports against coaches (3 reports pause coach for admin review)
+    match /coachReports/{reportId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.reporterUid == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.reporterUid == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
   }
 }
