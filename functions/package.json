@@ -1,0 +1,21 @@
+{
+  "name": "roundone-billing-functions",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": "20"
+  },
+  "main": "lib/index.js",
+  "scripts": {
+    "build": "tsc",
+    "serve": "firebase emulators:start --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.6.0",
+    "firebase-functions": "^6.0.0",
+    "razorpay": "^2.9.4"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

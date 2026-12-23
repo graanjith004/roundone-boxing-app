@@ -12,7 +12,7 @@ export default defineConfig({
   },
   test: {
     setupFiles: ['./test-setup.ts'],
-    exclude: ['**/node_modules/**', '**/dist/**', 'tests/emulator/**'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/.claude/**', 'tests/emulator/**'],
     testTimeout: 30000,
     hookTimeout: 60000,
     poolOptions: {

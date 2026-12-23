@@ -24,10 +24,15 @@ import {
   disableClub,
   enableClub,
   getDefaultStoreBackend,
+  markUserProActiveAsAdmin,
   removeLimitlessOwnerEmailAsAdmin,
   removeStudentFromClubAsCoach,
   seedLimitlessBoxingClubAsAdmin,
+  verifyCoachQualificationAsAdmin,
 } from '../lib/firestoreStore';
+import { CoachPayoutDoc, CoachProfileDoc, StudentPaymentDoc } from '../lib/coachProfiles';
+import { ProBillingDoc } from '../lib/billing';
+import { formatPrice } from '../config/pricing';
 import { formatShortUtcDate } from '../lib/clubInvites';
 import { addDaysToDateKey, toLocalDateKey } from '../lib/activity';
 import { UsageDayDoc, createEmptyHoursArray, roundUsageMinutes } from '../lib/usageTimer';
@@ -222,6 +227,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const [usageSummary, setUsageSummary] = useState<AdminUsageSummary | null>(null);
   const [usageLoading, setUsageLoading] = useState<boolean>(true);
   const [usageChartWindow, setUsageChartWindow] = useState<'today' | 'last7Days'>('last7Days');
+  const [coachProfiles, setCoachProfiles] = useState<CoachProfileDoc[]>([]);
+  const [allPayments, setAllPayments] = useState<StudentPaymentDoc[]>([]);
+  const [allProBillings, setAllProBillings] = useState<ProBillingDoc[]>([]);
+  const [allPayouts, setAllPayouts] = useState<CoachPayoutDoc[]>([]);
 
   const loadAllClubs = async () => {
     try {
@@ -246,10 +255,18 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       storeBackend.listAllUsageDays().catch(() => []),
       storeBackend.listAllWorkouts().catch(() => []),
       storeBackend.listAllUsers().catch(() => []),
+      storeBackend.listCoachProfiles ? storeBackend.listCoachProfiles().catch(() => []) : Promise.resolve([]),
+      storeBackend.listAllStudentPayments ? storeBackend.listAllStudentPayments().catch(() => []) : Promise.resolve([]),
+      storeBackend.listAllProBilling ? storeBackend.listAllProBilling().catch(() => []) : Promise.resolve([]),
+      storeBackend.listAllCoachPayouts ? storeBackend.listAllCoachPayouts().catch(() => []) : Promise.resolve([]),
     ])
-      .then(([days, workouts, allUsers]) => {
+      .then(([days, workouts, allUsers, profiles, payments, proBillings, payouts]) => {
         if (cancelled) return;
         setUsageSummary(buildAdminUsageSummary(days, workouts, allUsers));
+        setCoachProfiles(profiles);
+        setAllPayments(payments);
+        setAllProBillings(proBillings);
+        setAllPayouts(payouts);
       })
       .finally(() => {
         if (!cancelled) setUsageLoading(false);
@@ -1195,6 +1212,219 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           })}
         </div>
       )}
+
+      {/* Verify coaches section (Part B2) */}
+      <section
+        data-testid="admin-verify-coaches-section"
+        style={{
+          marginTop: '16px',
+          backgroundColor: '#ffffff',
+          border: '1px solid #eceff5',
+          borderRadius: '18px',
+          padding: '16px',
+        }}
+      >
+        <h2 style={{ margin: '0 0 10px 0', fontSize: '15px', fontWeight: 900, color: '#111318' }}>
+          Verify coaches
+        </h2>
+        {coachProfiles.length === 0 ? (
+          <div style={{ fontSize: '12px', color: '#64748b' }}>No coach profiles submitted yet.</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {coachProfiles.map((cp) => (
+              <div key={cp.uid} style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '10px' }}>
+                <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318' }}>
+                  {cp.displayName} <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>({cp.headline})</span>
+                </div>
+                {cp.qualifications.map((q) => (
+                  <div
+                    key={q.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                      marginTop: '6px',
+                      fontSize: '12px',
+                    }}
+                  >
+                    <div>
+                      <strong>{q.title}</strong> ({q.issuer}, {q.year})
+                      {q.certificateUrl && (
+                        <a
+                          href={q.certificateUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ marginLeft: '6px', color: '#2557ff', fontWeight: 700 }}
+                        >
+                          Certificate
+                        </a>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={`admin-verify-qual-${cp.uid}-${q.id}`}
+                      onClick={async () => {
+                        try {
+                          const updated = await verifyCoachQualificationAsAdmin(
+                            user,
+                            cp.uid,
+                            q.id,
+                            !q.verified,
+                            storeBackend,
+                          );
+                          setCoachProfiles((prev) =>
+                            prev.map((p) => (p.uid === updated.uid ? updated : p)),
+                          );
+                          setToast(
+                            !q.verified
+                              ? `Verified ${q.title} for ${cp.displayName}.`
+                              : `Revoked verification for ${cp.displayName}.`,
+                          );
+                        } catch (err) {
+                          setErrorMsg(err instanceof Error ? err.message : 'Verification update failed.');
+                        }
+                      }}
+                      style={{
+                        minHeight: '30px',
+                        padding: '4px 10px',
+                        borderRadius: '8px',
+                        border: 'none',
+                        backgroundColor: q.verified ? '#dcfce7' : '#2557ff',
+                        color: q.verified ? '#15803d' : '#ffffff',
+                        fontSize: '11px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {q.verified ? 'Verified (Revoke)' : 'Verify'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Revenue, Pro & Payout KYC Summary (Part G9 + A4) */}
+      <section
+        data-testid="admin-revenue-pro-section"
+        style={{
+          marginTop: '16px',
+          backgroundColor: '#ffffff',
+          border: '1px solid #eceff5',
+          borderRadius: '18px',
+          padding: '16px',
+        }}
+      >
+        <h2 style={{ margin: '0 0 10px 0', fontSize: '15px', fontWeight: 900, color: '#111318' }}>
+          Pro &amp; Club Revenue Summary
+        </h2>
+        {(() => {
+          const validPayments = allPayments.filter((p) => p.status !== 'refunded' && p.status !== 'failed');
+          const totalCollectedPaise = validPayments.reduce((s, p) => s + p.amountPaise, 0);
+          const platformEarnedPaise = validPayments.reduce((s, p) => s + p.platformSharePaise, 0);
+          const proTrialsStarted = allProBillings.filter((b) => Boolean(b.trialStartIso)).length;
+          const proConverted = allProBillings.filter((b) => b.proStatus === 'active').length;
+          const kycIssues = allPayouts.filter((p) => p.kycStatus !== 'verified');
+          return (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '12px' }}>
+                <div style={{ backgroundColor: '#f8fafc', borderRadius: '12px', padding: '10px' }}>
+                  <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 700 }}>Total club fees collected</div>
+                  <div style={{ fontSize: '16px', fontWeight: 900, color: '#111318' }}>
+                    {formatPrice(totalCollectedPaise / 100, 'IN')}
+                  </div>
+                </div>
+                <div style={{ backgroundColor: '#f8fafc', borderRadius: '12px', padding: '10px' }}>
+                  <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 700 }}>RoundOne 30% earned</div>
+                  <div style={{ fontSize: '16px', fontWeight: 900, color: '#15803d' }}>
+                    {formatPrice(platformEarnedPaise / 100, 'IN')}
+                  </div>
+                </div>
+                <div style={{ backgroundColor: '#f8fafc', borderRadius: '12px', padding: '10px' }}>
+                  <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 700 }}>Pro ₹1 trials started</div>
+                  <div style={{ fontSize: '16px', fontWeight: 900, color: '#111318' }}>{proTrialsStarted}</div>
+                </div>
+                <div style={{ backgroundColor: '#f8fafc', borderRadius: '12px', padding: '10px' }}>
+                  <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 700 }}>Pro active / converted</div>
+                  <div style={{ fontSize: '16px', fontWeight: 900, color: '#2557ff' }}>{proConverted}</div>
+                </div>
+              </div>
+
+              {allProBillings.length > 0 && (
+                <div style={{ marginBottom: '12px' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 800, color: '#334155', marginBottom: '6px' }}>
+                    Pro billing preview accounts
+                  </div>
+                  {allProBillings.map((pb) => (
+                    <div
+                      key={pb.uid}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        fontSize: '12px',
+                        padding: '5px 0',
+                        borderBottom: '1px solid #f1f5f9',
+                      }}
+                    >
+                      <span>
+                        <strong>{pb.uid}</strong> · {pb.proStatus}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid={`admin-mark-pro-active-${pb.uid}`}
+                        onClick={async () => {
+                          const updated = await markUserProActiveAsAdmin(
+                            user,
+                            pb.uid,
+                            pb.proStatus !== 'active',
+                            storeBackend,
+                          );
+                          setAllProBillings((prev) =>
+                            prev.map((item) => (item.uid === updated.uid ? updated : item)),
+                          );
+                          setToast(`Updated Pro status for ${pb.uid} to ${updated.proStatus}.`);
+                        }}
+                        style={{
+                          minHeight: '28px',
+                          padding: '2px 10px',
+                          borderRadius: '8px',
+                          border: 'none',
+                          backgroundColor: pb.proStatus === 'active' ? '#fee2e2' : '#16a34a',
+                          color: pb.proStatus === 'active' ? '#b91c1c' : '#ffffff',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {pb.proStatus === 'active' ? 'Cancel Pro' : 'Mark Active'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div>
+                <div style={{ fontSize: '12px', fontWeight: 800, color: '#334155', marginBottom: '4px' }}>
+                  Coaches with payout / KYC issues ({kycIssues.length})
+                </div>
+                {kycIssues.length === 0 ? (
+                  <div style={{ fontSize: '12px', color: '#64748b' }}>No payout or KYC issues.</div>
+                ) : (
+                  kycIssues.map((p) => (
+                    <div key={p.coachUid} style={{ fontSize: '12px', color: '#b45309', padding: '3px 0' }}>
+                      Coach {p.coachUid} — KYC status: <strong>{p.kycStatus}</strong>
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
+          );
+        })()}
+      </section>
     </div>
   );
 };

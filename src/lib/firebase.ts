@@ -30,6 +30,7 @@ export interface AuthUserSummary {
 export interface FormattedAuthError {
   message: string | null;
   canRetry: boolean;
+  code?: string | null;
 }
 
 export const POPUP_REDIRECT_FALLBACK_CODES: ReadonlySet<string> = new Set([
@@ -132,6 +133,7 @@ export function formatFirebaseAuthError(
           ? 'இந்தப் பக்கத்தை Chrome அல்லது Safari-இல் திறந்து மீண்டும் முயற்சிக்கவும்.'
           : 'Open this page in Chrome or Safari and try again.',
       canRetry: true,
+      code,
     };
   }
 
@@ -142,6 +144,7 @@ export function formatFirebaseAuthError(
           ? 'இணைய இணைப்பு இல்லை. உங்கள் நெட்வொர்க்கைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.'
           : 'Network error. Check your internet connection and try again.',
       canRetry: true,
+      code,
     };
   }
 
@@ -152,6 +155,7 @@ export function formatFirebaseAuthError(
           ? 'இந்த தளத்தில் உள்நுழைய இன்னும் அனுமதி இல்லை. ஆதரவு குழுவைத் தொடர்பு கொள்ளவும்.'
           : 'This site is not allowed to sign in yet. Contact support.',
       canRetry: false,
+      code,
     };
   }
 
@@ -161,6 +165,7 @@ export function formatFirebaseAuthError(
         ? 'உள்நுழைய முடியவில்லை. மீண்டும் முயற்சிக்கவும்.'
         : 'Sign-in did not complete. Please try again.',
     canRetry: true,
+    code,
   };
 }
 

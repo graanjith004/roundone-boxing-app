@@ -77,7 +77,12 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
     } catch (err) {
       if (attemptRef.current === attemptId) {
         const formatted = formatFirebaseAuthError(err, language);
-        setLocalError(formatted.message ? formatted : null);
+        if (formatted.message) {
+          console.error('Google sign-in error:', formatted.code ?? 'unknown', err);
+          setLocalError(formatted);
+        } else {
+          setLocalError(null);
+        }
       }
     } finally {
       if (attemptRef.current === attemptId) {
@@ -105,7 +110,12 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
     } catch (err) {
       if (attemptRef.current === attemptId) {
         const formatted = formatFirebaseAuthError(err, language);
-        setLocalError(formatted.message ? formatted : null);
+        if (formatted.message) {
+          console.error('Google sign-in error:', formatted.code ?? 'unknown', err);
+          setLocalError(formatted);
+        } else {
+          setLocalError(null);
+        }
       }
     } finally {
       if (attemptRef.current === attemptId) {
@@ -237,6 +247,14 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
               }}
             >
               <span>{errorToShow.message}</span>
+              {errorToShow.code && (
+                <span
+                  data-testid="auth-gate-error-code"
+                  style={{ fontSize: '10px', fontWeight: 600, color: '#64748b' }}
+                >
+                  Code: {errorToShow.code}
+                </span>
+              )}
               {errorToShow.canRetry && (
                 <button
                   type="button"

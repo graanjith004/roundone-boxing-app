@@ -136,6 +136,13 @@ export const Navigation: React.FC<NavigationProps> = ({
       locked: false,
       activeMatches: ['coach_monitor', 'coach'],
     },
+    {
+      id: 'coach_profile',
+      label: 'Profile',
+      icon: <UserRound size={20} />,
+      locked: false,
+      activeMatches: ['coach_profile', 'coach_earnings'],
+    },
   ];
 
   const tabs = accountDivision === 'coach' ? coachTabs : boxerTabs;

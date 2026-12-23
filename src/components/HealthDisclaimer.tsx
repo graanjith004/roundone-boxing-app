@@ -1,6 +1,64 @@
 import React, { useState } from 'react';
 import { ShieldCheck, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { DEFAULT_USER_NAME, sanitizeUserName } from '../lib/userProfile';
+import { toLocalDateKey } from '../lib/activity';
+import type { StorageLike } from '../lib/plan';
+
+export const HEALTH_DISCLAIMER_STORAGE_PREFIX = 'roundone_health_ack_v1_';
+
+export function getHealthAckStorageKey(uid?: string | null): string {
+  return `${HEALTH_DISCLAIMER_STORAGE_PREFIX}${(uid ?? '').trim() || 'anon'}`;
+}
+
+function getLocalStorageSafe(storage?: StorageLike | null): StorageLike | null {
+  if (storage !== undefined) return storage;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function hasAcceptedHealthToday(
+  uid?: string | null,
+  storage?: StorageLike | null,
+  now: Date = new Date(),
+): boolean {
+  const target = getLocalStorageSafe(storage);
+  if (!target) return false;
+  const today = toLocalDateKey(now);
+  try {
+    if (uid && target.getItem(getHealthAckStorageKey(uid)) === today) {
+      return true;
+    }
+    // Also honor pre-sign-in acceptance on the same device & day
+    if (target.getItem(getHealthAckStorageKey('anon')) === today) {
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export function recordHealthAcceptedToday(
+  uid?: string | null,
+  storage?: StorageLike | null,
+  now: Date = new Date(),
+): void {
+  const target = getLocalStorageSafe(storage);
+  if (!target) return;
+  const today = toLocalDateKey(now);
+  try {
+    target.setItem(getHealthAckStorageKey(uid), today);
+    target.setItem(getHealthAckStorageKey('anon'), today);
+  } catch {
+    // ignore
+  }
+}
 
 export interface HealthDisclaimerProps {
   /** Boxer display name shown in the health check prompt. */
@@ -153,7 +211,7 @@ export const HealthDisclaimer: React.FC<HealthDisclaimerProps> = ({
       </ul>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
-          <ShieldCheck size={14} color="#16a34a" /> Asked every session for your safety.
+          <ShieldCheck size={14} color="#16a34a" /> Asked once a day for your safety.
         </span>
         <button
           type="button"

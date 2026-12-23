@@ -58,10 +58,19 @@ import {
   isClubOwner,
   removeStudentFromClubAsCoach,
   revokeClubInviteAsCoach,
+  saveCoachProfileAsCoach,
   updateClubPlanPreviewAsCoach,
   updateClubVideoAsCoach,
   updateOwnedClub,
 } from '../lib/firestoreStore';
+import {
+  ClubWaitlistDoc,
+  CoachPayoutDoc,
+  CoachProfileDoc,
+  StudentPaymentDoc,
+} from '../lib/coachProfiles';
+import { CoachProfileEditorPanel } from '../components/CoachProfileEditorPanel';
+import { CoachEarningsPanel } from '../components/CoachEarningsPanel';
 import {
   buildInviteLink,
   buildInviteMessage,
@@ -74,7 +83,15 @@ import type { SkipReasonId } from '../lib/skipReasons';
 
 // Note: Direct video file upload requires Firebase Storage on the Blaze plan, which is not enabled.
 
-export type CoachPortalSection = 'club' | 'videos' | 'students' | 'monitor' | 'overview' | 'clubs';
+export type CoachPortalSection =
+  | 'club'
+  | 'videos'
+  | 'students'
+  | 'monitor'
+  | 'profile'
+  | 'earnings'
+  | 'overview'
+  | 'clubs';
 
 interface CoachPortalScreenProps {
   role: UserRole;
@@ -91,7 +108,9 @@ interface CoachPortalScreenProps {
   onSwitchToBoxer?: () => void;
 }
 
-function normalizeSection(sec: CoachPortalSection): 'club' | 'videos' | 'students' | 'monitor' {
+function normalizeSection(
+  sec: CoachPortalSection,
+): 'club' | 'videos' | 'students' | 'monitor' | 'profile' | 'earnings' {
   if (sec === 'overview' || sec === 'clubs') return 'club';
   return sec;
 }
@@ -253,6 +272,10 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
   const [partnerMoveIdx, setPartnerMoveIdx] = useState<number>(0);
   const [partnerPlayAll, setPartnerPlayAll] = useState<boolean>(false);
   const [moveSetVersion, setMoveSetVersion] = useState<number>(0);
+  const [coachProfile, setCoachProfile] = useState<CoachProfileDoc | null>(null);
+  const [waitlist, setWaitlist] = useState<ClubWaitlistDoc[]>([]);
+  const [clubPayments, setClubPayments] = useState<StudentPaymentDoc[]>([]);
+  const [coachPayout, setCoachPayout] = useState<CoachPayoutDoc | null>(null);
 
   const ownedClubs = useMemo(
     () => clubs.filter((c) => isClubOwner(c, resolvedActor)),
@@ -304,6 +327,22 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
           setConsentedRows(rows);
         } else {
           setConsentedRows([]);
+        }
+        if (storeBackend.getCoachProfile) {
+          const prof = await storeBackend.getCoachProfile(resolvedActor.uid).catch(() => null);
+          setCoachProfile(prof);
+        }
+        if (storeBackend.listClubWaitlist) {
+          const wl = await storeBackend.listClubWaitlist(targetId).catch(() => []);
+          setWaitlist(wl);
+        }
+        if (storeBackend.listStudentPaymentsForClub) {
+          const pays = await storeBackend.listStudentPaymentsForClub(targetId).catch(() => []);
+          setClubPayments(pays);
+        }
+        if (storeBackend.getCoachPayout) {
+          const payoutDoc = await storeBackend.getCoachPayout(resolvedActor.uid).catch(() => null);
+          setCoachPayout(payoutDoc);
         }
       }
     } catch {
@@ -621,7 +660,11 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                 ? 'CLUB VIDEOS'
                 : activeSection === 'students'
                   ? 'STUDENTS'
-                  : 'MONITOR'}
+                  : activeSection === 'profile'
+                    ? 'COACH PROFILE'
+                    : activeSection === 'earnings'
+                      ? 'EARNINGS'
+                      : 'MONITOR'}
           </h1>
         </div>
         {selectedClub && (
@@ -674,8 +717,8 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
         aria-label="Coach Sections"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(4, 1fr)',
-          gap: '4px',
+          gridTemplateColumns: 'repeat(6, 1fr)',
+          gap: '3px',
           backgroundColor: '#ffffff',
           border: '1px solid #eceff5',
           borderRadius: '14px',
@@ -690,6 +733,8 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
             { id: 'videos', label: 'Videos' },
             { id: 'students', label: 'Students' },
             { id: 'monitor', label: 'Monitor' },
+            { id: 'profile', label: 'Profile' },
+            { id: 'earnings', label: 'Earnings' },
           ] as const
         ).map((tab) => (
           <button
@@ -2135,6 +2180,69 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
             ))
           )}
         </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* TAB 5: COACH PROFILE (Practo-style editor + completeness meter)     */}
+      {/* =================================================================== */}
+      {activeSection === 'profile' && (
+        <CoachProfileEditorPanel
+          initialProfile={coachProfile}
+          coachUid={resolvedActor.uid}
+          coachName={resolvedActor.name || 'Coach'}
+          clubId={selectedClub?.id ?? null}
+          clubName={selectedClub?.name ?? ''}
+          onSave={async (input) => {
+            const saved = await saveCoachProfileAsCoach(
+              resolvedActor,
+              input,
+              selectedClub,
+              storeBackend,
+            );
+            setCoachProfile(saved);
+            setToast('Coach profile updated.');
+            onStoreChanged?.();
+          }}
+        />
+      )}
+
+      {/* =================================================================== */}
+      {/* TAB 6: EARNINGS (70% Coach / 30% RoundOne + Razorpay Route KYC)     */}
+      {/* =================================================================== */}
+      {activeSection === 'earnings' && (
+        <CoachEarningsPanel
+          payments={clubPayments}
+          payout={coachPayout}
+          onSetupPayouts={() => {
+            setToast('Payout KYC setup opens on Razorpay once live billing is enabled.');
+          }}
+        />
+      )}
+
+      {/* Waitlist visibility on Students tab */}
+      {activeSection === 'students' && waitlist.length > 0 && (
+        <section
+          data-testid="coach-students-waitlist"
+          style={{
+            marginTop: '14px',
+            backgroundColor: '#ffffff',
+            border: '1px solid #fde68a',
+            borderRadius: '18px',
+            padding: '14px',
+          }}
+        >
+          <h3 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: 900, color: '#92400e' }}>
+            Waitlist ({waitlist.length})
+          </h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {waitlist.map((w) => (
+              <div key={w.uid} style={{ fontSize: '12px', color: '#334155', display: 'flex', justifyContent: 'space-between' }}>
+                <span><strong>{w.name}</strong> ({w.email})</span>
+                <span style={{ color: '#64748b' }}>{w.phone ?? ''}</span>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

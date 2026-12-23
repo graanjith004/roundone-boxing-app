@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { MS_PER_DAY, StorageLike, loadOrInitPlan, setSubscriptionStatus } from '../plan';
+import { MS_PER_DAY, StorageLike, activateProTrialInPlan, loadOrInitPlan, setSubscriptionStatus } from '../plan';
 import {
   SubscriptionAccessError,
   assertAiCameraAccess,
@@ -29,7 +29,9 @@ describe('Subscription-based feature access', () => {
 
   it('trial within 30 days enables features; day 31 without Pro disables them', () => {
     const st = mem();
-    expect(getFeatureFlags(loadOrInitPlan(st, DAY_0)).aiCameraEnabled).toBe(true);
+    const trialStart = new Date(DAY_0).toISOString();
+    const trialEnd = new Date(DAY_0 + 30 * MS_PER_DAY).toISOString();
+    expect(getFeatureFlags(activateProTrialInPlan(trialStart, trialEnd, st, DAY_0, 'IN')).aiCameraEnabled).toBe(true);
     const day31 = loadOrInitPlan(st, DAY_0 + 31 * MS_PER_DAY);
     expect(day31.subscriptionStatus).toBe('expired');
     expect(getFeatureFlags(day31).aiCameraEnabled).toBe(false);

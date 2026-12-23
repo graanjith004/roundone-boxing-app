@@ -15,6 +15,8 @@ export type AppTab =
   | 'coach_videos'
   | 'coach_students'
   | 'coach_monitor'
+  | 'coach_profile'
+  | 'coach_earnings'
   | 'admin'
   | 'talk'
   | 'plans';
@@ -239,6 +241,8 @@ export function parseRequestedTabFromLocation(search: string, hash: string): App
     raw === 'coach_videos' ||
     raw === 'coach_students' ||
     raw === 'coach_monitor' ||
+    raw === 'coach_profile' ||
+    raw === 'coach_earnings' ||
     raw === 'admin' ||
     raw === 'talk' ||
     raw === 'plans'

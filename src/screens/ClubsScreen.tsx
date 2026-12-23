@@ -8,15 +8,30 @@ import {
   CreditCard,
   ExternalLink,
   Gauge,
-  Lock,
   MapPin,
   Pause,
   Play,
+  Search,
   Sparkles,
+  Users,
   Video,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import {
+  COACH_SPECIALITIES,
+  CoachProfileDoc,
+  FastJoinAnswers,
+  FeeRangeFilter,
+  LIMITLESS_DEFAULT_COACH_PROFILE,
+  PublicClubDoc,
+  buildPublicClubProjection,
+  filterAndSortPublicClubs,
+  getSpotsLeftLabel,
+} from '../lib/coachProfiles';
+import { ClubOnboardingPayload, ClubOnboardingWizard } from '../components/ClubOnboardingWizard';
+import { CoachProfileScreen } from './CoachProfileScreen';
+import { FastJoinModal } from '../components/FastJoinModal';
 import {
   BoxingClub,
   ClubMoveClip,
@@ -36,7 +51,6 @@ import {
 } from '../lib/clubMembership';
 import { getEffectiveClubMoves } from '../lib/clubStore';
 import {
-  CLUB_FULL_MESSAGE,
   formatFirestoreActionError,
   getYouTubeEmbedUrl,
 } from '../lib/firestoreStore';
@@ -58,7 +72,6 @@ import {
   getPrices,
   priceForUser,
 } from '../config/pricing';
-import { SUBSCRIBE_TO_JOIN_CLUB_MESSAGE } from '../lib/featureAccess';
 import { formatShortUtcDate, getHomeClubSwitchStatus } from '../lib/clubInvites';
 
 type MemberSubTab = 'videos' | 'parts';
@@ -86,8 +99,20 @@ interface ClubsScreenProps {
   clubSwitchExempt?: boolean;
   /** Whether the monthly coach credit has already been used this calendar month. */
   creditUsedThisMonth?: boolean;
-  /** Callback to navigate to PlansScreen when non-subscribers tap "Subscribe to join this club". */
+  /** Callback to navigate to PlansScreen when needed. */
   onOpenPlans?: () => void;
+  /** Public club projections for search (no private/billing/email/phone fields). */
+  publicClubs?: readonly PublicClubDoc[];
+  /** Coach profiles keyed by coach uid (for public coach profile page). */
+  coachProfilesByUid?: Record<string, CoachProfileDoc>;
+  /** Signed-in user's display name for prefilling fast join & coach onboarding. */
+  userName?: string;
+  /** Called when a user completes the 60-second Fast Join form. */
+  onFastJoinClub?: (club: PublicClubDoc, answers: FastJoinAnswers) => Promise<void>;
+  /** Called when a user joins a full club's waitlist. */
+  onJoinWaitlist?: (club: PublicClubDoc) => Promise<void>;
+  /** Called when a coach finishes the 3-step club onboarding flow. */
+  onStartCoachClub?: (payload: ClubOnboardingPayload) => Promise<void>;
 }
 
 const VIDEO_CATEGORIES: readonly (ClubVideoCategory | 'All')[] = [
@@ -112,7 +137,13 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   homeClubChangedAt = null,
   clubSwitchExempt = false,
   creditUsedThisMonth = false,
-  onOpenPlans,
+  onOpenPlans: _onOpenPlans,
+  publicClubs,
+  coachProfilesByUid = {},
+  userName = '',
+  onFastJoinClub,
+  onJoinWaitlist,
+  onStartCoachClub,
 }) => {
   // Normal users see ONLY active clubs (Limitless Boxing + any active club a coach invited them to).
   const accessibleClubs = useMemo(() => {
@@ -158,6 +189,95 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   const [selectedPlanId] = useState<string | null>(null);
   const activeVideoRef = useRef<HTMLVideoElement | null>(null);
   const videoInteractedRef = useRef<boolean>(false);
+
+  // Search, coach profile, fast join, waitlist & coach onboarding state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [areaFilter, setAreaFilter] = useState('all');
+  const [specialityFilter, setSpecialityFilter] = useState('all');
+  const [levelFilter, setLevelFilter] = useState('all');
+  const [feeFilter, setFeeFilter] = useState<FeeRangeFilter>('all');
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [viewingPublicClub, setViewingPublicClub] = useState<PublicClubDoc | null>(null);
+  const [fastJoinClub, setFastJoinClub] = useState<PublicClubDoc | null>(null);
+  const [showCoachWizard, setShowCoachWizard] = useState(false);
+  const [waitlistJoinedClubIds, setWaitlistJoinedClubIds] = useState<string[]>([]);
+
+  const searchablePublicClubs = useMemo<PublicClubDoc[]>(() => {
+    if (publicClubs && publicClubs.length > 0) {
+      return [...publicClubs];
+    }
+    return accessibleClubs.map((c) =>
+      buildPublicClubProjection(
+        {
+          id: c.id,
+          name: c.name,
+          area: c.area,
+          city: c.city,
+          openHours: c.openHours,
+          monthlyFeeInr: c.monthlyFeeInr,
+          tagline: c.tagline,
+          ownerUid: c.id === LIMITLESS_BOXING_CLUB_ID ? LIMITLESS_DEFAULT_COACH_PROFILE.uid : 'coach-local',
+          status: c.status,
+          planStatus: c.planStatus ?? 'active',
+          trialEndsAtMs: c.trialEndsAtMs ?? null,
+          studentCount: c.studentCount ?? 0,
+        },
+        c.id === LIMITLESS_BOXING_CLUB_ID ? LIMITLESS_DEFAULT_COACH_PROFILE : null,
+      ),
+    );
+  }, [publicClubs, accessibleClubs]);
+
+  const filteredPublicClubs = useMemo(
+    () =>
+      filterAndSortPublicClubs(searchablePublicClubs, {
+        query: searchQuery,
+        area: areaFilter,
+        speciality: specialityFilter,
+        level: levelFilter,
+        feeRange: feeFilter,
+        verifiedOnly,
+      }),
+    [searchablePublicClubs, searchQuery, areaFilter, specialityFilter, levelFilter, feeFilter, verifiedOnly],
+  );
+
+  const uniqueAreas = useMemo(
+    () => Array.from(new Set(searchablePublicClubs.filter((c) => c.isListed).map((c) => c.area).filter(Boolean))),
+    [searchablePublicClubs],
+  );
+
+  const resolveCoachProfileForClub = (club: PublicClubDoc): CoachProfileDoc => {
+    if (coachProfilesByUid[club.ownerUid]) return coachProfilesByUid[club.ownerUid];
+    if (club.clubId === LIMITLESS_BOXING_CLUB_ID) return LIMITLESS_DEFAULT_COACH_PROFILE;
+    return {
+      uid: club.ownerUid,
+      clubId: club.clubId,
+      displayName: club.coachName,
+      photoUrl: club.coachPhotoUrl,
+      headline: club.coachHeadline,
+      yearsCoaching: club.yearsCoaching,
+      yearsBoxing: club.yearsCoaching,
+      qualifications: club.topQualification
+        ? [{ id: 'q1', title: club.topQualification, issuer: 'Certified', year: 2022, verified: club.verified }]
+        : [],
+      specialities: club.specialities,
+      achievements: club.firstAchievement ? [{ title: club.firstAchievement, year: 2023 }] : [],
+      experience: [],
+      languages: ['English'],
+      bio: club.tagline,
+      verified: club.verified,
+      updatedAt: club.updatedAt,
+    };
+  };
+
+  const handleJoinWaitlistClick = async (club: PublicClubDoc) => {
+    try {
+      await onJoinWaitlist?.(club);
+      setWaitlistJoinedClubIds((prev) => Array.from(new Set([...prev, club.clubId])));
+      setJustLoggedBanner(`Added you to the waitlist for ${club.name}.`);
+    } catch (err) {
+      setJoinError(formatFirestoreActionError(err, 'join'));
+    }
+  };
 
   const clubMoves = useMemo(
     () => getEffectiveClubMoves(currentClub, { includeHidden: false }),
@@ -655,11 +775,359 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
     currentClub.membershipPlans.find((p) => p.recommended) ??
     currentClub.membershipPlans[0];
 
+  if (fastJoinClub) {
+    const profile = resolveCoachProfileForClub(fastJoinClub);
+    return (
+      <FastJoinModal
+        club={fastJoinClub}
+        defaultName={userName}
+        coachWhatsappNumber={profile.whatsappNumber ?? null}
+        showCoachWhatsapp={Boolean(profile.showWhatsappOnWelcome)}
+        onSubmit={async (answers) => {
+          if (onFastJoinClub) {
+            await onFastJoinClub(fastJoinClub, answers);
+          } else {
+            const targetClub = accessibleClubs.find((c) => c.id === fastJoinClub.clubId) ?? currentClub;
+            await onJoinClubInCloud?.(targetClub);
+            const next = joinClub(fastJoinClub.clubId, undefined, undefined, new Date(), targetClub);
+            onMembershipChange(next);
+          }
+          setSelectedClubId(fastJoinClub.clubId);
+        }}
+        onCancel={() => setFastJoinClub(null)}
+        onDone={() => {
+          setFastJoinClub(null);
+          setViewingPublicClub(null);
+        }}
+      />
+    );
+  }
+
+  if (viewingPublicClub) {
+    const profile = resolveCoachProfileForClub(viewingPublicClub);
+    return (
+      <CoachProfileScreen
+        club={viewingPublicClub}
+        coachProfile={profile}
+        isAlreadyMember={membership?.clubId === viewingPublicClub.clubId}
+        onBack={() => setViewingPublicClub(null)}
+        onJoinClub={() => setFastJoinClub(viewingPublicClub)}
+        onJoinWaitlist={() => void handleJoinWaitlistClick(viewingPublicClub)}
+      />
+    );
+  }
+
   return (
     <div
       data-testid={isMember ? 'your-club-screen' : 'club-detail-screen'}
       style={{ padding: '12px 18px 144px 18px', maxWidth: '480px', margin: '0 auto' }}
     >
+      {/* Coach onboarding CTA + 3-step wizard (Part A2) */}
+      {showCoachWizard ? (
+        <ClubOnboardingWizard
+          defaultCoachName={userName}
+          onComplete={async (payload) => {
+            await onStartCoachClub?.(payload);
+            setShowCoachWizard(false);
+          }}
+          onCancel={() => setShowCoachWizard(false)}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setShowCoachWizard(true)}
+          data-testid="clubs-start-your-club-btn"
+          style={{
+            width: '100%',
+            minHeight: '44px',
+            padding: '10px 14px',
+            marginBottom: '12px',
+            borderRadius: '14px',
+            border: '1.5px solid #2557ff',
+            backgroundColor: '#eef2ff',
+            color: '#1d4ed8',
+            fontSize: '13px',
+            fontWeight: 900,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '8px',
+          }}
+        >
+          <Building2 size={16} />
+          Are you a coach? Start your club – free for 30 days
+        </button>
+      )}
+
+      {/* Search & "Join a new club" discovery section (Part C) */}
+      <section
+        data-testid="clubs-search-section"
+        style={{
+          backgroundColor: '#ffffff',
+          border: '1px solid #eceff5',
+          borderRadius: '20px',
+          padding: '16px',
+          marginBottom: '14px',
+          boxShadow: '0 6px 18px rgba(15, 23, 42, 0.04)',
+        }}
+      >
+        <h2 style={{ margin: '0 0 10px 0', fontSize: '17px', fontWeight: 900, color: '#111318' }}>
+          Join a new club
+        </h2>
+
+        {/* Search box */}
+        <div style={{ position: 'relative', marginBottom: '10px' }}>
+          <Search
+            size={15}
+            color="#64748b"
+            style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }}
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search club, coach or area..."
+            aria-label="Search clubs"
+            data-testid="clubs-search-input"
+            style={{
+              width: '100%',
+              minHeight: '40px',
+              padding: '0 12px 0 36px',
+              borderRadius: '12px',
+              border: '1px solid #cbd5e1',
+              backgroundColor: '#f8fafc',
+              fontSize: '13px',
+              fontWeight: 600,
+              color: '#111318',
+              boxSizing: 'border-box',
+            }}
+          />
+        </div>
+
+        {/* Filter chips */}
+        <div
+          data-testid="clubs-search-filters"
+          style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}
+        >
+          <select
+            aria-label="Filter by area"
+            value={areaFilter}
+            onChange={(e) => setAreaFilter(e.target.value)}
+            data-testid="clubs-filter-area"
+            style={filterSelectStyle}
+          >
+            <option value="all">All areas</option>
+            {uniqueAreas.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by speciality"
+            value={specialityFilter}
+            onChange={(e) => setSpecialityFilter(e.target.value)}
+            data-testid="clubs-filter-speciality"
+            style={filterSelectStyle}
+          >
+            <option value="all">All specialities</option>
+            {COACH_SPECIALITIES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by level"
+            value={levelFilter}
+            onChange={(e) => setLevelFilter(e.target.value)}
+            data-testid="clubs-filter-level"
+            style={filterSelectStyle}
+          >
+            <option value="all">All levels</option>
+            <option value="Beginner">Beginner</option>
+            <option value="Intermediate">Intermediate</option>
+            <option value="All Levels">All Levels</option>
+          </select>
+
+          <select
+            aria-label="Filter by fee"
+            value={feeFilter}
+            onChange={(e) => setFeeFilter(e.target.value as FeeRangeFilter)}
+            data-testid="clubs-filter-fee"
+            style={filterSelectStyle}
+          >
+            <option value="all">Any fee</option>
+            <option value="free">Free</option>
+            <option value="under_1500">Under ₹1,500</option>
+            <option value="1500_3000">₹1,500–₹3,000</option>
+            <option value="over_3000">Over ₹3,000</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setVerifiedOnly((v) => !v)}
+            data-testid="clubs-filter-verified"
+            style={{
+              minHeight: '30px',
+              padding: '4px 10px',
+              borderRadius: '999px',
+              border: verifiedOnly ? '1.5px solid #16a34a' : '1px solid #cbd5e1',
+              backgroundColor: verifiedOnly ? '#dcfce7' : '#f8fafc',
+              color: verifiedOnly ? '#15803d' : '#475569',
+              fontSize: '11px',
+              fontWeight: 800,
+              cursor: 'pointer',
+            }}
+          >
+            Verified only
+          </button>
+        </div>
+
+        {/* Search result cards */}
+        <div data-testid="clubs-search-results" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {filteredPublicClubs.length === 0 ? (
+            <div style={{ fontSize: '12px', color: '#64748b', textAlign: 'center', padding: '12px 0' }}>
+              No matching clubs found. Try clearing a filter.
+            </div>
+          ) : (
+            filteredPublicClubs.map((pc) => {
+              const spotsLabel = getSpotsLeftLabel(pc.studentCount, pc.maxStudents);
+              const isFull = pc.studentCount >= (pc.maxStudents || CLUB_PLAN_MAX_STUDENTS);
+              const onWaitlist = waitlistJoinedClubIds.includes(pc.clubId);
+              return (
+                <div
+                  key={pc.clubId}
+                  data-testid={`club-search-card-${pc.clubId}`}
+                  onClick={() => setViewingPublicClub(pc)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setViewingPublicClub(pc);
+                    }
+                  }}
+                  style={{
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '16px',
+                    padding: '12px',
+                    backgroundColor: '#f8fafc',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                    <div
+                      style={{
+                        width: '48px',
+                        height: '48px',
+                        borderRadius: '14px',
+                        backgroundColor: '#eef2ff',
+                        overflow: 'hidden',
+                        flexShrink: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '14px',
+                        fontWeight: 900,
+                        color: '#2557ff',
+                      }}
+                    >
+                      {pc.coachPhotoUrl ? (
+                        <img
+                          src={pc.coachPhotoUrl}
+                          alt={pc.coachName}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      ) : (
+                        pc.coachName.slice(0, 2).toUpperCase()
+                      )}
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                        <div style={{ fontSize: '15px', fontWeight: 900, color: '#111318' }}>{pc.name}</div>
+                        <div style={{ fontSize: '12px', fontWeight: 900, color: '#2557ff', whiteSpace: 'nowrap' }}>
+                          {pc.monthlyFeeInr > 0 ? `${formatPrice(pc.monthlyFeeInr, 'IN')}/mo` : 'Free'}
+                        </div>
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                        {pc.area} &bull; {pc.coachName} &bull; {pc.yearsCoaching} yrs coaching
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', marginTop: '4px' }}>
+                        {pc.topQualification && (
+                          <span style={{ fontSize: '11px', fontWeight: 700, color: '#334155' }}>
+                            {pc.topQualification}
+                          </span>
+                        )}
+                        {pc.verified && (
+                          <span
+                            data-testid={`club-card-verified-${pc.clubId}`}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              fontSize: '10px',
+                              fontWeight: 800,
+                              color: '#15803d',
+                              backgroundColor: '#dcfce7',
+                              borderRadius: '999px',
+                              padding: '1px 7px',
+                            }}
+                          >
+                            <CheckCircle2 size={10} /> Verified
+                          </span>
+                        )}
+                        {spotsLabel && (
+                          <span
+                            data-testid={`club-card-spots-${pc.clubId}`}
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 800,
+                              color: isFull ? '#b91c1c' : '#b45309',
+                              backgroundColor: isFull ? '#fee2e2' : '#fef3c7',
+                              borderRadius: '999px',
+                              padding: '1px 7px',
+                            }}
+                          >
+                            {spotsLabel}
+                          </span>
+                        )}
+                      </div>
+                      {pc.firstAchievement && (
+                        <div style={{ fontSize: '11px', color: '#475569', fontWeight: 600, marginTop: '3px' }}>
+                          {pc.firstAchievement}
+                        </div>
+                      )}
+                      {isFull && (
+                        <div
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!onWaitlist) void handleJoinWaitlistClick(pc);
+                          }}
+                          data-testid={`club-card-waitlist-${pc.clubId}`}
+                          style={{
+                            marginTop: '6px',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            color: onWaitlist ? '#15803d' : '#b45309',
+                          }}
+                        >
+                          {onWaitlist
+                            ? 'On waitlist'
+                            : `This club is full (${pc.studentCount}/${pc.maxStudents || CLUB_PLAN_MAX_STUDENTS}). Join the waitlist?`}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </section>
       {/* Switcher only if user has been invited to additional clubs besides Limitless Boxing */}
       {accessibleClubs.length > 1 && (
         <div
@@ -856,51 +1324,52 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
               {joinError}
             </div>
           )}
-          {!isSubscriber ? (
-            <div data-testid="club-subscribe-to-join-card">
-              <div style={{ fontSize: '12px', color: '#475569', fontWeight: 700, marginBottom: '8px' }}>
-                One home club is included with an active RoundOne subscription.
-              </div>
-              <button
-                type="button"
-                onClick={() => onOpenPlans?.()}
-                data-testid="subscribe-to-join-club-btn"
-                className="touch-target"
-                style={{
-                  width: '100%',
-                  minHeight: '46px',
-                  borderRadius: '14px',
-                  border: 'none',
-                  backgroundColor: '#111318',
-                  color: '#ffffff',
-                  fontSize: '14px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px',
-                }}
-              >
-                <Lock size={15} />
-                {SUBSCRIBE_TO_JOIN_CLUB_MESSAGE}
-              </button>
-            </div>
-          ) : (currentClub.studentCount ?? 0) >= CLUB_PLAN_MAX_STUDENTS ? (
+          {(currentClub.studentCount ?? 0) >= CLUB_PLAN_MAX_STUDENTS ? (
             <div
               role="alert"
               data-testid="club-full-notice"
               style={{
-                backgroundColor: '#fff1f2',
-                border: '1px solid #fecaca',
+                backgroundColor: '#fffbeb',
+                border: '1px solid #fde68a',
                 borderRadius: '12px',
                 padding: '10px 12px',
                 fontSize: '12px',
                 fontWeight: 800,
-                color: '#b91c1c',
+                color: '#92400e',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
               }}
             >
-              {CLUB_FULL_MESSAGE}
+              <span>
+                This club is full ({currentClub.studentCount ?? CLUB_PLAN_MAX_STUDENTS}/{CLUB_PLAN_MAX_STUDENTS}). Join the waitlist?
+              </span>
+              <button
+                type="button"
+                data-testid="club-join-waitlist-btn"
+                onClick={() => {
+                  const pc = searchablePublicClubs.find((c) => c.clubId === currentClub.id);
+                  if (pc) void handleJoinWaitlistClick(pc);
+                }}
+                style={{
+                  alignSelf: 'flex-start',
+                  minHeight: '36px',
+                  padding: '6px 14px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: '#f59e0b',
+                  color: '#111318',
+                  fontSize: '12px',
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <Users size={14} />
+                {waitlistJoinedClubIds.includes(currentClub.id) ? 'Joined waitlist' : 'Join waitlist'}
+              </button>
             </div>
           ) : !homeClubSwitchStatus.allowed && nextClubChangeDateLabel ? (
             <div data-testid="club-switch-cooldown-notice">
@@ -911,7 +1380,14 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
           ) : (
             <button
               type="button"
-              onClick={() => handleJoinCurrentClub(activePlan?.id)}
+              onClick={() => {
+                const pc = searchablePublicClubs.find((c) => c.clubId === currentClub.id);
+                if (pc && onFastJoinClub) {
+                  setFastJoinClub(pc);
+                } else {
+                  void handleJoinCurrentClub(activePlan?.id);
+                }
+              }}
               data-testid="join-club-confirm-btn"
               className="touch-target"
               style={{
@@ -931,7 +1407,9 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
               }}
             >
               <Check size={16} />
-              Join {currentClub.name}
+              {currentClub.monthlyFeeInr > 0
+                ? `Pay & join ${currentClub.name}`
+                : `Join ${currentClub.name}`}
             </button>
           )}
         </div>
@@ -1433,4 +1911,15 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
       )}
     </div>
   );
+};
+
+const filterSelectStyle: React.CSSProperties = {
+  minHeight: '30px',
+  padding: '4px 8px',
+  borderRadius: '999px',
+  border: '1px solid #cbd5e1',
+  backgroundColor: '#f8fafc',
+  color: '#334155',
+  fontSize: '11px',
+  fontWeight: 700,
 };

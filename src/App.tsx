@@ -3,6 +3,12 @@ import { Crown, ShieldCheck, UserRound } from 'lucide-react';
 import { Navigation, TabType } from './components/Navigation';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { ConsentPromptModal } from './components/ConsentPromptModal';
+import {
+  hasAcceptedHealthToday,
+  recordHealthAcceptedToday,
+} from './components/HealthDisclaimer';
+import type { ClubOnboardingPayload } from './components/ClubOnboardingWizard';
+import type { CoachProfileDoc, FastJoinAnswers, PublicClubDoc } from './lib/coachProfiles';
 import { HomeScreen } from './screens/HomeScreen';
 import { ClubsScreen } from './screens/ClubsScreen';
 import { TrainScreen } from './screens/TrainScreen';
@@ -59,7 +65,9 @@ import {
   PLAN_CHANGED_EVENT,
   PLAN_STORAGE_KEY,
   PlanStatus,
+  activateProTrialInPlan,
   applyClubPlanAccess,
+  cancelProInPlan,
   getCalendarMonthKey,
   getMonthlyAiReviewStatus,
   isDebugUrl,
@@ -104,14 +112,18 @@ import {
   deleteUserAccountData,
   deleteUserUsageHistory,
   formatFirestoreActionError,
+  getBillingAdapterForBackend,
   getDefaultStoreBackend,
   isClubPlanEntitled,
   joinClubAsUser,
+  joinClubWaitlistAsUser,
   leaveHomeClubAsUser,
   recordConsentedSessionSummary,
+  recordPreviewStudentClubFeePayment,
   recordUserAiReview,
   redeemClubClaimCode,
   redeemClubInviteByCode,
+  saveCoachProfileAsCoach,
   saveWorkoutToCloudIfAllowed,
   setCoachShareConsent,
   syncUserOnSignIn,
@@ -132,6 +144,10 @@ function coachTabToSection(tab: TabType): CoachPortalSection {
     case 'coach_monitor':
     case 'coach':
       return 'monitor';
+    case 'coach_profile':
+      return 'profile';
+    case 'coach_earnings':
+      return 'earnings';
     default:
       return 'club';
   }
@@ -145,6 +161,10 @@ function sectionToCoachTab(section: CoachPortalSection): TabType {
       return 'coach_students';
     case 'monitor':
       return 'coach_monitor';
+    case 'profile':
+      return 'coach_profile';
+    case 'earnings':
+      return 'coach_earnings';
     default:
       return 'coach_club';
   }
@@ -315,7 +335,12 @@ export const App: React.FC<AppProps> = ({
   const [gearMode, setGearMode] = useState<GearMode>(() => loadGearMode());
   const [stance, setStance] = useState<Stance>(() => loadStance());
   const [activityVersion, setActivityVersion] = useState<number>(0);
-  const [healthAccepted, setHealthAccepted] = useState<boolean>(false);
+  const [healthAccepted, setHealthAccepted] = useState<boolean>(() =>
+    hasAcceptedHealthToday(initialUser?.uid),
+  );
+  const [publicClubs, setPublicClubs] = useState<PublicClubDoc[]>([]);
+  const [coachProfilesByUid, setCoachProfilesByUid] = useState<Record<string, CoachProfileDoc>>({});
+  const [hasUsedProTrial, setHasUsedProTrial] = useState<boolean>(false);
   const [consentPromptClub, setConsentPromptClub] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState<boolean>(() => initialIsAdmin === true);
   const [clubNotice, setClubNotice] = useState<string | null>(null);
@@ -354,6 +379,18 @@ export const App: React.FC<AppProps> = ({
               ? []
               : [LIMITLESS_BOXING_CLUB],
         );
+        if (backend.listPublicClubs) {
+          const pubList = await backend.listPublicClubs().catch(() => []);
+          setPublicClubs(pubList);
+        }
+        if (backend.listCoachProfiles) {
+          const profiles = await backend.listCoachProfiles().catch(() => []);
+          const byUid: Record<string, CoachProfileDoc> = {};
+          for (const p of profiles) {
+            byUid[p.uid] = p;
+          }
+          setCoachProfilesByUid(byUid);
+        }
       } catch {
         setAccessibleClubs([LIMITLESS_BOXING_CLUB]);
       }
@@ -395,10 +432,22 @@ export const App: React.FC<AppProps> = ({
       const synced = await tryRedeemJoinInviteFromUrl(syncedRaw);
       setAuthUser(synced);
       setIsAdmin(adminFlag);
+      if (hasAcceptedHealthToday(synced.uid)) {
+        setHealthAccepted(true);
+      }
+      const proBilling = backend.getProBilling
+        ? await backend.getProBilling(synced.uid).catch(() => null)
+        : null;
+      if (proBilling?.trialStartIso) {
+        setHasUsedProTrial(true);
+      }
       setPlanStatus(
         syncPlanWithProfile({
-          trialStartIso: synced.trialStartIso,
-          isSubscribed: synced.isSubscribed,
+          trialStartIso: proBilling?.trialStartIso ?? synced.trialStartIso,
+          trialEndsAt: proBilling?.trialEndsAt ?? null,
+          activeUntil: proBilling?.activeUntil ?? null,
+          proStatus: proBilling?.proStatus ?? null,
+          isSubscribed: proBilling ? proBilling.proStatus === 'active' : synced.isSubscribed,
           country: synced.country,
         }),
       );
@@ -914,6 +963,71 @@ export const App: React.FC<AppProps> = ({
     }
   };
 
+  const handleAcceptHealth = () => {
+    recordHealthAcceptedToday(authUser?.uid ?? null);
+    setHealthAccepted(true);
+  };
+
+  const handleStartProTrial = async () => {
+    if (!authUser) return;
+    const billing = getBillingAdapterForBackend(backend);
+    const doc = await billing.startProTrial(authUser.uid);
+    setHasUsedProTrial(true);
+    if (doc.trialStartIso && doc.trialEndsAt) {
+      setPlanStatus(activateProTrialInPlan(doc.trialStartIso, doc.trialEndsAt, undefined, Date.now(), userRegion));
+    }
+  };
+
+  const handleCancelPro = async () => {
+    if (!authUser) return;
+    const billing = getBillingAdapterForBackend(backend);
+    await billing.cancelPro(authUser.uid).catch(() => undefined);
+    setPlanStatus(cancelProInPlan(undefined, Date.now(), userRegion));
+  };
+
+  const handleFastJoinClub = async (club: PublicClubDoc, answers: FastJoinAnswers) => {
+    if (!authUser) return;
+    const updatedUser = await joinClubAsUser(authUser, club.clubId, backend, new Date(), {
+      requireSubscription: false,
+      fastJoinAnswers: answers,
+    });
+    if (club.monthlyFeeInr > 0) {
+      await recordPreviewStudentClubFeePayment(
+        {
+          clubId: club.clubId,
+          coachUid: club.ownerUid,
+          studentUid: authUser.uid,
+          studentName: answers.name || authUser.name,
+          monthlyFeeInr: club.monthlyFeeInr,
+        },
+        backend,
+      );
+    }
+    setAuthUser(updatedUser);
+    await refreshClubsForUser(updatedUser);
+  };
+
+  const handleJoinWaitlist = async (club: PublicClubDoc) => {
+    if (!authUser) return;
+    await joinClubWaitlistAsUser(authUser, club.clubId, null, backend);
+  };
+
+  const handleStartCoachClub = async (payload: ClubOnboardingPayload) => {
+    if (!authUser) return;
+    const { user: coachUser, club } = await createCoachClubForUser(authUser, payload.club, backend);
+    await saveCoachProfileAsCoach(
+      coachUser,
+      { ...payload.coachProfile, clubId: club.id },
+      club,
+      backend,
+    );
+    const billing = getBillingAdapterForBackend(backend);
+    await billing.startClubPlan(club.id, coachUser.uid).catch(() => undefined);
+    setAuthUser(coachUser);
+    await refreshClubsForUser(coachUser);
+    setCurrentTab('coach_club');
+  };
+
   // Signed-out first screen
   if (!authUser) {
     return (
@@ -921,7 +1035,7 @@ export const App: React.FC<AppProps> = ({
         onGoogleSignIn={handleGoogleSignIn}
         onGoogleRedirectSignIn={handleGoogleRedirectSignIn}
         healthAccepted={healthAccepted}
-        onAcceptHealth={() => setHealthAccepted(true)}
+        onAcceptHealth={handleAcceptHealth}
         authError={authError}
         language={language}
       />
@@ -1339,6 +1453,12 @@ export const App: React.FC<AppProps> = ({
             onOpenPlans={() => handleSelectTab('plans')}
             onActivityLogged={() => setActivityVersion((v) => v + 1)}
             onWorkoutSaved={handleWorkoutSaved}
+            publicClubs={publicClubs}
+            coachProfilesByUid={coachProfilesByUid}
+            userName={userName || authUser.name}
+            onFastJoinClub={handleFastJoinClub}
+            onJoinWaitlist={handleJoinWaitlist}
+            onStartCoachClub={handleStartCoachClub}
           />
         )}
 
@@ -1354,7 +1474,7 @@ export const App: React.FC<AppProps> = ({
             gearMode={gearMode}
             onChangeGearMode={handleChangeGearMode}
             healthAccepted={healthAccepted}
-            onAcceptHealth={() => setHealthAccepted(true)}
+            onAcceptHealth={handleAcceptHealth}
             onRoundScored={handleRoundScoredInWorkout}
             onWorkoutSaved={handleWorkoutSaved}
             onWorkoutActiveChange={setInActiveWorkout}
@@ -1374,7 +1494,7 @@ export const App: React.FC<AppProps> = ({
             aiReviewsRemaining={aiReviewStatus.remaining}
             userName={userName || authUser.name}
             healthAccepted={healthAccepted}
-            onAcceptHealth={() => setHealthAccepted(true)}
+            onAcceptHealth={handleAcceptHealth}
             onFinishRound={handleFinishRound}
             onOpenPlans={() => handleSelectTab('plans')}
             onBackHome={() => handleSelectTab('home')}
@@ -1423,6 +1543,9 @@ export const App: React.FC<AppProps> = ({
               creditUsedThisMonth={creditUsedThisMonth}
               accessBlockedMessage={accessBlockedNotice}
               isAdmin={isAdmin}
+              hasUsedProTrial={hasUsedProTrial}
+              onStartProTrial={handleStartProTrial}
+              onCancelPro={handleCancelPro}
               onUnlockPro={handleUnlockPro}
               onDeactivatePro={handleDeactivatePro}
               onOpenCoachReview={() => handleSelectTab('talk')}
@@ -1460,6 +1583,7 @@ export const App: React.FC<AppProps> = ({
             onChangeUsageTracking={handleChangeUsageTracking}
             onDeleteUsageHistory={handleDeleteUsageHistory}
             onCreateClub={handleCreateClubFromProfile}
+            onStartCoachClub={handleStartCoachClub}
             onClaimClub={handleClaimClubFromProfile}
             onSignOut={handleSignOut}
             onDeleteAccount={handleDeleteAccount}

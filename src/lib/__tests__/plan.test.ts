@@ -8,7 +8,6 @@ import {
   MS_PER_DAY,
   PLAN_STORAGE_KEY,
   StorageLike,
-  TRIAL_DAYS,
   agreeCoachConsent,
   buildCoachSharePayload,
   calculateDaysLeft,
@@ -48,21 +47,30 @@ function makeMemoryStorage(): StorageLike {
 describe('plan trial & daysLeft', () => {
   const DAY_0 = Date.parse('2026-01-01T00:00:00.000Z');
 
-  it('sets trial start date on first app open and starts with 30 days left', () => {
-    const storage = makeMemoryStorage();
-    const status = loadOrInitPlan(storage, DAY_0);
+  it('starts a new Indian user on Free and starts LOW/HIGH users with 14 days left', () => {
+    const storageIn = makeMemoryStorage();
+    const statusIn = loadOrInitPlan(storageIn, DAY_0, 'IN');
+    expect(statusIn.proStatus).toBe('free');
+    expect(statusIn.daysLeft).toBe(0);
+    expect(statusIn.isPro).toBe(false);
+    expect(statusIn.aiTrackingUnlocked).toBe(false);
+    expect(statusIn.isDay31Locked).toBe(true);
+    expect(storageIn.getItem(PLAN_STORAGE_KEY)).toBeTruthy();
 
-    expect(status.trialStartIso).toBe('2026-01-01T00:00:00.000Z');
-    expect(status.daysLeft).toBe(TRIAL_DAYS);
-    expect(status.isPro).toBe(false);
-    expect(status.aiTrackingUnlocked).toBe(true);
-    expect(status.isDay31Locked).toBe(false);
-    expect(storage.getItem(PLAN_STORAGE_KEY)).toBeTruthy();
+    const storageHigh = makeMemoryStorage();
+    const statusHigh = loadOrInitPlan(storageHigh, DAY_0, 'HIGH');
+    expect(statusHigh.trialStartIso).toBe('2026-01-01T00:00:00.000Z');
+    expect(statusHigh.daysLeft).toBe(14);
+    expect(statusHigh.aiTrackingUnlocked).toBe(true);
   });
 
   it('preserves original trial start date across later opens and decrements daysLeft accurately', () => {
     const storage = makeMemoryStorage();
-    loadOrInitPlan(storage, DAY_0);
+    syncPlanWithProfile(
+      { trialStartIso: '2026-01-01T00:00:00.000Z', isSubscribed: false, country: 'IN' },
+      storage,
+      DAY_0,
+    );
 
     const day1 = loadOrInitPlan(storage, DAY_0 + 1 * MS_PER_DAY);
     expect(day1.trialStartIso).toBe('2026-01-01T00:00:00.000Z');
@@ -85,7 +93,7 @@ describe('plan trial & daysLeft', () => {
   it('clamps daysLeft at 0 and handles invalid timestamps safely', () => {
     expect(calculateDaysLeft('2026-01-01T00:00:00.000Z', DAY_0 + 45 * MS_PER_DAY)).toBe(0);
     expect(calculateDaysLeft('2026-01-01T00:00:00.000Z', DAY_0 - 2 * MS_PER_DAY)).toBe(30);
-    expect(calculateDaysLeft('not-a-date', DAY_0)).toBe(30);
+    expect(calculateDaysLeft('not-a-date', DAY_0)).toBe(0);
   });
 
   it('detects ?debug=1 query flag cleanly', () => {
@@ -112,7 +120,11 @@ describe('day-31 lock, Pro unlock & free-forever features', () => {
 
   it('supports hidden debug toggle to simulate day 31 on day 0 and restore when turned off', () => {
     const storage = makeMemoryStorage();
-    loadOrInitPlan(storage, DAY_0);
+    syncPlanWithProfile(
+      { trialStartIso: '2026-01-01T00:00:00.000Z', isSubscribed: false, country: 'IN' },
+      storage,
+      DAY_0,
+    );
 
     const simOn = setSimulateDay31(true, storage, DAY_0);
     expect(simOn.simulateDay31).toBe(true);
@@ -166,7 +178,7 @@ describe('day-31 lock, Pro unlock & free-forever features', () => {
     expect(getPrices('IN').trialDays).toBe(30);
     expect(getPrices('HIGH').trialDays).toBe(14);
     expect(getPrices('LOW').trialDays).toBe(14);
-    expect(BILLING_PREVIEW_MESSAGE).toBe('Billing preview: no payment is charged yet');
+    expect(BILLING_PREVIEW_MESSAGE).toBe('Billing preview – no payment taken');
   });
 
   it('enforces regional trial length (30 days IN, 14 days LOW/HIGH), never resets trial on country change, and locks sessions past Session 1 on expiry', () => {
