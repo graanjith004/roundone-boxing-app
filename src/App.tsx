@@ -1571,6 +1571,7 @@ export const App: React.FC<AppProps> = ({
               creditUsedThisMonth={creditUsedThisMonth}
               accessBlockedMessage={accessBlockedNotice}
               isAdmin={isAdmin}
+              showMarketplacePreview={true}
               onUnlockPro={handleUnlockPro}
               onDeactivatePro={handleDeactivatePro}
               onOpenCoachReview={() => handleSelectTab('talk')}

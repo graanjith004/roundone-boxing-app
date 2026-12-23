@@ -70,3 +70,15 @@ This document lists all new Tamil (`ta`) strings added in `feat/marketplace-v3` 
 | Reviews heading | Reviews | மதிப்பீடுகள் |
 | Report coach button | Report coach | புகார் செய் |
 | Post review button | Post review | மதிப்பீட்டைச் சமர்ப்பி |
+
+## Part 6: Region Check & Regional Pro Plan Prices
+
+| Key / Context | English | Tamil |
+|---|---|---|
+| Pro plans heading | RoundOne Pro Plans | RoundOne Pro திட்டங்கள் |
+| Best value badge | Best value: 4 months free | சிறந்த மதிப்பு: 4 மாதங்கள் இலவசம் |
+| Yearly | Yearly | வருடாந்திரம் |
+| 6 Months | 6 Months | 6 மாதங்கள் |
+| 3 Months | 3 Months | 3 மாதங்கள் |
+| Monthly | Monthly | மாதாந்திரம் |
+| Choose plan | Choose plan | தேர்ந்தெடு |

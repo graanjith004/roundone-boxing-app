@@ -20,6 +20,7 @@ import {
   PILOT_JOIN_CLUB_CTA,
   PILOT_MODE,
 } from '../config/pilot';
+import { MarketplacePlansPanel } from '../components/marketplace/MarketplacePlansPanel';
 
 interface PlansScreenProps {
   planStatus: PlanStatus;
@@ -29,6 +30,8 @@ interface PlansScreenProps {
   accessBlockedMessage?: string | null;
   isAdmin?: boolean;
   pilotMode?: boolean;
+  /** When true in pilot mode, displays regional Pro plan tiers with the preview label. */
+  showMarketplacePreview?: boolean;
   onUnlockPro: () => void;
   onDeactivatePro?: () => void;
   onOpenCoachReview: () => void;
@@ -46,6 +49,7 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
   accessBlockedMessage,
   isAdmin = false,
   pilotMode = PILOT_MODE,
+  showMarketplacePreview = false,
   onUnlockPro,
   onDeactivatePro,
   onOpenCoachReview,
@@ -152,6 +156,10 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
             <Lock size={15} color="#ff453a" style={{ flexShrink: 0, marginTop: '2px' }} />
             <span>{accessBlockedMessage}</span>
           </div>
+        )}
+
+        {showMarketplacePreview && (
+          <MarketplacePlansPanel region={effectiveRegion} pilotMode={pilotMode} />
         )}
 
         <section
