@@ -817,5 +817,44 @@ service cloud.firestore {
         request.resource.data.contentType in ['image/jpeg', 'image/png', 'application/pdf'];
       allow update, delete: if isAdmin();
     }
+
+    // Marketplace v3 Part 4: Coach availability slots (atomic transaction prevents double-booking)
+    match /coachSlots/{slotId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.coachUid == request.auth.uid &&
+        request.resource.data.bookedByUid == null;
+      allow update: if isAdmin() ||
+        (isSignedIn() && resource.data.coachUid == request.auth.uid) ||
+        (
+          isSignedIn() &&
+          resource.data.bookedByUid == null &&
+          request.resource.data.bookedByUid == request.auth.uid &&
+          request.resource.data.bookingId is string &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bookedByUid', 'bookingId']) &&
+          existsAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+        );
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.coachUid == request.auth.uid);
+    }
+
+    // Marketplace v3 Part 4: Bookings (student & coach only; Coach B and Student B cannot read)
+    match /bookings/{bookingId} {
+      allow read: if isAdmin() || (
+        isSignedIn() &&
+        (resource.data.studentUid == request.auth.uid || resource.data.coachUid == request.auth.uid)
+      );
+      allow create: if isSignedIn() &&
+        request.resource.data.studentUid == request.auth.uid &&
+        request.resource.data.status == 'requested' &&
+        !request.resource.data.keys().hasAny(['cardNumber', 'bankAccount', 'upiPin', 'pan', 'cvv']);
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        (resource.data.studentUid == request.auth.uid || resource.data.coachUid == request.auth.uid) &&
+        request.resource.data.studentUid == resource.data.studentUid &&
+        request.resource.data.coachUid == resource.data.coachUid &&
+        !request.resource.data.keys().hasAny(['cardNumber', 'bankAccount', 'upiPin', 'pan', 'cvv'])
+      );
+      allow delete: if isAdmin();
+    }
   }
 }

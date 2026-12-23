@@ -46,3 +46,17 @@ This document lists all new Tamil (`ta`) strings added in `feat/marketplace-v3` 
 | Cert: First aid | First aid / CPR | முதலுதவி / CPR |
 | Cert: Police verification | Police verification | காவல்துறை சரிபார்ப்பு |
 | Cert: Other | Other | மற்றவை |
+
+## Part 4: Coach Calendar & Bookings
+
+| Key / Context | English | Tamil |
+|---|---|---|
+| Service: Sparring | Sparring at the club | கிளப்பில் ஸ்பாரிங் |
+| Service: Live 1:1 | Live 1:1 online session | நேரடி 1:1 ஆன்லைன் பயிற்சி |
+| Service: Video review | Video review | வீடியோ மதிப்பாய்வு |
+| Service: Coach tips | Coach tips | பயிற்சியாளர் குறிப்புகள் |
+| Calendar heading | Services, Pricing & Calendar | சேவைகள், விலை & நேர அட்டவணை |
+| Save prices | Save prices | விலைகளை சேமி |
+| Add one-off slot | Add a one-off slot | ஒருமுறை நேர இடைவெளி சேர் |
+| Book a session | Book a session | நேர இடைவெளி முன்பதிவு |
+| Confirm booking | Confirm booking (preview) | முன்பதிவை உறுதிப்படுத்து |
