@@ -96,3 +96,10 @@ This document lists all new Tamil (`ta`) strings added in `feat/marketplace-v3` 
 |---|---|---|
 | Invite on WhatsApp | Invite on WhatsApp | WhatsApp-இல் அழை |
 | WhatsApp & codes heading | WhatsApp Invite & Gym Join Codes | WhatsApp அழைப்பு & நேரில் சேரும் குறியீடு |
+
+## Part 10: Coach Plans
+
+| Key / Context | English | Tamil |
+|---|---|---|
+| Coach plan heading | Your Coach Plan | உங்கள் பயிற்சியாளர் திட்டம் |
+| Founding coach badge | Founding Coach | நிறுவனப் பயிற்சியாளர் |
