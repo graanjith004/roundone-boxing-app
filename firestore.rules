@@ -941,5 +941,60 @@ service cloud.firestore {
       allow create: if isSignedIn() && request.resource.data.reporterUid == request.auth.uid;
       allow update, delete: if isAdmin();
     }
+
+    // Marketplace v3 Part 9: Gym join codes (student & coach only)
+    match /gymJoinCodes/{code} {
+      allow read: if isAdmin() || (
+        isSignedIn() &&
+        (resource.data.studentUid == request.auth.uid || resource.data.coachUid == request.auth.uid)
+      );
+      allow create: if isSignedIn() &&
+        request.resource.data.studentUid == request.auth.uid &&
+        request.resource.data.status == 'issued';
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        resource.data.coachUid == request.auth.uid &&
+        resource.data.status == 'issued' &&
+        request.resource.data.status == 'used' &&
+        request.resource.data.studentUid == resource.data.studentUid &&
+        request.resource.data.coachUid == resource.data.coachUid
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Marketplace v3 Part 9: 1:1 Student-Coach chat threads (strict pair isolation)
+    match /chatThreads/{threadId} {
+      allow read: if isAdmin() || (
+        isSignedIn() &&
+        (resource.data.studentUid == request.auth.uid || resource.data.coachUid == request.auth.uid)
+      );
+      allow create: if isSignedIn() &&
+        (request.resource.data.studentUid == request.auth.uid || request.resource.data.coachUid == request.auth.uid);
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        (resource.data.studentUid == request.auth.uid || resource.data.coachUid == request.auth.uid) &&
+        request.resource.data.studentUid == resource.data.studentUid &&
+        request.resource.data.coachUid == resource.data.coachUid
+      );
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isAdmin() || (
+          isSignedIn() &&
+          (resource.data.studentUid == request.auth.uid || resource.data.coachUid == request.auth.uid)
+        );
+        allow create: if isSignedIn() &&
+          request.resource.data.senderUid == request.auth.uid &&
+          (request.resource.data.studentUid == request.auth.uid || request.resource.data.coachUid == request.auth.uid);
+        allow update: if isAdmin() || (
+          isSignedIn() &&
+          (resource.data.studentUid == request.auth.uid || resource.data.coachUid == request.auth.uid) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reported', 'reportedByUid']) &&
+          request.resource.data.reported == true &&
+          request.resource.data.reportedByUid == request.auth.uid
+        );
+        allow delete: if isAdmin();
+      }
+    }
   }
 }

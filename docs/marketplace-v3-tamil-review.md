@@ -89,3 +89,10 @@ This document lists all new Tamil (`ta`) strings added in `feat/marketplace-v3` 
 |---|---|---|
 | Upgrade to Pro | Upgrade to Pro | Pro-வுக்கு மேம்படுத்து |
 | Open Club description | Your 14-day GIF drill block. Next block starts in N days. | உங்கள் 14 நாள் GIF பயிற்சி தொகுப்பு. அடுத்த தொகுப்பு N நாட்களில் தொடங்கும். |
+
+## Part 9: WhatsApp Invites, Gym Join Codes & Chat
+
+| Key / Context | English | Tamil |
+|---|---|---|
+| Invite on WhatsApp | Invite on WhatsApp | WhatsApp-இல் அழை |
+| WhatsApp & codes heading | WhatsApp Invite & Gym Join Codes | WhatsApp அழைப்பு & நேரில் சேரும் குறியீடு |
