@@ -47,6 +47,7 @@ import { ClubPageDetails } from '../components/pilot/ClubPageDetails';
 import { SoftTrimVideoPlayer } from '../components/pilot/SoftTrimVideoPlayer';
 import { StudentFeeCard } from '../components/pilot/StudentFeeCard';
 import { StudentRequestsCard } from '../components/pilot/StudentRequestsCard';
+import { StudentMarketplaceSection } from '../components/marketplace/StudentMarketplaceSection';
 import { PILOT_CLUB_FULL_MESSAGE, isClubFull, isClubVerified } from '../lib/pilotClubs';
 import {
   applyPreservesPitch,
@@ -101,6 +102,12 @@ interface ClubsScreenProps {
   pilotMode?: boolean;
   /** Signed-in user UID for fees, receipts, and sparring/review requests. */
   authUserId?: string | null;
+  /** Display name used on marketplace bookings. */
+  studentName?: string;
+  /** ISO country code; drives the India in-person booking check. */
+  studentCountry?: string;
+  /** Under-18 students need guardian consent before booking sparring. */
+  isUnder18?: boolean;
 }
 
 const VIDEO_CATEGORIES: readonly (ClubVideoCategory | 'All')[] = [
@@ -129,6 +136,9 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   onOpenCreateClub,
   pilotMode = PILOT_MODE,
   authUserId = null,
+  studentName,
+  studentCountry,
+  isUnder18 = false,
 }) => {
   // Normal users see ONLY active clubs (Limitless Boxing + approved pilot clubs + any active club they belong to).
   const accessibleClubs = useMemo(() => {
@@ -1527,6 +1537,24 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
               studentUid={authUserId ?? 'local-user'}
               studentName="Student"
               batchOptions={(currentClub.batches ?? []).map((b) => `${b.days} ${b.from}${b.to ? `-${b.to}` : ''}`)}
+            />
+          )}
+
+          {/* Marketplace: coach profile + bookable slots (renders nothing without a coach UID) */}
+          {membership && membership.clubId === currentClub.id && (
+            <StudentMarketplaceSection
+              coachUid={currentClub.ownerUid ?? null}
+              clubId={currentClub.id}
+              clubName={currentClub.name}
+              clubCity={currentClub.city}
+              clubAddress={currentClub.address}
+              mapsUrl={currentClub.mapsUrl ?? null}
+              studentUid={authUserId}
+              studentName={studentName}
+              studentCountry={studentCountry}
+              isProStudent={isSubscriber}
+              isUnder18={isUnder18}
+              pilotMode={pilotMode}
             />
           )}
 

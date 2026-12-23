@@ -1472,6 +1472,9 @@ export const App: React.FC<AppProps> = ({
             }}
             onJoinClubInCloud={handleJoinClubInCloud}
             authUserId={authUser?.uid ?? null}
+            studentName={userName || authUser.name}
+            studentCountry={userCountry}
+            isUnder18={authUser.ageGroup === 'under18'}
             onLeaveClubInCloud={handleLeaveClubInCloud}
             onOpenPlans={() => handleSelectTab('plans')}
             onOpenCreateClub={() => {
