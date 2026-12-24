@@ -1588,15 +1588,23 @@ export const App: React.FC<AppProps> = ({
             />,
           )}
 
-        {currentTab === 'progress' && (
-          <ProgressScreen
-            clubId={clubMembership?.clubId ?? authUser?.primaryClubId ?? null}
-            clubName={null}
-            studentUid={authUser?.uid ?? null}
-            workouts={cloudWorkouts ?? undefined}
-            onViewSummary={() => handleSelectTab('summary')}
-          />
-        )}
+        {currentTab === 'progress' && (() => {
+          const progressClubId = clubMembership?.clubId ?? authUser?.primaryClubId ?? null;
+          const progressClubName = progressClubId
+            ? (loadedClubDocs.find((c) => c.id === progressClubId)?.name ??
+                accessibleClubs.find((c) => c.id === progressClubId)?.name ??
+                null)
+            : null;
+          return (
+            <ProgressScreen
+              clubId={progressClubId}
+              clubName={progressClubName}
+              studentUid={authUser?.uid ?? null}
+              workouts={cloudWorkouts ?? undefined}
+              onViewSummary={() => handleSelectTab('summary')}
+            />
+          );
+        })()}
 
         {currentTab === 'talk' && (
           <TalkToCoachScreen
