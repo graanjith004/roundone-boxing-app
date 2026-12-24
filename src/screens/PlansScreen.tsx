@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
-import { Check, Crown, ShieldCheck, Sparkles, UserCheck, ArrowRight, Info, Lock } from 'lucide-react';
+import { Check, Crown, ShieldCheck, Sparkles, UserCheck, ArrowRight, Info, Lock, AlertTriangle } from 'lucide-react';
 import {
   BILLING_PREVIEW_MESSAGE,
   FREE_FOREVER_FEATURES,
   MAX_MONTHLY_AI_REVIEWS,
   PlanStatus,
+  computeTrialEndDate,
+  formatBillingDate,
 } from '../lib/plan';
 import { getFeatureFlags } from '../lib/featureAccess';
 import {
+  PRO_TRIAL_PRICE_INR,
   PricingRegion,
   formatPrice,
   getPrices,
@@ -32,6 +35,9 @@ interface PlansScreenProps {
   pilotMode?: boolean;
   /** When true in pilot mode, displays regional Pro plan tiers with the preview label. */
   showMarketplacePreview?: boolean;
+  hasUsedProTrial?: boolean;
+  onStartProTrial?: () => Promise<void> | void;
+  onCancelPro?: () => Promise<void> | void;
   onUnlockPro: () => void;
   onDeactivatePro?: () => void;
   onOpenCoachReview: () => void;
@@ -50,6 +56,9 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
   isAdmin = false,
   pilotMode = PILOT_MODE,
   showMarketplacePreview = false,
+  hasUsedProTrial = false,
+  onStartProTrial,
+  onCancelPro,
   onUnlockPro,
   onDeactivatePro,
   onOpenCoachReview,
@@ -57,13 +66,26 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
 }) => {
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
   const [noticeShown, setNoticeShown] = useState(false);
+  const [trialBusy, setTrialBusy] = useState(false);
+  const [trialError, setTrialError] = useState<string | null>(null);
+
   const features = getFeatureFlags(planStatus);
   const effectiveRegion: PricingRegion = region ?? planStatus.region ?? 'IN';
+  const isIndia = effectiveRegion === 'IN';
   const prices = getPrices(effectiveRegion);
   const freeLabel = formatPrice(0, effectiveRegion);
   const monthlyLabel = formatPrice(prices.subscriptionMonthly, effectiveRegion);
   const yearlyLabel = formatPrice(prices.subscriptionYearly, effectiveRegion);
   const creditLabel = formatPrice(prices.monthlyCoachCredit, effectiveRegion);
+  const trialPriceLabel = formatPrice(prices.trialPrice || PRO_TRIAL_PRICE_INR, effectiveRegion);
+
+  const future30DateLabel = formatBillingDate(computeTrialEndDate(Date.now(), prices.trialDays));
+  const activeTrialEndDateLabel = planStatus.trialEndsAt
+    ? formatBillingDate(planStatus.trialEndsAt)
+    : future30DateLabel;
+
+  const isOnTrial = !planStatus.isPro && planStatus.daysLeft > 0;
+  const trialAlreadyUsed = hasUsedProTrial || Boolean(planStatus.trialStartIso);
 
   const tipWithCredit = priceForUser({
     item: 'coach_tip',
@@ -82,6 +104,30 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
     if (!isAdmin) return;
     setNoticeShown(true);
     onUnlockPro();
+  };
+
+  const handleStartProTrial = async () => {
+    if (!onStartProTrial) return;
+    setTrialError(null);
+    setTrialBusy(true);
+    try {
+      await onStartProTrial();
+      setNoticeShown(true);
+    } catch (err) {
+      setTrialError(err instanceof Error ? err.message : 'Could not start Pro trial.');
+    } finally {
+      setTrialBusy(false);
+    }
+  };
+
+  const handleCancelPro = async () => {
+    setTrialError(null);
+    setNoticeShown(false);
+    if (onCancelPro) {
+      await onCancelPro();
+    } else if (onDeactivatePro) {
+      onDeactivatePro();
+    }
   };
 
   if (pilotMode) {
@@ -175,7 +221,7 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
           <h2 style={{ fontSize: '18px', fontWeight: 900, margin: '0 0 6px 0' }}>
             Free for everyone
           </h2>
-          <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#a1a1aa', lineHeight: 1.45 }}>
+          <p style={{ margin: 0, marginBottom: '12px', fontSize: '12px', color: '#a1a1aa', lineHeight: 1.45 }}>
             Camera AI scoring is free for 14 days from your first sign-in. Camera video never leaves your phone.
           </p>
           <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
@@ -267,7 +313,9 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
           </h1>
         </div>
         <p style={{ margin: 0, fontSize: '13px', color: '#8e8e93' }}>
-          Start with a {prices.trialDays}-day free trial of the full AI coach, then subscribe for all programs, one home club, and a monthly coach credit.
+          {isIndia
+            ? `Try RoundOne Pro for ${trialPriceLabel} for ${prices.trialDays} days, then ${monthlyLabel}/month for all programs, one home club, ${creditLabel} monthly coach credit, and the full AI coach.`
+            : `Start with a ${prices.trialDays}-day free trial of the full AI coach, then subscribe for all programs, one home club, and a monthly coach credit.`}
         </p>
       </div>
 
@@ -291,6 +339,33 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
         <Info size={15} style={{ flexShrink: 0 }} />
         <span>{BILLING_PREVIEW_MESSAGE}</span>
       </div>
+
+      {/* 3-day-before-expiry Trial Warning Banner (India) */}
+      {isIndia && isOnTrial && planStatus.trialEndingSoon && (
+        <div
+          data-testid="pro-trial-ending-banner"
+          role="status"
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '8px',
+            backgroundColor: '#2a1f0d',
+            border: '1px solid #d97706',
+            color: '#fde68a',
+            borderRadius: '12px',
+            padding: '10px 14px',
+            marginBottom: '12px',
+            fontSize: '12px',
+            fontWeight: 700,
+            lineHeight: 1.45,
+          }}
+        >
+          <AlertTriangle size={15} color="#fbbf24" style={{ flexShrink: 0, marginTop: '2px' }} />
+          <span>
+            Your ₹1 Pro trial ends on {activeTrialEndDateLabel}. {monthlyLabel} will be charged then.
+          </span>
+        </div>
+      )}
 
       {/* Access Blocked Notice */}
       {accessBlockedMessage && !features.allSessionsUnlocked && (
@@ -322,31 +397,31 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
         style={{
           backgroundColor: planStatus.isPro
             ? '#0d2818'
-            : planStatus.daysLeft > 0
+            : isOnTrial
               ? '#2a1f0d'
-              : '#2b1414',
+              : '#1b1b24',
           border: `1px solid ${
             planStatus.isPro
               ? '#1e4a2b'
-              : planStatus.daysLeft > 0
+              : isOnTrial
                 ? '#5a4318'
-                : '#632222'
+                : '#2f2f3d'
           }`,
           borderRadius: '12px',
           padding: '12px 14px',
           marginBottom: '16px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Sparkles
               size={16}
               color={
                 planStatus.isPro
                   ? '#34c759'
-                  : planStatus.daysLeft > 0
+                  : isOnTrial
                     ? '#ffb340'
-                    : '#ff453a'
+                    : '#9ca3af'
               }
             />
             <span
@@ -355,18 +430,41 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
                 fontWeight: 800,
                 color: planStatus.isPro
                   ? '#34c759'
-                  : planStatus.daysLeft > 0
+                  : isOnTrial
                     ? '#ffb340'
-                    : '#ff9995',
+                    : '#e4e4e7',
               }}
             >
               {planStatus.isPro
-                ? 'RoundOne Subscription · Active'
-                : planStatus.daysLeft > 0
-                  ? `Free trial: ${planStatus.daysLeft} days left (of ${prices.trialDays})`
-                  : 'Trial Expired · Session 1 Free'}
+                ? 'RoundOne Pro · Active'
+                : isOnTrial
+                  ? isIndia
+                    ? `Pro trial: ${planStatus.daysLeft} days left. ${monthlyLabel}/month from ${activeTrialEndDateLabel}.`
+                    : `Free trial: ${planStatus.daysLeft} days left (of ${prices.trialDays})`
+                  : isIndia
+                    ? 'Free Plan · Session 1 Free'
+                    : 'Trial Expired · Session 1 Free'}
             </span>
           </div>
+          {isOnTrial && (onCancelPro || onDeactivatePro) && (
+            <button
+              type="button"
+              onClick={handleCancelPro}
+              data-testid="cancel-pro-trial-link"
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#fca5a5',
+                fontSize: '12px',
+                fontWeight: 800,
+                textDecoration: 'underline',
+                cursor: 'pointer',
+                padding: '2px 4px',
+              }}
+            >
+              Cancel
+            </button>
+          )}
         </div>
         <div
           data-testid="plans-feature-flags"
@@ -387,11 +485,11 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
             style={{
               padding: '2px 8px',
               borderRadius: '999px',
-              backgroundColor: features.canJoinClubBySubscription ? '#12331f' : '#2a1f0d',
-              color: features.canJoinClubBySubscription ? '#34c759' : '#ffb800',
+              backgroundColor: '#12331f',
+              color: '#34c759',
             }}
           >
-            Home Club: {features.canJoinClubBySubscription ? 'Unlocked' : 'Subscribe to join'}
+            Clubs: Join any club anytime
           </span>
           <span
             style={{
@@ -401,61 +499,12 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
               color: features.coachCreditEligible ? '#34c759' : '#ffb800',
             }}
           >
-            Coach Credit: {features.coachCreditEligible ? (creditUsedThisMonth ? 'Used this month' : `${creditLabel}/mo`) : 'Subscribers only'}
+            Coach Credit: {features.coachCreditEligible ? (creditUsedThisMonth ? 'Used this month' : `${creditLabel}/mo`) : 'Pro members'}
           </span>
         </div>
       </div>
 
-      {/* 1. Free After Trial Card */}
-      <section
-        data-testid="plan-card-free"
-        style={{
-          backgroundColor: '#131317',
-          border: '1px solid #23232c',
-          borderRadius: '16px',
-          padding: '18px 16px',
-          marginBottom: '14px',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px', gap: '8px' }}>
-          <div>
-            <h2 style={{ fontSize: '18px', fontWeight: 900, margin: 0 }}>Free Access</h2>
-            <div style={{ fontSize: '12px', color: '#34c759', fontWeight: 700, marginTop: '2px' }}>
-              After your {prices.trialDays}-day free trial
-            </div>
-          </div>
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: '28px', fontWeight: 900, lineHeight: 1 }}>{freeLabel}</div>
-            <div style={{ fontSize: '11px', color: '#8e8e93', marginTop: '2px' }}>no card needed</div>
-          </div>
-        </div>
-
-        <ul style={{ listStyle: 'none', padding: 0, margin: '12px 0 0 0', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-          {[
-            'Session 1 of Boxing Foundations',
-            'Live tracking on Session 1',
-            'All drill GIF demos',
-            'Shareable score card',
-            ...FREE_FOREVER_FEATURES.slice(1, 3).map((f) => f.label),
-          ].map((label) => (
-            <li
-              key={label}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '12px',
-                color: '#d1d1d6',
-              }}
-            >
-              <Check size={14} color="#34c759" style={{ flexShrink: 0 }} />
-              <span>{label}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      {/* 2. RoundOne Subscription Card */}
+      {/* 1. RoundOne Pro Card (Headline card first for India) */}
       <section
         data-testid="plan-card-pro"
         style={{
@@ -483,16 +532,45 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
                 marginBottom: '6px',
               }}
             >
-              {prices.trialDays}-DAY FREE TRIAL
+              {isIndia
+                ? billingCycle === 'monthly'
+                  ? `₹${PRO_TRIAL_PRICE_INR} FOR ${prices.trialDays} DAYS`
+                  : 'YEARLY PLAN'
+                : `${prices.trialDays}-DAY FREE TRIAL`}
             </span>
-            <h2 style={{ fontSize: '20px', fontWeight: 900, margin: 0 }}>RoundOne AI Coach</h2>
+            <h2 style={{ fontSize: '20px', fontWeight: 900, margin: 0 }}>
+              {isIndia && billingCycle === 'monthly'
+                ? '₹1 for 30 days of Pro'
+                : 'RoundOne Pro'}
+            </h2>
+            {isIndia && billingCycle === 'monthly' && (
+              <p
+                data-testid="plans-india-trial-subline"
+                style={{ margin: '6px 0 0 0', fontSize: '12px', color: '#d1d1d6', lineHeight: 1.45 }}
+              >
+                Then {monthlyLabel}/month. Cancel any time before {future30DateLabel} and you will not be charged {monthlyLabel}.
+              </p>
+            )}
+            {isIndia && billingCycle === 'yearly' && (
+              <p style={{ margin: '6px 0 0 0', fontSize: '12px', color: '#d1d1d6', lineHeight: 1.45 }}>
+                Straight yearly plan ({yearlyLabel}/year). No ₹1 trial on yearly.
+              </p>
+            )}
           </div>
           <div style={{ textAlign: 'right' }}>
             <div data-testid="plans-active-price" style={{ fontSize: '26px', fontWeight: 900, lineHeight: 1, color: '#fff' }}>
-              {billingCycle === 'monthly' ? monthlyLabel : yearlyLabel}
+              {billingCycle === 'monthly'
+                ? isIndia
+                  ? trialPriceLabel
+                  : monthlyLabel
+                : yearlyLabel}
             </div>
             <div style={{ fontSize: '11px', color: '#a1a1aa', marginTop: '2px' }}>
-              {billingCycle === 'monthly' ? 'per month' : 'per year'}
+              {billingCycle === 'monthly'
+                ? isIndia
+                  ? `for 30 days, then ${monthlyLabel}/mo`
+                  : 'per month'
+                : 'per year'}
             </div>
           </div>
         </div>
@@ -522,7 +600,7 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
               cursor: 'pointer',
             }}
           >
-            {monthlyLabel} / month
+            {isIndia ? `₹1 trial · ${monthlyLabel}/mo` : `${monthlyLabel} / month`}
           </button>
           <button
             type="button"
@@ -540,16 +618,16 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
               cursor: 'pointer',
             }}
           >
-            {yearlyLabel} / year
+            {yearlyLabel}/year
           </button>
         </div>
 
         <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 14px 0', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {[
             'All boxing programs and sessions unlocked',
-            'Live AI camera pose tracking & form score',
+            'Full AI coach: live camera pose tracking & form score',
             `Up to ${MAX_MONTHLY_AI_REVIEWS} AI round reviews per month`,
-            'One home boxing club (switch once every 30 days)',
+            'One home boxing club included',
             `${creditLabel} monthly coach credit (1 coach item/month, no rollover)`,
             'On-device only — camera video never leaves your phone',
           ].map((line) => (
@@ -559,6 +637,59 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
             </li>
           ))}
         </ul>
+
+        {trialError && (
+          <div
+            role="alert"
+            data-testid="pro-trial-error"
+            style={{
+              marginBottom: '10px',
+              padding: '8px 12px',
+              borderRadius: '10px',
+              backgroundColor: '#2b1414',
+              border: '1px solid #632222',
+              color: '#ffb3b0',
+              fontSize: '12px',
+              fontWeight: 700,
+            }}
+          >
+            {trialError}
+          </div>
+        )}
+
+        {/* Primary CTA: India ₹1 trial button (works for any user in preview mode) */}
+        {isIndia && billingCycle === 'monthly' && !planStatus.isPro && !isOnTrial && (
+          <button
+            type="button"
+            onClick={handleStartProTrial}
+            disabled={trialBusy || (trialAlreadyUsed && !isAdmin)}
+            data-testid="start-pro-trial-btn"
+            className="touch-target"
+            style={{
+              width: '100%',
+              minHeight: '48px',
+              backgroundColor: trialAlreadyUsed && !isAdmin ? '#2e2e3a' : '#ff3b30',
+              color: '#fff',
+              border: 'none',
+              borderRadius: '12px',
+              fontSize: '15px',
+              fontWeight: 900,
+              cursor: trialBusy || (trialAlreadyUsed && !isAdmin) ? 'not-allowed' : 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+              marginBottom: '10px',
+            }}
+          >
+            <Crown size={18} />
+            {trialBusy
+              ? 'Starting Pro trial...'
+              : trialAlreadyUsed && !isAdmin
+                ? '₹1 Pro trial already used'
+                : 'Start Pro for ₹1'}
+          </button>
+        )}
 
         {isAdmin ? (
           <>
@@ -570,11 +701,11 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
               style={{
                 width: '100%',
                 minHeight: '48px',
-                backgroundColor: planStatus.isPro ? '#1a3824' : '#ff3b30',
+                backgroundColor: planStatus.isPro ? '#1a3824' : '#2557ff',
                 color: '#fff',
                 border: planStatus.isPro ? '1px solid #34c759' : 'none',
                 borderRadius: '12px',
-                fontSize: '15px',
+                fontSize: '14px',
                 fontWeight: 900,
                 cursor: 'pointer',
                 display: 'flex',
@@ -585,8 +716,8 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
             >
               <Crown size={18} />
               {planStatus.isPro
-                ? 'Subscribed on This Device & Profile (Admin Preview)'
-                : `Subscribe (Admin Preview) — ${billingCycle === 'monthly' ? `${monthlyLabel}/mo` : `${yearlyLabel}/yr`}`}
+                ? 'Pro Active (Admin Preview)'
+                : `Mark Pro Active (Admin Preview) — ${billingCycle === 'monthly' ? `${monthlyLabel}/mo` : `${yearlyLabel}/yr`}`}
             </button>
 
             {(noticeShown || planStatus.isPro) && (
@@ -607,19 +738,14 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
                 }}
               >
                 <Info size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
-                <span>
-                  {BILLING_PREVIEW_MESSAGE}. Admin preview subscription is active on this profile.
-                </span>
+                <span>{BILLING_PREVIEW_MESSAGE}.</span>
               </div>
             )}
 
-            {planStatus.isPro && onDeactivatePro && (
+            {(planStatus.isPro || isOnTrial) && (onCancelPro || onDeactivatePro) && (
               <button
                 type="button"
-                onClick={() => {
-                  setNoticeShown(false);
-                  onDeactivatePro();
-                }}
+                onClick={handleCancelPro}
                 data-testid="cancel-pro-btn"
                 style={{
                   marginTop: '10px',
@@ -656,10 +782,61 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
           >
             <Info size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
             <span>
-              {BILLING_PREVIEW_MESSAGE}. Online payments are coming soon — ask your boxing club coach for an invite link to unlock full club access.
+              {BILLING_PREVIEW_MESSAGE}. {isIndia ? 'Tap "Start Pro for ₹1" to preview the 30-day Pro trial.' : 'Online payments are coming soon.'}
             </span>
           </div>
         )}
+      </section>
+
+      {/* 2. Free Plan Card */}
+      <section
+        data-testid="plan-card-free"
+        style={{
+          backgroundColor: '#131317',
+          border: '1px solid #23232c',
+          borderRadius: '16px',
+          padding: '18px 16px',
+          marginBottom: '14px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px', gap: '8px' }}>
+          <div>
+            <h2 style={{ fontSize: '18px', fontWeight: 900, margin: 0 }}>Free Access</h2>
+            <div style={{ fontSize: '12px', color: '#34c759', fontWeight: 700, marginTop: '2px' }}>
+              {isIndia
+                ? 'Always free — upgrade to Pro anytime'
+                : `After your ${prices.trialDays}-day free trial`}
+            </div>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <div style={{ fontSize: '28px', fontWeight: 900, lineHeight: 1 }}>{freeLabel}</div>
+            <div style={{ fontSize: '11px', color: '#8e8e93', marginTop: '2px' }}>no card needed</div>
+          </div>
+        </div>
+
+        <ul style={{ listStyle: 'none', padding: 0, margin: '12px 0 0 0', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+          {[
+            'Session 1 of Boxing Foundations',
+            'Live tracking on Session 1',
+            'All drill GIF demos',
+            'Shareable score card',
+            ...FREE_FOREVER_FEATURES.slice(1, 3).map((f) => f.label),
+          ].map((label) => (
+            <li
+              key={label}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                fontSize: '12px',
+                color: '#d1d1d6',
+              }}
+            >
+              <Check size={14} color="#34c759" style={{ flexShrink: 0 }} />
+              <span>{label}</span>
+            </li>
+          ))}
+        </ul>
       </section>
 
       {/* 3. Monthly Coach Credit Summary Card */}
@@ -678,7 +855,7 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
           <h2 style={{ fontSize: '18px', fontWeight: 900, margin: 0 }}>Monthly Coach Credit ({creditLabel})</h2>
         </div>
         <p style={{ margin: '0 0 12px 0', fontSize: '13px', color: '#a1a1aa', lineHeight: 1.4 }}>
-          Subscribers get {creditLabel} off one coach item each calendar month. Your coach always receives their full payout.
+          Pro members get {creditLabel} off one coach item each calendar month. Your coach always receives their full payout.
         </p>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '12px' }}>

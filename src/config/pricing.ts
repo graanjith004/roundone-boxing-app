@@ -15,6 +15,52 @@ export const CLUB_PLAN_PRICE_MONTHLY_INR = 500;
 export const CLUB_PLAN_TRIAL_DAYS = 30;
 export const CLUB_PLAN_MAX_STUDENTS = 25;
 
+export const PRO_TRIAL_PRICE_INR = 1;
+
+export const COACH_REVENUE_SHARE = 0.70;
+export const PLATFORM_REVENUE_SHARE = 0.30;
+
+export interface StudentFeeSplit {
+  amountPaise: number;
+  coachSharePaise: number;
+  platformSharePaise: number;
+}
+
+export interface StudentFeeRefundSplit {
+  amountPaise: number;
+  coachReversalPaise: number;
+  platformReversalPaise: number;
+}
+
+/**
+ * Splits a student's club-fee payment in integer paise: 70% coach, 30% RoundOne.
+ * Any leftover paise from integer rounding go to the coach so coachSharePaise + platformSharePaise === amountPaise.
+ * Razorpay's gateway fee is absorbed out of RoundOne's 30% share.
+ */
+export function splitStudentFee(amountPaise: number): StudentFeeSplit {
+  const safePaise = Number.isFinite(amountPaise) ? Math.max(0, Math.round(amountPaise)) : 0;
+  const platformPct = Math.round(PLATFORM_REVENUE_SHARE * 100);
+  const platformSharePaise = Math.floor((safePaise * platformPct) / 100);
+  const coachSharePaise = safePaise - platformSharePaise;
+  return {
+    amountPaise: safePaise,
+    coachSharePaise,
+    platformSharePaise,
+  };
+}
+
+/**
+ * Reverses a student club-fee refund in the exact same 70/30 ratio (integer paise).
+ */
+export function splitStudentFeeRefund(amountPaise: number): StudentFeeRefundSplit {
+  const split = splitStudentFee(amountPaise);
+  return {
+    amountPaise: split.amountPaise,
+    coachReversalPaise: split.coachSharePaise,
+    platformReversalPaise: split.platformSharePaise,
+  };
+}
+
 export function getClubPlanPricing(): ClubPlanPricing {
   return {
     pricePerMonthInr: CLUB_PLAN_PRICE_MONTHLY_INR,
@@ -49,6 +95,7 @@ export interface RegionalPrices {
   currency: PricingCurrency;
   symbol: '₹' | '$';
   trialDays: number;
+  trialPrice: number;
   subscriptionMonthly: number;
   subscriptionYearly: number;
   monthlyCoachCredit: number;
@@ -157,6 +204,7 @@ const REGIONAL_PRICING_TABLE: Record<PricingRegion, RegionalPrices> = {
     currency: 'INR',
     symbol: '₹',
     trialDays: 30,
+    trialPrice: PRO_TRIAL_PRICE_INR,
     subscriptionMonthly: 249,
     subscriptionYearly: 1999,
     monthlyCoachCredit: 100,
@@ -201,6 +249,7 @@ const REGIONAL_PRICING_TABLE: Record<PricingRegion, RegionalPrices> = {
     currency: 'USD',
     symbol: '$',
     trialDays: 14,
+    trialPrice: 0,
     subscriptionMonthly: 3.99,
     subscriptionYearly: 29.99,
     monthlyCoachCredit: 1.5,
@@ -245,6 +294,7 @@ const REGIONAL_PRICING_TABLE: Record<PricingRegion, RegionalPrices> = {
     currency: 'USD',
     symbol: '$',
     trialDays: 14,
+    trialPrice: 0,
     subscriptionMonthly: 9.99,
     subscriptionYearly: 59.99,
     monthlyCoachCredit: 5,

@@ -95,7 +95,8 @@ describe('Part 10: FAQ (EN+TA) and Under-18 join consent gate', () => {
       backend,
     );
     const member = await backend.getClubMember(club.id, minor.uid);
-    expect(member?.guardianConsent?.name).toBe('Ramesh Kumar');
-    expect(member?.guardianConsent?.sparring).toBe(true);
+    const gc = member?.guardianConsent;
+    expect(gc && typeof gc === 'object' ? gc.name : null).toBe('Ramesh Kumar');
+    expect(gc && typeof gc === 'object' ? gc.sparring : null).toBe(true);
   });
 });

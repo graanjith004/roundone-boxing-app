@@ -144,6 +144,9 @@ describe('Part A: Mobile Google sign-in, redirect fallback, plain EN/TA errors, 
     }
     expect(isInAppBrowser('Mozilla/5.0 Chrome/131.0 Safari/537.36')).toBe(false);
 
+    // Clear daily health disclaimer acceptance from prior tests
+    window.localStorage.clear();
+
     render(
       <AuthGateScreen
         onGoogleSignIn={async () => undefined}
@@ -166,6 +169,9 @@ describe('Part A: Mobile Google sign-in, redirect fallback, plain EN/TA errors, 
       }),
     );
 
+    // Clear daily health disclaimer acceptance from prior tests
+    window.localStorage.clear();
+
     render(
       <AuthGateScreen
         onGoogleSignIn={failingSignIn}
@@ -182,6 +188,9 @@ describe('Part A: Mobile Google sign-in, redirect fallback, plain EN/TA errors, 
 
     // Cancelled sign-in shows nothing
     cleanup();
+    // Clear daily health disclaimer acceptance from prior tests
+    window.localStorage.clear();
+
     render(
       <AuthGateScreen
         onGoogleSignIn={vi.fn().mockRejectedValue(
@@ -229,6 +238,9 @@ describe('Part A: Mobile Google sign-in, redirect fallback, plain EN/TA errors, 
   it('shows popup hang recovery (Cancel and Continue without popup) when sign-in stalls', async () => {
     const neverResolvingSignIn = vi.fn(() => new Promise<void>(() => undefined));
     const redirectFallback = vi.fn().mockResolvedValue(undefined);
+
+    // Clear daily health disclaimer acceptance from prior tests
+    window.localStorage.clear();
 
     render(
       <AuthGateScreen
@@ -284,6 +296,9 @@ describe('Part B: Sign-in never strands user on Firestore failure and wraps info
       email: 'offline@example.com',
       displayName: 'Kavya Rao',
     });
+
+    // Clear daily health disclaimer acceptance from prior tests
+    window.localStorage.clear();
 
     render(
       <App
@@ -358,6 +373,9 @@ describe('Part B: Sign-in never strands user on Firestore failure and wraps info
       email: 'timeout@example.com',
       displayName: 'Meera Nair',
     });
+
+    // Clear daily health disclaimer acceptance from prior tests
+    window.localStorage.clear();
 
     render(
       <App

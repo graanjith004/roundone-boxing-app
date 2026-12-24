@@ -777,11 +777,11 @@ describe('Part H: Comprehensive Firestore rules & rulesLogic checks', () => {
     // Invite remains pending (not burned) when club is full
     expect((await backend.getInvite(club.id, inv26.id))?.status).toBe('pending');
 
-    // 26th student via direct subscription join is also rejected with exact message
+    // 26th student via direct join is also rejected with waitlist message
     const sub26: FirestoreUserDoc = { ...student26, isSubscribed: true };
     await backend.setUser(sub26);
     await expect(joinClubAsUser(sub26, club.id, backend, new Date(T0 + 3000))).rejects.toThrow(
-      'This club is full. Ask your coach.',
+      'This club is full (25/25). Join the waitlist?',
     );
 
     // 26th student via email invite auto-join on sign-in is blocked and receives the full-club notice
@@ -844,7 +844,7 @@ describe('Part H: Comprehensive Firestore rules & rulesLogic checks', () => {
         onMembershipChange={noop}
       />,
     );
-    expect(fullClubScreenHtml).toContain('This club is full. Ask your coach.');
+    expect(fullClubScreenHtml).toContain('This club is full (25/25). Join the waitlist?');
 
     // Removing 1 student frees a slot (24 / 25), allowing student26 to join
     await removeStudentFromClubAsCoach(

@@ -96,7 +96,7 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
     );
     await backend.setClub({ ...otherClub, status: 'active', pilotApproved: true });
 
-    // Non-subscriber (even during free trial) CANNOT join a club without subscribing or being invited
+    // Part D1: Non-subscriber CAN join a club without needing Pro (1 home club)
     const trialBoxer = await syncUserOnSignIn(
       { uid: 'u-boxer', email: 'boxer@example.com', displayName: 'Boxer' },
       backend,
@@ -104,15 +104,8 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
     expect(trialBoxer.isSubscribed).toBe(false);
     expect(trialBoxer.trialStartIso).toBeTruthy();
 
-    await expect(
-      joinClubAsUser(trialBoxer, LIMITLESS_BOXING_CLUB_ID, backend, new Date(T0)),
-    ).rejects.toThrow('Subscribe to join this club');
-
-    // Active subscriber CAN join Limitless Boxing (1 home club)
-    const subscriber: FirestoreUserDoc = { ...trialBoxer, isSubscribed: true };
-    await backend.setUser(subscriber);
     const joined = await joinClubAsUser(
-      subscriber,
+      trialBoxer,
       LIMITLESS_BOXING_CLUB_ID,
       backend,
       new Date(T0),
@@ -139,8 +132,8 @@ describe('One home club, 30-day switch cooldown, and Limitless Boxing free invit
     );
     expect(switched.primaryClubId).toBe(otherClub.id);
     expect(switched.clubIds).toEqual([otherClub.id]);
-    expect(await backend.getClubMember(LIMITLESS_BOXING_CLUB_ID, subscriber.uid)).toBeNull();
-    expect(await backend.getClubMember(otherClub.id, subscriber.uid)).not.toBeNull();
+    expect(await backend.getClubMember(LIMITLESS_BOXING_CLUB_ID, trialBoxer.uid)).toBeNull();
+    expect(await backend.getClubMember(otherClub.id, trialBoxer.uid)).not.toBeNull();
 
     // Changing country NEVER resets or extends trialStartIso
     const originalTrialStart = switched.trialStartIso;

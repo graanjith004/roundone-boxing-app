@@ -3,6 +3,19 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { buildMarketplacePlansView, evaluateIndiaInPersonCheck } from '../regionPricing';
 import { MarketplacePlansPanel } from '../../components/marketplace/MarketplacePlansPanel';
+import {
+  COACH_PLAN_CONFIG,
+  COACH_SHARE_RATIO,
+  PLATFORM_SHARE_RATIO,
+  REGIONAL_PRO_PRICING,
+} from '../../config/marketplace';
+import {
+  CLUB_PLAN_PRICE_MONTHLY_INR,
+  COACH_REVENUE_SHARE,
+  PLATFORM_REVENUE_SHARE,
+  PRO_TRIAL_PRICE_INR,
+  getPrices,
+} from '../../config/pricing';
 
 afterEach(() => cleanup());
 
@@ -21,13 +34,20 @@ describe('Marketplace v3 Part 6: Region pricing & India in-person check', () => 
 
     const highView = buildMarketplacePlansView('US');
     expect(highView.region).toBe('HIGH');
-    expect(highView.tiers.map((t) => t.totalPrice)).toEqual([59.99, 34.99, 19.99, 7.99]);
+    expect(highView.tiers.map((t) => t.totalPrice)).toEqual([59.99, 34.99, 19.99, 9.99]);
     expect(highView.outsideIndiaFreeTrialLabel).toBe('Free 14-day trial');
 
     const lowView = buildMarketplacePlansView('BR');
     expect(lowView.region).toBe('LOW');
-    expect(lowView.tiers.map((t) => t.totalPrice)).toEqual([24.99, 13.99, 7.99, 2.99]);
+    expect(lowView.tiers.map((t) => t.totalPrice)).toEqual([29.99, 13.99, 7.99, 3.99]);
     expect(lowView.outsideIndiaFreeTrialLabel).toBe('Free 14-day trial');
+
+    // Single source of truth: marketplace.ts and pricing.ts must never disagree
+    expect(REGIONAL_PRO_PRICING.IN.introFirst30DaysPrice).toBe(PRO_TRIAL_PRICE_INR);
+    expect(REGIONAL_PRO_PRICING.IN.trialDays).toBe(getPrices('IN').trialDays);
+    expect(COACH_SHARE_RATIO).toBe(COACH_REVENUE_SHARE);
+    expect(PLATFORM_SHARE_RATIO).toBe(PLATFORM_REVENUE_SHARE);
+    expect(COACH_PLAN_CONFIG.clubPro.monthlyInr).toBe(CLUB_PLAN_PRICE_MONTHLY_INR);
   });
 
   it('blocks in-person sparring when student cannot attend in India and explains online services', () => {

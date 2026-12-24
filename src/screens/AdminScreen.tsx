@@ -25,6 +25,7 @@ import {
   disableClub,
   enableClub,
   getDefaultStoreBackend,
+  markUserProActiveAsAdmin,
   rejectPilotClubAsAdmin,
   removeLimitlessOwnerEmailAsAdmin,
   removeStudentFromClubAsCoach,
@@ -34,6 +35,7 @@ import {
 import { PILOT_MAX_CLUBS } from '../config/pilot';
 import { countApprovedPilotClubs, isClubVerified } from '../lib/pilotClubs';
 import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
+import { ProBillingDoc } from '../lib/billing';
 import { formatShortUtcDate } from '../lib/clubInvites';
 import { addDaysToDateKey, toLocalDateKey } from '../lib/activity';
 import { UsageDayDoc, createEmptyHoursArray, roundUsageMinutes } from '../lib/usageTimer';
@@ -250,6 +252,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const [usageSummary, setUsageSummary] = useState<AdminUsageSummary | null>(null);
   const [usageLoading, setUsageLoading] = useState<boolean>(true);
   const [usageChartWindow, setUsageChartWindow] = useState<'today' | 'last7Days'>('last7Days');
+  const [allProBillings, setAllProBillings] = useState<ProBillingDoc[]>([]);
 
   const loadAllClubs = async () => {
     try {
@@ -274,10 +277,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       storeBackend.listAllUsageDays().catch(() => []),
       storeBackend.listAllWorkouts().catch(() => []),
       storeBackend.listAllUsers().catch(() => []),
+      storeBackend.listAllProBilling ? storeBackend.listAllProBilling().catch(() => []) : Promise.resolve([]),
     ])
-      .then(([days, workouts, allUsers]) => {
+      .then(([days, workouts, allUsers, proBillings]) => {
         if (cancelled) return;
         setUsageSummary(buildAdminUsageSummary(days, workouts, allUsers));
+        setAllProBillings(proBillings);
       })
       .finally(() => {
         if (!cancelled) setUsageLoading(false);
@@ -1456,6 +1461,94 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           }}
         />
       </div>
+
+      {/* Pro ₹1 Trial & Billing Preview Summary */}
+      <section
+        data-testid="admin-revenue-pro-section"
+        style={{
+          marginTop: '16px',
+          backgroundColor: '#ffffff',
+          border: '1px solid #eceff5',
+          borderRadius: '18px',
+          padding: '16px',
+        }}
+      >
+        <h2 style={{ margin: '0 0 10px 0', fontSize: '15px', fontWeight: 900, color: '#111318' }}>
+          Pro ₹1 Trial &amp; Billing Preview
+        </h2>
+        {(() => {
+          const proTrialsStarted = allProBillings.filter((b) => Boolean(b.trialStartIso)).length;
+          const proConverted = allProBillings.filter((b) => b.proStatus === 'active').length;
+          return (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '12px' }}>
+                <div style={{ backgroundColor: '#f8fafc', borderRadius: '12px', padding: '10px' }}>
+                  <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 700 }}>Pro ₹1 trials started</div>
+                  <div style={{ fontSize: '16px', fontWeight: 900, color: '#111318' }}>{proTrialsStarted}</div>
+                </div>
+                <div style={{ backgroundColor: '#f8fafc', borderRadius: '12px', padding: '10px' }}>
+                  <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 700 }}>Pro active / converted</div>
+                  <div style={{ fontSize: '16px', fontWeight: 900, color: '#2557ff' }}>{proConverted}</div>
+                </div>
+              </div>
+
+              {allProBillings.length > 0 && (
+                <div>
+                  <div style={{ fontSize: '12px', fontWeight: 800, color: '#334155', marginBottom: '6px' }}>
+                    Pro billing preview accounts
+                  </div>
+                  {allProBillings.map((pb) => (
+                    <div
+                      key={pb.uid}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        fontSize: '12px',
+                        padding: '5px 0',
+                        borderBottom: '1px solid #f1f5f9',
+                      }}
+                    >
+                      <span>
+                        <strong>{pb.uid}</strong> · {pb.proStatus}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid={`admin-mark-pro-active-${pb.uid}`}
+                        onClick={async () => {
+                          const updated = await markUserProActiveAsAdmin(
+                            user,
+                            pb.uid,
+                            pb.proStatus !== 'active',
+                            storeBackend,
+                          );
+                          setAllProBillings((prev) =>
+                            prev.map((item) => (item.uid === updated.uid ? updated : item)),
+                          );
+                          setToast(`Updated Pro status for ${pb.uid} to ${updated.proStatus}.`);
+                        }}
+                        style={{
+                          minHeight: '28px',
+                          padding: '2px 10px',
+                          borderRadius: '8px',
+                          border: 'none',
+                          backgroundColor: pb.proStatus === 'active' ? '#fee2e2' : '#16a34a',
+                          color: pb.proStatus === 'active' ? '#b91c1c' : '#ffffff',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {pb.proStatus === 'active' ? 'Cancel Pro' : 'Mark Active'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          );
+        })()}
+      </section>
     </div>
   );
 };

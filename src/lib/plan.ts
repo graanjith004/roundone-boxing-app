@@ -8,6 +8,7 @@ export const AI_REVIEW_USAGE_STORAGE_KEY = 'roundone_ai_review_usage_v1';
 export const MAX_MONTHLY_AI_REVIEWS = 30;
 
 export type SubscriptionStatus = 'active' | 'trial' | 'expired';
+export type ProStatus = 'free' | 'trial' | 'active' | 'past_due' | 'cancelled';
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -17,6 +18,9 @@ export interface StorageLike {
 
 export interface StoredPlan {
   trialStartIso: string;
+  trialEndsAt?: string | null;
+  activeUntil?: string | null;
+  proStatus?: ProStatus;
   isPro: boolean;
   simulateDay31: boolean;
   region?: PricingRegion;
@@ -26,9 +30,14 @@ export interface PlanStatus extends StoredPlan {
   region: PricingRegion;
   trialDays: number;
   daysLeft: number;
+  proStatus: ProStatus;
   subscriptionStatus: SubscriptionStatus;
   aiTrackingUnlocked: boolean;
   isDay31Locked: boolean;
+  trialEndsAt: string | null;
+  activeUntil: string | null;
+  /** True when the user is on a Pro trial with 1-3 days remaining. */
+  trialEndingSoon: boolean;
   /** True when subscriber access is granted via an active/trial club plan. */
   grantedByClubPlan?: boolean;
 }
@@ -66,7 +75,7 @@ export const FREE_FOREVER_FEATURES: readonly { id: FreeFeature; label: string }[
   { id: 'achievements', label: 'Achievements' },
 ];
 
-export const BILLING_PREVIEW_MESSAGE = 'Billing preview: no payment is charged yet';
+export const BILLING_PREVIEW_MESSAGE = 'Billing preview – no payment taken';
 
 export const COACH_SHARE_INCLUDED: readonly string[] = [
   'Round scores',
@@ -105,6 +114,24 @@ export function getTrialDaysForRegion(region: PricingRegion = 'IN'): number {
   return getPrices(region).trialDays;
 }
 
+/** Computes the exact trial end timestamp (start + trialDays * 24h), handling month/year boundaries cleanly. */
+export function computeTrialEndDate(
+  startIsoOrMs: string | number,
+  trialDays: number = TRIAL_DAYS,
+): Date {
+  const startMs = typeof startIsoOrMs === 'number' ? startIsoOrMs : Date.parse(startIsoOrMs);
+  const safeStart = Number.isNaN(startMs) ? Date.now() : startMs;
+  return new Date(safeStart + Math.max(0, trialDays) * MS_PER_DAY);
+}
+
+/** Formats a UTC date for user-facing billing copy, e.g. "21 Jan 2027". */
+export function formatBillingDate(isoOrMs: string | number | Date): string {
+  const d = isoOrMs instanceof Date ? isoOrMs : new Date(isoOrMs);
+  if (Number.isNaN(d.getTime())) return '';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
 /** Checks whether ?debug=1 is present in the query string. */
 export function isDebugUrl(search?: string): boolean {
   const qs =
@@ -116,17 +143,27 @@ export function isDebugUrl(search?: string): boolean {
   return new URLSearchParams(qs).get('debug') === '1';
 }
 
-/** Computes remaining days in the regional free trial (30 days IN, 14 days LOW/HIGH). */
+/** Computes remaining days in the regional trial (30 days IN, 14 days LOW/HIGH). */
 export function calculateDaysLeft(
   trialStartIso: string,
   nowMs: number = Date.now(),
   simulateDay31: boolean = false,
   region: PricingRegion = 'IN',
+  trialEndsAtIso?: string | null,
 ): number {
   if (simulateDay31) return 0;
+  if (!trialStartIso && !trialEndsAtIso) return 0;
+  if (trialEndsAtIso) {
+    const endMs = Date.parse(trialEndsAtIso);
+    if (!Number.isNaN(endMs)) {
+      const remainingMs = endMs - nowMs;
+      if (remainingMs <= 0) return 0;
+      return Math.ceil(remainingMs / MS_PER_DAY);
+    }
+  }
   const trialDays = getTrialDaysForRegion(region);
   const startMs = Date.parse(trialStartIso);
-  if (Number.isNaN(startMs)) return trialDays;
+  if (Number.isNaN(startMs)) return 0;
   const elapsedMs = Math.max(0, nowMs - startMs);
   const elapsedDays = Math.floor(elapsedMs / MS_PER_DAY);
   return Math.max(0, trialDays - elapsedDays);
@@ -140,21 +177,66 @@ export function getPlanStatus(
 ): PlanStatus {
   const region: PricingRegion = regionOverride ?? plan.region ?? 'IN';
   const trialDays = getTrialDaysForRegion(region);
-  const daysLeft = calculateDaysLeft(plan.trialStartIso, nowMs, plan.simulateDay31, region);
-  const aiTrackingUnlocked = plan.isPro || daysLeft > 0;
-  const subscriptionStatus: SubscriptionStatus = plan.isPro
+  const hasStart = Boolean(plan.trialStartIso && !Number.isNaN(Date.parse(plan.trialStartIso)));
+  const resolvedTrialEndsAt =
+    plan.trialEndsAt && !Number.isNaN(Date.parse(plan.trialEndsAt))
+      ? plan.trialEndsAt
+      : hasStart
+        ? computeTrialEndDate(plan.trialStartIso, trialDays).toISOString()
+        : null;
+
+  const isActivePro = plan.isPro || plan.proStatus === 'active';
+  const explicitlyEnded =
+    plan.simulateDay31 ||
+    plan.proStatus === 'cancelled' ||
+    plan.proStatus === 'past_due';
+
+  const daysLeft =
+    explicitlyEnded || (!hasStart && !plan.trialEndsAt)
+      ? 0
+      : calculateDaysLeft(
+          plan.trialStartIso,
+          nowMs,
+          plan.simulateDay31,
+          region,
+          resolvedTrialEndsAt,
+        );
+
+  let proStatus: ProStatus;
+  if (isActivePro) {
+    proStatus = 'active';
+  } else if (plan.proStatus === 'past_due') {
+    proStatus = 'past_due';
+  } else if (plan.proStatus === 'cancelled') {
+    proStatus = 'cancelled';
+  } else if (daysLeft > 0) {
+    proStatus = 'trial';
+  } else {
+    proStatus = 'free';
+  }
+
+  const aiTrackingUnlocked = isActivePro || daysLeft > 0;
+  const subscriptionStatus: SubscriptionStatus = isActivePro
     ? 'active'
     : daysLeft > 0
       ? 'trial'
       : 'expired';
+
+  const trialEndingSoon = proStatus === 'trial' && daysLeft >= 1 && daysLeft <= 3;
+
   return {
     ...plan,
+    isPro: isActivePro,
     region,
     trialDays,
     daysLeft,
+    proStatus,
     subscriptionStatus,
     aiTrackingUnlocked,
     isDay31Locked: !aiTrackingUnlocked,
+    trialEndsAt: resolvedTrialEndsAt,
+    activeUntil: plan.activeUntil ?? null,
+    trialEndingSoon,
   };
 }
 
@@ -174,6 +256,7 @@ export function applyClubPlanAccess(
   return {
     ...personalPlan,
     isPro: true,
+    proStatus: personalPlan.proStatus === 'active' ? 'active' : personalPlan.proStatus,
     subscriptionStatus: 'active',
     aiTrackingUnlocked: true,
     isDay31Locked: false,
@@ -190,16 +273,26 @@ function parseStoredPlan(raw: string | null): StoredPlan | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<StoredPlan>;
-    if (
-      typeof parsed.trialStartIso === 'string' &&
-      !Number.isNaN(Date.parse(parsed.trialStartIso))
-    ) {
+    if (typeof parsed.trialStartIso === 'string') {
+      const validIso = parsed.trialStartIso === '' || !Number.isNaN(Date.parse(parsed.trialStartIso));
+      if (!validIso) return null;
       const region: PricingRegion | undefined =
         parsed.region === 'IN' || parsed.region === 'LOW' || parsed.region === 'HIGH'
           ? parsed.region
           : undefined;
+      const proStatus: ProStatus | undefined =
+        parsed.proStatus === 'free' ||
+        parsed.proStatus === 'trial' ||
+        parsed.proStatus === 'active' ||
+        parsed.proStatus === 'past_due' ||
+        parsed.proStatus === 'cancelled'
+          ? parsed.proStatus
+          : undefined;
       return {
         trialStartIso: parsed.trialStartIso,
+        trialEndsAt: typeof parsed.trialEndsAt === 'string' ? parsed.trialEndsAt : null,
+        activeUntil: typeof parsed.activeUntil === 'string' ? parsed.activeUntil : null,
+        proStatus,
         isPro: Boolean(parsed.isPro),
         simulateDay31: Boolean(parsed.simulateDay31),
         region,
@@ -224,7 +317,11 @@ export function savePlan(plan: StoredPlan, storage?: StorageLike | null): void {
   }
 }
 
-/** Loads the saved plan, or initializes the regional trial start date on first app open. */
+/**
+ * Loads the saved plan, or initializes a new user's plan:
+ * - India (IN): starts on Free plan (no auto-started trial; trial starts only after "Start Pro for ₹1").
+ * - LOW / HIGH: keeps the free 14-day trial starting on first open.
+ */
 export function loadOrInitPlan(
   storage?: StorageLike | null,
   nowMs: number = Date.now(),
@@ -241,12 +338,30 @@ export function loadOrInitPlan(
   }
 
   if (!stored) {
-    stored = {
-      trialStartIso: new Date(nowMs).toISOString(),
-      isPro: false,
-      simulateDay31: false,
-      region: regionOverride ?? 'IN',
-    };
+    const region: PricingRegion = regionOverride ?? 'IN';
+    if (region === 'IN') {
+      stored = {
+        trialStartIso: '',
+        trialEndsAt: null,
+        activeUntil: null,
+        proStatus: 'free',
+        isPro: false,
+        simulateDay31: false,
+        region: 'IN',
+      };
+    } else {
+      const startIso = new Date(nowMs).toISOString();
+      const trialDays = getTrialDaysForRegion(region);
+      stored = {
+        trialStartIso: startIso,
+        trialEndsAt: computeTrialEndDate(nowMs, trialDays).toISOString(),
+        activeUntil: null,
+        proStatus: 'trial',
+        isPro: false,
+        simulateDay31: false,
+        region,
+      };
+    }
     savePlan(stored, target);
   }
 
@@ -254,34 +369,107 @@ export function loadOrInitPlan(
 }
 
 /**
- * Syncs local plan state with the user's Firestore profile.
- * Always keeps the Firestore trialStartIso (so reinstall or country change never resets/extends the trial).
+ * Syncs local plan state with the user's Firestore profile and optional proBilling record.
+ * Preserves existing running trials (including legacy India free trials) so no user is cut off.
  */
 export function syncPlanWithProfile(
   profile: {
     trialStartIso?: string | null;
+    trialEndsAt?: string | null;
+    activeUntil?: string | null;
+    proStatus?: ProStatus | null;
     isSubscribed?: boolean;
     country?: string | null;
   },
   storage?: StorageLike | null,
   nowMs: number = Date.now(),
 ): PlanStatus {
-  const current = loadOrInitPlan(storage, nowMs);
-  const region = profile.country ? getRegion(profile.country) : current.region;
-  const trialStartIso =
-    typeof profile.trialStartIso === 'string' && !Number.isNaN(Date.parse(profile.trialStartIso))
-      ? profile.trialStartIso
+  const region = profile.country ? getRegion(profile.country) : 'IN';
+  const current = loadOrInitPlan(storage, nowMs, region);
+
+  const hasProfileTrial =
+    typeof profile.trialStartIso === 'string' &&
+    profile.trialStartIso.length > 0 &&
+    !Number.isNaN(Date.parse(profile.trialStartIso));
+
+  const trialStartIso = hasProfileTrial
+    ? profile.trialStartIso!
+    : profile.trialStartIso === '' || profile.trialStartIso === null
+      ? ''
       : current.trialStartIso;
-  const isPro = typeof profile.isSubscribed === 'boolean' ? profile.isSubscribed : current.isPro;
+
+  const trialEndsAt =
+    typeof profile.trialEndsAt === 'string' && !Number.isNaN(Date.parse(profile.trialEndsAt))
+      ? profile.trialEndsAt
+      : hasProfileTrial
+        ? computeTrialEndDate(profile.trialStartIso!, getTrialDaysForRegion(region)).toISOString()
+        : trialStartIso
+          ? current.trialEndsAt
+          : null;
+
+  const isPro =
+    profile.proStatus === 'active'
+      ? true
+      : profile.proStatus === 'cancelled' || profile.proStatus === 'past_due' || profile.proStatus === 'free'
+        ? false
+        : typeof profile.isSubscribed === 'boolean'
+          ? profile.isSubscribed
+          : current.isPro;
+
+  const proStatus: ProStatus | undefined = profile.proStatus ?? (isPro ? 'active' : undefined);
 
   const next: StoredPlan = {
     trialStartIso,
+    trialEndsAt,
+    activeUntil: profile.activeUntil ?? current.activeUntil ?? null,
+    proStatus,
     isPro,
     simulateDay31: current.simulateDay31,
     region,
   };
   savePlan(next, storage);
   return getPlanStatus(next, nowMs, region);
+}
+
+/** Activates a 30-day Pro trial locally (after startProTrial succeeds). */
+export function activateProTrialInPlan(
+  trialStartIso: string,
+  trialEndsAt: string,
+  storage?: StorageLike | null,
+  nowMs: number = Date.now(),
+  regionOverride: PricingRegion = 'IN',
+): PlanStatus {
+  const next: StoredPlan = {
+    trialStartIso,
+    trialEndsAt,
+    activeUntil: null,
+    proStatus: 'trial',
+    isPro: false,
+    simulateDay31: false,
+    region: regionOverride,
+  };
+  savePlan(next, storage);
+  return getPlanStatus(next, nowMs, regionOverride);
+}
+
+/** Cancels Pro / Pro trial locally and returns the user to Free (keeping history). */
+export function cancelProInPlan(
+  storage?: StorageLike | null,
+  nowMs: number = Date.now(),
+  regionOverride?: PricingRegion,
+): PlanStatus {
+  const current = loadOrInitPlan(storage, nowMs, regionOverride);
+  const next: StoredPlan = {
+    trialStartIso: current.trialStartIso,
+    trialEndsAt: current.trialEndsAt,
+    activeUntil: null,
+    proStatus: 'cancelled',
+    isPro: false,
+    simulateDay31: false,
+    region: regionOverride ?? current.region,
+  };
+  savePlan(next, storage);
+  return getPlanStatus(next, nowMs, next.region);
 }
 
 /** Unlocks subscriber status locally on this device (billing preview only, no real payment). */
@@ -303,6 +491,9 @@ export function setProPlan(
   const current = loadOrInitPlan(storage, nowMs, regionOverride);
   const next: StoredPlan = {
     trialStartIso: current.trialStartIso,
+    trialEndsAt: current.trialEndsAt,
+    activeUntil: current.activeUntil,
+    proStatus: isPro ? 'active' : 'free',
     isPro,
     simulateDay31: current.simulateDay31,
     region: regionOverride ?? current.region,
@@ -321,6 +512,9 @@ export function setSimulateDay31(
   const current = loadOrInitPlan(storage, nowMs, regionOverride);
   const next: StoredPlan = {
     trialStartIso: current.trialStartIso,
+    trialEndsAt: current.trialEndsAt,
+    activeUntil: current.activeUntil,
+    proStatus: enabled ? 'free' : current.proStatus,
     isPro: current.isPro,
     simulateDay31: enabled,
     region: regionOverride ?? current.region,
@@ -341,12 +535,18 @@ export function setSubscriptionStatus(
     status === 'active'
       ? {
           trialStartIso: current.trialStartIso,
+          trialEndsAt: current.trialEndsAt,
+          activeUntil: current.activeUntil,
+          proStatus: 'active',
           isPro: true,
           simulateDay31: false,
           region: regionOverride ?? current.region,
         }
       : {
           trialStartIso: current.trialStartIso,
+          trialEndsAt: current.trialEndsAt,
+          activeUntil: null,
+          proStatus: 'free',
           isPro: false,
           simulateDay31: true,
           region: regionOverride ?? current.region,

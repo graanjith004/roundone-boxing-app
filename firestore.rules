@@ -40,6 +40,75 @@ service cloud.firestore {
         isClubDataActive(clubDoc(clubId));
     }
 
+    function isClubPlanEntitledData(data) {
+      return !('planStatus' in data) ||
+        data.planStatus == null ||
+        data.planStatus == 'active' ||
+        (
+          data.planStatus == 'trial' &&
+          (
+            !('trialEndsAtMs' in data) ||
+            data.trialEndsAtMs == null ||
+            (data.trialEndsAtMs is int && request.time.toMillis() < data.trialEndsAtMs)
+          )
+        );
+    }
+
+    function isClubPlanEntitled(clubId) {
+      return exists(/databases/$(database)/documents/clubs/$(clubId)) &&
+        isClubPlanEntitledData(clubDoc(clubId));
+    }
+
+    function isValidPublicClubKeys(data) {
+      return data.keys().hasOnly([
+        'clubId',
+        'name',
+        'area',
+        'city',
+        'openHours',
+        'monthlyFeeInr',
+        'tagline',
+        'ownerUid',
+        'coachName',
+        'coachPhotoUrl',
+        'coachHeadline',
+        'yearsCoaching',
+        'topQualification',
+        'verified',
+        'specialities',
+        'firstAchievement',
+        'level',
+        'studentCount',
+        'maxStudents',
+        'isListed',
+        'isLimitless',
+        'updatedAt'
+      ]);
+    }
+
+    function isValidCoachProfileKeys(data) {
+      return data.keys().hasOnly([
+        'uid',
+        'clubId',
+        'displayName',
+        'photoUrl',
+        'headline',
+        'yearsCoaching',
+        'yearsBoxing',
+        'qualifications',
+        'specialities',
+        'achievements',
+        'experience',
+        'languages',
+        'bio',
+        'introVideoUrl',
+        'whatsappNumber',
+        'showWhatsappOnWelcome',
+        'verified',
+        'updatedAt'
+      ]);
+    }
+
     function clubHasStudentCapacity(clubId) {
       let data = clubDoc(clubId);
       return !('studentCount' in data) ||
@@ -63,6 +132,7 @@ service cloud.firestore {
         (
           (
             isClubDataActive(resource.data) &&
+            isClubPlanEntitledData(resource.data) &&
             nextCount == prevCount + 1 &&
             prevCount < 25 &&
             !exists(memberPath) &&
@@ -327,6 +397,8 @@ service cloud.firestore {
       let cooldownOk = isCoach || !changingClub || clearingRemovedOrDisabledClub || canSwitchHomeClubData(resource.data);
       let joiningNewClub = changingClub && request.resource.data.primaryClubId != null;
       let joinAuthOk = !joiningNewClub || isCoach || (
+        isClubActive(request.resource.data.primaryClubId) &&
+        isClubPlanEntitled(request.resource.data.primaryClubId) &&
         (
           isPilotApprovedClub(request.resource.data.primaryClubId) ||
           (('isSubscribed' in resource.data) && resource.data.isSubscribed == true) ||
@@ -785,6 +857,7 @@ service cloud.firestore {
           request.resource.data.clubId == clubId
         ) || (
           isClubActive(clubId) &&
+          isClubPlanEntitled(clubId) &&
           clubHasStudentCapacity(clubId) &&
           isSelf(memberUid) &&
           request.resource.data.uid == request.auth.uid &&
@@ -815,9 +888,82 @@ service cloud.firestore {
         );
         allow delete: if isSelf(memberUid) || isClubOwner(clubId) || isAdmin();
       }
+
+      match /waitlist/{waitlistUid} {
+        allow read: if isSelf(waitlistUid) || isClubOwner(clubId) || isAdmin();
+        allow create: if isSelf(waitlistUid) &&
+          isClubActive(clubId) &&
+          !clubHasStudentCapacity(clubId) &&
+          request.resource.data.uid == request.auth.uid &&
+          request.resource.data.clubId == clubId;
+        allow update: if false;
+        allow delete: if isSelf(waitlistUid) || isClubOwner(clubId) || isAdmin();
+      }
     }
 
-    // Marketplace v3 Part 3: Coach profiles (admin-only badges & checkedCertificates)
+    // P7: Student Pro billing (server/admin-only grant; no client can give themselves Pro, a trial, or a second ₹1 trial)
+    match /proBilling/{uid} {
+      allow read: if isSelf(uid) || isAdmin();
+      allow create: if isAdmin();
+      allow update: if isAdmin() || (
+        isSelf(uid) &&
+        request.resource.data.proStatus == 'cancelled' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['proStatus', 'updatedAt'])
+      );
+      allow delete: if false;
+    }
+
+    // P3 & P4: Club plan billing (owner & admin readable only; server/admin-only writes)
+    match /clubBilling/{clubId} {
+      allow read: if isAdmin() || isClubOwner(clubId);
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // C & P6: Public club search projection (strict key allow-list; no private data)
+    match /publicClubs/{clubId} {
+      allow read: if isSignedIn();
+      allow create: if isValidPublicClubKeys(request.resource.data) && (
+        isAdmin() || (
+          isClubOwner(clubId) &&
+          request.resource.data.clubId == clubId &&
+          request.resource.data.ownerUid == request.auth.uid &&
+          request.resource.data.verified == false
+        )
+      );
+      allow update: if isValidPublicClubKeys(request.resource.data) && (
+        isAdmin() || (
+          isClubOwner(clubId) &&
+          request.resource.data.clubId == clubId &&
+          request.resource.data.ownerUid == request.auth.uid &&
+          (
+            request.resource.data.verified == false ||
+            (resource.data.verified == true && request.resource.data.verified == true)
+          )
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    // G7: Student club-fee payments (70/30 split; readable by student, owner coach & admin; never client-written)
+    match /studentPayments/{paymentId} {
+      allow read: if isAdmin() || (
+        isSignedIn() && (
+          resource.data.studentUid == request.auth.uid ||
+          resource.data.coachUid == request.auth.uid ||
+          (resource.data.clubId is string && isClubOwner(resource.data.clubId))
+        )
+      );
+      allow create, update, delete: if isAdmin();
+    }
+
+    // G7: Coach payout / KYC status (owner coach & admin readable only; never client-written)
+    match /coachPayouts/{coachUid} {
+      allow read: if isSelf(coachUid) || isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Marketplace v3 Part 3: Coach profiles (admin-only badges, checkedCertificates, verified & moderation fields)
     match /coachProfiles/{coachUid} {
       allow read: if isSignedIn();
       allow create: if isAdmin() || (
@@ -825,13 +971,14 @@ service cloud.firestore {
         request.resource.data.coachUid == coachUid &&
         (!('badges' in request.resource.data) || request.resource.data.badges.size() == 0) &&
         (!('checkedCertificates' in request.resource.data) || request.resource.data.checkedCertificates.size() == 0) &&
-        (!('isFoundingCoach' in request.resource.data) || request.resource.data.isFoundingCoach == false)
+        (!('isFoundingCoach' in request.resource.data) || request.resource.data.isFoundingCoach == false) &&
+        (!('verified' in request.resource.data) || request.resource.data.verified == false)
       );
       allow update: if isAdmin() || (
         isSelf(coachUid) &&
         request.resource.data.coachUid == resource.data.coachUid &&
         !request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['badges', 'checkedCertificates', 'isFoundingCoach', 'strikeCount', 'hiddenFromSearch', 'pausedForReview'])
+          .hasAny(['badges', 'checkedCertificates', 'isFoundingCoach', 'verified', 'strikeCount', 'hiddenFromSearch', 'pausedForReview'])
       );
       allow delete: if isAdmin();
     }

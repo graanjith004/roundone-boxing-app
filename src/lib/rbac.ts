@@ -108,6 +108,8 @@ const COACH_ONLY_TABS: ReadonlySet<AppTab> = new Set<AppTab>([
   'coach_videos',
   'coach_students',
   'coach_monitor',
+  'coach_profile',
+  'coach_earnings',
 ]);
 
 export function isCoachPortalTab(tab: AppTab): boolean {

@@ -9,7 +9,14 @@
  * and fees are calculated and shown in "Preview: no payment is taken" mode only.
  */
 
-import type { PricingRegion } from './pricing';
+import {
+  CLUB_PLAN_PRICE_MONTHLY_INR,
+  COACH_REVENUE_SHARE,
+  PLATFORM_REVENUE_SHARE,
+  PRO_TRIAL_PRICE_INR,
+  type PricingRegion,
+  getPrices,
+} from './pricing';
 
 export const MARKETPLACE_CONFIG_STATUS = 'Proposal, waiting for mentor approval' as const;
 
@@ -19,8 +26,8 @@ export const BOOKING_PROTECTION_LINE = 'Includes booking protection and refunds'
 // ---------------------------------------------------------------------------
 // Revenue split & 70/30 booking math (Part 4)
 // ---------------------------------------------------------------------------
-export const COACH_SHARE_RATIO = 0.7;
-export const PLATFORM_SHARE_RATIO = 0.3;
+export const COACH_SHARE_RATIO = COACH_REVENUE_SHARE;
+export const PLATFORM_SHARE_RATIO = PLATFORM_REVENUE_SHARE;
 export const STUDENT_PRICE_ROUNDING_STEP_INR = 10;
 export const PRO_FIRST_SESSION_DISCOUNT_PERCENT = 10;
 
@@ -206,19 +213,23 @@ function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
+const IN_PRICES = getPrices('IN');
+const HIGH_PRICES = getPrices('HIGH');
+const LOW_PRICES = getPrices('LOW');
+
 export const REGIONAL_PRO_PRICING: Record<PricingRegion, RegionalProPricing> = {
   IN: {
     region: 'IN',
-    currency: 'INR',
-    symbol: '₹',
-    trialDays: 14,
-    introFirst30DaysPrice: null, // TODO(d13): set to 1 when d13 is merged
+    currency: IN_PRICES.currency as 'INR',
+    symbol: IN_PRICES.symbol,
+    trialDays: IN_PRICES.trialDays,
+    introFirst30DaysPrice: PRO_TRIAL_PRICE_INR,
     tiers: [
       {
         interval: 'yearly',
         months: 12,
-        totalPrice: 1999,
-        perMonthPrice: round2(1999 / 12),
+        totalPrice: IN_PRICES.subscriptionYearly,
+        perMonthPrice: round2(IN_PRICES.subscriptionYearly / 12),
         badgeEn: 'Best value: 4 months free',
         badgeTa: 'சிறந்த மதிப்பு: 4 மாதங்கள் இலவசம்',
       },
@@ -237,23 +248,23 @@ export const REGIONAL_PRO_PRICING: Record<PricingRegion, RegionalProPricing> = {
       {
         interval: 'monthly',
         months: 1,
-        totalPrice: 249,
-        perMonthPrice: 249,
+        totalPrice: IN_PRICES.subscriptionMonthly,
+        perMonthPrice: IN_PRICES.subscriptionMonthly,
       },
     ],
   },
   HIGH: {
     region: 'HIGH',
-    currency: 'USD',
-    symbol: '$',
-    trialDays: 14,
+    currency: HIGH_PRICES.currency as 'USD',
+    symbol: HIGH_PRICES.symbol,
+    trialDays: HIGH_PRICES.trialDays,
     introFirst30DaysPrice: null,
     tiers: [
       {
         interval: 'yearly',
         months: 12,
-        totalPrice: 59.99,
-        perMonthPrice: round2(59.99 / 12),
+        totalPrice: HIGH_PRICES.subscriptionYearly,
+        perMonthPrice: round2(HIGH_PRICES.subscriptionYearly / 12),
         badgeEn: 'Best value: 4 months free',
         badgeTa: 'சிறந்த மதிப்பு: 4 மாதங்கள் இலவசம்',
       },
@@ -272,23 +283,23 @@ export const REGIONAL_PRO_PRICING: Record<PricingRegion, RegionalProPricing> = {
       {
         interval: 'monthly',
         months: 1,
-        totalPrice: 7.99,
-        perMonthPrice: 7.99,
+        totalPrice: HIGH_PRICES.subscriptionMonthly,
+        perMonthPrice: HIGH_PRICES.subscriptionMonthly,
       },
     ],
   },
   LOW: {
     region: 'LOW',
-    currency: 'USD',
-    symbol: '$',
-    trialDays: 14,
+    currency: LOW_PRICES.currency as 'USD',
+    symbol: LOW_PRICES.symbol,
+    trialDays: LOW_PRICES.trialDays,
     introFirst30DaysPrice: null,
     tiers: [
       {
         interval: 'yearly',
         months: 12,
-        totalPrice: 24.99,
-        perMonthPrice: round2(24.99 / 12),
+        totalPrice: LOW_PRICES.subscriptionYearly,
+        perMonthPrice: round2(LOW_PRICES.subscriptionYearly / 12),
         badgeEn: 'Best value: 4 months free',
         badgeTa: 'சிறந்த மதிப்பு: 4 மாதங்கள் இலவசம்',
       },
@@ -307,8 +318,8 @@ export const REGIONAL_PRO_PRICING: Record<PricingRegion, RegionalProPricing> = {
       {
         interval: 'monthly',
         months: 1,
-        totalPrice: 2.99,
-        perMonthPrice: 2.99,
+        totalPrice: LOW_PRICES.subscriptionMonthly,
+        perMonthPrice: LOW_PRICES.subscriptionMonthly,
       },
     ],
   },
@@ -385,7 +396,7 @@ export const COACH_PLAN_CONFIG = {
     badgeLabelTa: 'நிறுவனப் பயிற்சியாளர்',
   },
   clubPro: {
-    monthlyInr: 500,
+    monthlyInr: CLUB_PLAN_PRICE_MONTHLY_INR,
     yearlyInr: 4999,
   },
 } as const;

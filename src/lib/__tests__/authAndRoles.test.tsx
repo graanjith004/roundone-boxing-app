@@ -181,7 +181,7 @@ describe('Part 2 & 3: Auth gate, first-name greeting, Limitless Boxing only, no 
       />,
     );
     expect(profileHtml).toContain('data-testid="profile-name-input"');
-    expect(profileHtml).toContain('Are you a coach? Create your club.');
+    expect(profileHtml).toContain('Are you a coach? Start your club – free for 30 days');
     expect(profileHtml).toContain('data-testid="sign-out-btn"');
     expect(profileHtml).toContain('data-testid="delete-account-btn"');
   });

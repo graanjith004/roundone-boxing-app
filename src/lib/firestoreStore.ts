@@ -30,6 +30,20 @@ import {
   detectCountry,
   normalizeCountryCode,
 } from '../config/pricing';
+import {
+  ClubBillingDoc,
+  ProBillingDoc,
+  createBillingAdapter,
+} from './billing';
+import {
+  ClubWaitlistDoc,
+  CoachProfileDoc,
+  FastJoinAnswers,
+  LIMITLESS_DEFAULT_COACH_PROFILE,
+  PublicClubDoc,
+  buildPublicClubProjection,
+  mapJoinAgeGroupToUsageAgeGroup,
+} from './coachProfiles';
 import { MS_PER_DAY, MonthlyAiReviewUsage, recordMonthlyAiReview } from './plan';
 import {
   INVITE_EXPIRY_DAYS,
@@ -276,9 +290,18 @@ export interface FirestoreClubMemberDoc {
   joinedAt: string;
   inviteCode?: string | null;
   joinedViaInvite?: boolean;
-  ageGroup?: UserAgeGroup;
-  guardianConsent?: GuardianConsentRecord | null;
+  ageGroup?: UserAgeGroup | string | null;
+  guardianConsent?: GuardianConsentRecord | boolean | null;
   joinedVia?: 'invite' | 'qr' | 'link' | 'directory';
+  // Fast-join student answers (stored per-club only, never on public user doc)
+  phone?: string | null;
+  experienceLevel?: string | null;
+  mainGoal?: string | null;
+  hasMedicalCondition?: boolean;
+  medicalNote?: string | null;
+  emergencyContactName?: string | null;
+  emergencyContactPhone?: string | null;
+  preferredBatchTime?: string | null;
 }
 
 export interface FirestoreSessionSummaryDoc {
@@ -429,6 +452,25 @@ export interface StoreBackend {
   setUserWorkout(uid: string, workout: FirestoreWorkoutDoc): Promise<void>;
   deleteUserWorkouts(uid: string): Promise<void>;
   listAllWorkouts(): Promise<FirestoreWorkoutDoc[]>;
+
+  // Pro billing, club billing, coach profiles, public clubs, waitlist, payouts & student payments
+  getProBilling?(uid: string): Promise<ProBillingDoc | null>;
+  setProBilling?(doc: ProBillingDoc): Promise<void>;
+  listAllProBilling?(): Promise<ProBillingDoc[]>;
+
+  getClubBilling?(clubId: string): Promise<ClubBillingDoc | null>;
+  setClubBilling?(doc: ClubBillingDoc): Promise<void>;
+
+  getCoachProfile?(uid: string): Promise<CoachProfileDoc | null>;
+  setCoachProfile?(profile: CoachProfileDoc): Promise<void>;
+  listCoachProfiles?(): Promise<CoachProfileDoc[]>;
+
+  getPublicClub?(clubId: string): Promise<PublicClubDoc | null>;
+  setPublicClub?(club: PublicClubDoc): Promise<void>;
+  listPublicClubs?(): Promise<PublicClubDoc[]>;
+
+  joinClubWaitlist?(clubId: string, entry: ClubWaitlistDoc): Promise<void>;
+  listClubWaitlist?(clubId: string): Promise<ClubWaitlistDoc[]>;
 }
 
 export class StoreAuthorizationError extends Error {
@@ -853,13 +895,24 @@ export function createMemoryStoreBackend(
   const usageDays = new Map<string, Map<string, UsageDayDoc>>();
   const workouts = new Map<string, Map<string, FirestoreWorkoutDoc>>();
   let pilotApprovedCount = 0;
+  const proBillings = new Map<string, ProBillingDoc>();
+  const clubBillings = new Map<string, ClubBillingDoc>();
+  const coachProfiles = new Map<string, CoachProfileDoc>();
+  const publicClubs = new Map<string, PublicClubDoc>();
+  const waitlists = new Map<string, Map<string, ClubWaitlistDoc>>();
 
   for (const a of seedAdmins) {
     admins.set(a.uid, { ...a });
   }
 
   if (seedLimitless) {
-    clubs.set(LIMITLESS_BOXING_CLUB_ID, buildLimitlessClubSeedDoc(seedLimitlessOwners));
+    const limitlessSeed = buildLimitlessClubSeedDoc(seedLimitlessOwners);
+    clubs.set(LIMITLESS_BOXING_CLUB_ID, limitlessSeed);
+    coachProfiles.set(LIMITLESS_DEFAULT_COACH_PROFILE.coachUid, { ...LIMITLESS_DEFAULT_COACH_PROFILE });
+    publicClubs.set(
+      LIMITLESS_BOXING_CLUB_ID,
+      buildPublicClubProjection(limitlessSeed, LIMITLESS_DEFAULT_COACH_PROFILE),
+    );
   }
 
   const cloneUser = (user: FirestoreUserDoc): FirestoreUserDoc => {
@@ -1293,6 +1346,71 @@ export function createMemoryStoreBackend(
       }
       return out;
     },
+    async getProBilling(uid) {
+      const d = proBillings.get(uid);
+      return d ? { ...d } : null;
+    },
+    async setProBilling(docData) {
+      assertNoUndefined(docData, `proBilling/${docData.uid}`);
+      proBillings.set(docData.uid, { ...docData });
+    },
+    async listAllProBilling() {
+      return Array.from(proBillings.values()).map((d) => ({ ...d }));
+    },
+    async getClubBilling(clubId) {
+      const d = clubBillings.get(clubId);
+      return d ? { ...d } : null;
+    },
+    async setClubBilling(docData) {
+      assertNoUndefined(docData, `clubBilling/${docData.clubId}`);
+      clubBillings.set(docData.clubId, { ...docData });
+    },
+    async getCoachProfile(uid) {
+      const p = coachProfiles.get(uid);
+      return p ? { ...p, badges: [...p.badges], checkedCertificates: p.checkedCertificates.map((c) => ({ ...c })) } : null;
+    },
+    async setCoachProfile(profile) {
+      assertNoUndefined(profile, `coachProfiles/${profile.coachUid}`);
+      coachProfiles.set(profile.coachUid, {
+        ...profile,
+        badges: [...profile.badges],
+        checkedCertificates: profile.checkedCertificates.map((c) => ({ ...c })),
+        achievements: profile.achievements.map((a) => ({ ...a })),
+        notableStudents: [...profile.notableStudents],
+        batches: profile.batches.map((b) => ({ ...b })),
+        ...(profile.specialities ? { specialities: [...profile.specialities] } : {}),
+        ...(profile.languages ? { languages: [...profile.languages] } : {}),
+      });
+    },
+    async listCoachProfiles() {
+      return Array.from(coachProfiles.values()).map((p) => ({
+        ...p,
+        badges: [...p.badges],
+        checkedCertificates: p.checkedCertificates.map((c) => ({ ...c })),
+      }));
+    },
+    async getPublicClub(clubId) {
+      const c = publicClubs.get(clubId);
+      return c ? { ...c, specialities: [...c.specialities] } : null;
+    },
+    async setPublicClub(club) {
+      assertNoUndefined(club, `publicClubs/${club.clubId}`);
+      publicClubs.set(club.clubId, { ...club, specialities: [...club.specialities] });
+    },
+    async listPublicClubs() {
+      return Array.from(publicClubs.values()).map((c) => ({
+        ...c,
+        specialities: [...c.specialities],
+      }));
+    },
+    async joinClubWaitlist(clubId, entry) {
+      assertNoUndefined(entry, `clubs/${clubId}/waitlist/${entry.uid}`);
+      if (!waitlists.has(clubId)) waitlists.set(clubId, new Map());
+      waitlists.get(clubId)!.set(entry.uid, { ...entry });
+    },
+    async listClubWaitlist(clubId) {
+      return Array.from(waitlists.get(clubId)?.values() ?? []).map((w) => ({ ...w }));
+    },
   };
 }
 
@@ -1639,6 +1757,53 @@ export function createFirestoreStoreBackend(db: Firestore): StoreBackend {
     async listAllWorkouts() {
       const snap = await getDocs(collectionGroup(db, 'workouts'));
       return snap.docs.map((d) => d.data() as FirestoreWorkoutDoc);
+    },
+    async getProBilling(uid) {
+      const snap = await getDoc(doc(db, 'proBilling', uid));
+      return snap.exists() ? (snap.data() as ProBillingDoc) : null;
+    },
+    async setProBilling(docData) {
+      await setDoc(doc(db, 'proBilling', docData.uid), stripUndefined(docData), { merge: true });
+    },
+    async listAllProBilling() {
+      const snap = await getDocs(collection(db, 'proBilling'));
+      return snap.docs.map((d) => d.data() as ProBillingDoc);
+    },
+    async getClubBilling(clubId) {
+      const snap = await getDoc(doc(db, 'clubBilling', clubId));
+      return snap.exists() ? (snap.data() as ClubBillingDoc) : null;
+    },
+    async setClubBilling(docData) {
+      await setDoc(doc(db, 'clubBilling', docData.clubId), stripUndefined(docData), { merge: true });
+    },
+    async getCoachProfile(uid) {
+      const snap = await getDoc(doc(db, 'coachProfiles', uid));
+      return snap.exists() ? (snap.data() as CoachProfileDoc) : null;
+    },
+    async setCoachProfile(profile) {
+      await setDoc(doc(db, 'coachProfiles', profile.coachUid), stripUndefined(profile), { merge: true });
+    },
+    async listCoachProfiles() {
+      const snap = await getDocs(collection(db, 'coachProfiles'));
+      return snap.docs.map((d) => d.data() as CoachProfileDoc);
+    },
+    async getPublicClub(clubId) {
+      const snap = await getDoc(doc(db, 'publicClubs', clubId));
+      return snap.exists() ? (snap.data() as PublicClubDoc) : null;
+    },
+    async setPublicClub(club) {
+      await setDoc(doc(db, 'publicClubs', club.clubId), stripUndefined(club));
+    },
+    async listPublicClubs() {
+      const snap = await getDocs(collection(db, 'publicClubs'));
+      return snap.docs.map((d) => d.data() as PublicClubDoc);
+    },
+    async joinClubWaitlist(clubId, entry) {
+      await setDoc(doc(db, 'clubs', clubId, 'waitlist', entry.uid), stripUndefined(entry));
+    },
+    async listClubWaitlist(clubId) {
+      const snap = await getDocs(collection(db, 'clubs', clubId, 'waitlist'));
+      return snap.docs.map((d) => d.data() as ClubWaitlistDoc);
     },
   };
 }
@@ -3117,7 +3282,11 @@ export async function joinClubAsUser(
   clubId: string,
   backend: StoreBackend = getDefaultStoreBackend(),
   now: Date = new Date(),
-  options: { requireSubscription?: boolean; inviteCode?: string | null } = {},
+  options: {
+    requireSubscription?: boolean;
+    inviteCode?: string | null;
+    fastJoinAnswers?: FastJoinAnswers;
+  } = {},
 ): Promise<FirestoreUserDoc> {
   if (options.inviteCode) {
     const redeemed = await redeemClubInviteByCode(
@@ -3130,28 +3299,46 @@ export async function joinClubAsUser(
     return redeemed.user;
   }
 
-  const club = await backend.getClub(clubId);
-  if (!club || club.status === 'disabled') {
+  // Private clubs/{clubId} docs are unreadable to non-members before joining;
+  // Firestore rules enforce active status, plan entitlement, and 25-student cap atomically.
+  const club = await backend.getClub(clubId).catch(() => null);
+  const publicClub = !club && backend.getPublicClub
+    ? await backend.getPublicClub(clubId).catch(() => null)
+    : null;
+  if (club && club.status === 'disabled') {
     throw new StoreAuthorizationError('This club is no longer active.');
   }
-  if (club.status === 'pending') {
+  if (club && club.status === 'pending') {
     throw new StoreAuthorizationError(CLUB_PENDING_JOIN_MESSAGE);
   }
-  if (club.status === 'rejected') {
+  if (club && club.status === 'rejected') {
     throw new StoreAuthorizationError(CLUB_NOT_OPEN_MESSAGE);
   }
 
-  const enforceSub = options.requireSubscription !== false;
-  const actorIsOwner = isClubOwner(club, user);
+  const actorIsOwner = club ? isClubOwner(club, user) : (user.ownedClubIds ?? []).includes(clubId);
+  if (club && !actorIsOwner && !isClubPlanEntitled(club, now.getTime())) {
+    throw new StoreAuthorizationError("This club's plan has paused. Ask your coach.");
+  }
+
+  // Part D1: Joining a club does NOT require Pro by default.
+  const enforceSub = options.requireSubscription === true;
   if (enforceSub && user.isSubscribed !== true && !actorIsOwner) {
     throw new StoreAuthorizationError('Subscribe to join this club');
   }
 
   const existingMember = await backend.getClubMember(clubId, user.uid).catch(() => null);
   if (!existingMember && !actorIsOwner) {
-    const currentStudents = await getClubStudentCount(club, backend);
-    if (currentStudents >= CLUB_PLAN_MAX_STUDENTS) {
-      throw new StoreAuthorizationError(CLUB_FULL_MESSAGE);
+    if (club) {
+      const currentStudents = await getClubStudentCount(club, backend);
+      if (currentStudents >= CLUB_PLAN_MAX_STUDENTS) {
+        throw new StoreAuthorizationError(
+          `This club is full (${CLUB_PLAN_MAX_STUDENTS}/${CLUB_PLAN_MAX_STUDENTS}). Join the waitlist?`,
+        );
+      }
+    } else if (publicClub && publicClub.studentCount >= CLUB_PLAN_MAX_STUDENTS) {
+      throw new StoreAuthorizationError(
+        `This club is full (${CLUB_PLAN_MAX_STUDENTS}/${CLUB_PLAN_MAX_STUDENTS}). Join the waitlist?`,
+      );
     }
   }
 
@@ -3182,10 +3369,25 @@ export async function joinClubAsUser(
       ? Array.from(new Set([...user.clubIds, clubId]))
       : [clubId];
 
+  const answers = options.fastJoinAnswers;
+  const mappedAgeGroup = answers?.ageGroup
+    ? mapJoinAgeGroupToUsageAgeGroup(answers.ageGroup)
+    : user.ageGroup;
+
   const nextUser: FirestoreUserDoc = stripUndefined({
     ...user,
     clubIds: nextClubIds,
     primaryClubId: clubId,
+    coachShareConsent: answers ? answers.coachShareConsent : user.coachShareConsent,
+    ageGroup: mappedAgeGroup,
+    guardianConsent:
+      answers && mappedAgeGroup === 'under18'
+        ? Boolean(answers.guardianConsent)
+        : user.guardianConsent,
+    usageTrackingEnabled:
+      answers && mappedAgeGroup !== undefined
+        ? mappedAgeGroup === 'adult'
+        : user.usageTrackingEnabled,
     homeClubChangedAt: nowIso,
     homeClubChangedAtMs: nowMs,
     lastClubJoinedAt: nowIso,
@@ -3196,19 +3398,29 @@ export async function joinClubAsUser(
 
   const memberDoc: FirestoreClubMemberDoc | null = existingMember
     ? null
-    : {
+    : stripUndefined({
         uid: user.uid,
         clubId,
-        name: user.name || user.email.split('@')[0] || 'Boxer',
+        name: answers?.name || user.name || user.email.split('@')[0] || 'Boxer',
         email: user.email,
-        coachShareConsent: user.coachShareConsent === true,
+        coachShareConsent: answers ? answers.coachShareConsent : user.coachShareConsent === true,
         sessionsCompleted: 0,
         lastSessionDate: null,
         programProgressSummary: '0/6 sessions',
         latestJabCrossScore: null,
         skipReasons: [],
         joinedAt: nowIso,
-      };
+        phone: answers?.phone ?? null,
+        experienceLevel: answers?.experienceLevel ?? null,
+        mainGoal: answers?.mainGoal ?? null,
+        ageGroup: answers?.ageGroup ?? null,
+        hasMedicalCondition: answers?.hasMedicalCondition ?? false,
+        medicalNote: answers?.medicalNote ?? null,
+        guardianConsent: answers?.guardianConsent ?? null,
+        emergencyContactName: answers?.emergencyContactName ?? null,
+        emergencyContactPhone: answers?.emergencyContactPhone ?? null,
+        preferredBatchTime: answers?.preferredBatchTime ?? null,
+      });
 
   try {
     await backend.joinClubAtomic({
@@ -3669,4 +3881,180 @@ export async function syncWorkoutsOnSignIn(
   const merged = mergeWorkoutsById(localWorkouts, cloudWorkouts);
   saveWorkoutsList(merged, storage);
   return { workouts: merged, uploadedCount };
+}
+
+// ============================================================================
+// PRO BILLING, COACH PROFILES, PUBLIC CLUB PROJECTION, WAITLIST & 70/30 PAYOUTS
+// ============================================================================
+
+export function getBillingAdapterForBackend(backend: StoreBackend = getDefaultStoreBackend()) {
+  return createBillingAdapter({
+    async getProBilling(uid) {
+      return backend.getProBilling ? backend.getProBilling(uid) : null;
+    },
+    async setProBilling(docData) {
+      if (backend.setProBilling) {
+        await backend.setProBilling(docData);
+      }
+    },
+    async getClubBilling(clubId) {
+      return backend.getClubBilling ? backend.getClubBilling(clubId) : null;
+    },
+    async setClubBilling(docData) {
+      if (backend.setClubBilling) {
+        await backend.setClubBilling(docData);
+      }
+    },
+  });
+}
+
+export async function saveCoachProfileAsCoach(
+  actor: FirestoreUserDoc,
+  profileInput: Omit<CoachProfileDoc, 'coachUid' | 'badges' | 'checkedCertificates' | 'updatedAt'>,
+  clubForProjection?: FirestoreClubDoc | null,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<CoachProfileDoc> {
+  const existing = backend.getCoachProfile ? await backend.getCoachProfile(actor.uid).catch(() => null) : null;
+  const nowIso = new Date().toISOString();
+
+  // Security: coaches can NEVER self-grant badges or checkedCertificates; preserve admin-set values only.
+  const nextProfile: CoachProfileDoc = stripUndefined({
+    ...profileInput,
+    coachUid: actor.uid,
+    bio: (profileInput.bio ?? '').slice(0, 500),
+    badges: existing?.badges ? [...existing.badges] : [],
+    checkedCertificates: existing?.checkedCertificates ? [...existing.checkedCertificates] : [],
+    isFoundingCoach: existing?.isFoundingCoach ?? false,
+    updatedAt: nowIso,
+  });
+
+  if (backend.setCoachProfile) {
+    await backend.setCoachProfile(nextProfile);
+  }
+
+  if (clubForProjection && backend.setPublicClub) {
+    const projection = buildPublicClubProjection(clubForProjection, nextProfile);
+    await backend.setPublicClub(projection);
+  }
+
+  return nextProfile;
+}
+
+export async function markUserProActiveAsAdmin(
+  adminUser: FirestoreUserDoc,
+  targetUid: string,
+  active: boolean,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<ProBillingDoc> {
+  const isAdm = await backend.isAdmin(adminUser.uid);
+  if (!isAdm) {
+    throw new StoreAuthorizationError('Only RoundOne admins can update Pro status.');
+  }
+  const existing = backend.getProBilling ? await backend.getProBilling(targetUid) : null;
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const nextDoc: ProBillingDoc = {
+    uid: targetUid,
+    proStatus: active ? 'active' : 'cancelled',
+    trialStartIso: existing?.trialStartIso ?? null,
+    trialEndsAt: existing?.trialEndsAt ?? null,
+    trialEndsAtMs: existing?.trialEndsAtMs ?? null,
+    activeUntil: active ? new Date(nowMs + 30 * MS_PER_DAY).toISOString() : null,
+    trialPriceInr: existing?.trialPriceInr ?? 1,
+    razorpaySubscriptionId: existing?.razorpaySubscriptionId ?? null,
+    razorpayCustomerId: existing?.razorpayCustomerId ?? null,
+    billingMode: existing?.billingMode ?? 'preview',
+    createdAt: existing?.createdAt ?? nowIso,
+    updatedAt: nowIso,
+  };
+  if (backend.setProBilling) {
+    await backend.setProBilling(nextDoc);
+  }
+  const targetUser = await backend.getUser(targetUid).catch(() => null);
+  if (targetUser) {
+    await backend.setUser(
+      stripUndefined({
+        ...targetUser,
+        isSubscribed: active,
+        updatedAt: nowIso,
+      }),
+    );
+  }
+  return nextDoc;
+}
+
+export async function joinClubWaitlistAsUser(
+  user: FirestoreUserDoc,
+  clubId: string,
+  phone?: string | null,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<ClubWaitlistDoc> {
+  const entry: ClubWaitlistDoc = {
+    uid: user.uid,
+    clubId,
+    name: user.name || user.email.split('@')[0] || 'Boxer',
+    email: user.email,
+    phone: phone ?? null,
+    joinedAt: new Date().toISOString(),
+  };
+  if (backend.joinClubWaitlist) {
+    await backend.joinClubWaitlist(clubId, entry);
+  }
+  return entry;
+}
+
+export async function updateMemberJoinAnswersAsStudent(
+  user: FirestoreUserDoc,
+  clubId: string,
+  answers: Partial<FastJoinAnswers>,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<FirestoreClubMemberDoc | null> {
+  const existing = await backend.getClubMember(clubId, user.uid);
+  if (!existing) return null;
+  const updated: FirestoreClubMemberDoc = stripUndefined({
+    ...existing,
+    ...(answers.name !== undefined ? { name: answers.name } : {}),
+    ...(answers.phone !== undefined ? { phone: answers.phone } : {}),
+    ...(answers.experienceLevel !== undefined ? { experienceLevel: answers.experienceLevel } : {}),
+    ...(answers.mainGoal !== undefined ? { mainGoal: answers.mainGoal } : {}),
+    ...(answers.ageGroup !== undefined ? { ageGroup: answers.ageGroup } : {}),
+    ...(answers.hasMedicalCondition !== undefined
+      ? { hasMedicalCondition: answers.hasMedicalCondition }
+      : {}),
+    ...(answers.medicalNote !== undefined ? { medicalNote: answers.medicalNote } : {}),
+    ...(answers.emergencyContactName !== undefined
+      ? { emergencyContactName: answers.emergencyContactName }
+      : {}),
+    ...(answers.emergencyContactPhone !== undefined
+      ? { emergencyContactPhone: answers.emergencyContactPhone }
+      : {}),
+    ...(answers.preferredBatchTime !== undefined
+      ? { preferredBatchTime: answers.preferredBatchTime }
+      : {}),
+  });
+  await backend.setClubMember(clubId, updated);
+  return updated;
+}
+
+export async function clearMemberJoinAnswersAsStudent(
+  user: FirestoreUserDoc,
+  clubId: string,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<FirestoreClubMemberDoc | null> {
+  const existing = await backend.getClubMember(clubId, user.uid);
+  if (!existing) return null;
+  const cleared: FirestoreClubMemberDoc = stripUndefined({
+    ...existing,
+    phone: null,
+    experienceLevel: null,
+    mainGoal: null,
+    ageGroup: null,
+    hasMedicalCondition: false,
+    medicalNote: null,
+    emergencyContactName: null,
+    emergencyContactPhone: null,
+    preferredBatchTime: null,
+  });
+  await backend.setClubMember(clubId, cleared);
+  return cleared;
 }

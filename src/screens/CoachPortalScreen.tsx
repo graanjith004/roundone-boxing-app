@@ -80,6 +80,7 @@ import {
   updateClubVideoAsCoach,
   updateOwnedClub,
 } from '../lib/firestoreStore';
+import { ClubWaitlistDoc } from '../lib/coachProfiles';
 import {
   buildInviteLink,
   buildInviteMessage,
@@ -92,7 +93,13 @@ import type { SkipReasonId } from '../lib/skipReasons';
 
 // Note: Direct video file upload requires Firebase Storage on the Blaze plan, which is not enabled.
 
-export type CoachPortalSection = 'club' | 'videos' | 'students' | 'monitor' | 'overview' | 'clubs';
+export type CoachPortalSection =
+  | 'club'
+  | 'videos'
+  | 'students'
+  | 'monitor'
+  | 'overview'
+  | 'clubs';
 
 interface CoachPortalScreenProps {
   role: UserRole;
@@ -110,7 +117,9 @@ interface CoachPortalScreenProps {
   pilotMode?: boolean;
 }
 
-function normalizeSection(sec: CoachPortalSection): 'club' | 'videos' | 'students' | 'monitor' {
+function normalizeSection(
+  sec: CoachPortalSection,
+): 'club' | 'videos' | 'students' | 'monitor' {
   if (sec === 'overview' || sec === 'clubs') return 'club';
   return sec;
 }
@@ -276,6 +285,7 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
   const [partnerMoveIdx, setPartnerMoveIdx] = useState<number>(0);
   const [partnerPlayAll, setPartnerPlayAll] = useState<boolean>(false);
   const [moveSetVersion, setMoveSetVersion] = useState<number>(0);
+  const [waitlist, setWaitlist] = useState<ClubWaitlistDoc[]>([]);
 
   const ownedClubs = useMemo(
     () => clubs.filter((c) => isClubOwner(c, resolvedActor)),
@@ -327,6 +337,10 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
           setConsentedRows(rows);
         } else {
           setConsentedRows([]);
+        }
+        if (storeBackend.listClubWaitlist) {
+          const wl = await storeBackend.listClubWaitlist(targetId).catch(() => []);
+          setWaitlist(wl);
         }
       }
     } catch {
@@ -2423,6 +2437,32 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
             ))
           )}
         </div>
+      )}
+
+      {/* Waitlist visibility on Students tab */}
+      {activeSection === 'students' && waitlist.length > 0 && (
+        <section
+          data-testid="coach-students-waitlist"
+          style={{
+            marginTop: '14px',
+            backgroundColor: '#ffffff',
+            border: '1px solid #fde68a',
+            borderRadius: '18px',
+            padding: '14px',
+          }}
+        >
+          <h3 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: 900, color: '#92400e' }}>
+            Waitlist ({waitlist.length})
+          </h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {waitlist.map((w) => (
+              <div key={w.uid} style={{ fontSize: '12px', color: '#334155', display: 'flex', justifyContent: 'space-between' }}>
+                <span><strong>{w.name}</strong> ({w.email})</span>
+                <span style={{ color: '#64748b' }}>{w.phone ?? ''}</span>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

@@ -91,6 +91,14 @@ export interface CoachProfileDoc {
   gymJoinDiscountPercent?: number;
   /** Part 10: Founding coach / Club Pro preview metadata. */
   isFoundingCoach?: boolean;
+  /** Optional fields brought over from Pro-trial for club search & fast-join welcome. */
+  headline?: string;
+  yearsBoxing?: number;
+  specialities?: string[];
+  languages?: string[];
+  introVideoUrl?: string | null;
+  whatsappNumber?: string | null;
+  showWhatsappOnWelcome?: boolean;
   updatedAt: string;
 }
 

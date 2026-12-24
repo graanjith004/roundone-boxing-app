@@ -4,6 +4,12 @@ import { Navigation, TabType } from './components/Navigation';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { RoleChooserScreen } from './components/pilot/RoleChooserScreen';
 import { ConsentPromptModal } from './components/ConsentPromptModal';
+import {
+  hasAcceptedHealthToday,
+  recordHealthAcceptedToday,
+} from './components/HealthDisclaimer';
+import type { ClubOnboardingPayload } from './components/ClubOnboardingWizard';
+import type { CoachProfileDoc, FastJoinAnswers, PublicClubDoc } from './lib/coachProfiles';
 import { HomeScreen } from './screens/HomeScreen';
 import { ClubsScreen } from './screens/ClubsScreen';
 import { TrainScreen } from './screens/TrainScreen';
@@ -60,7 +66,9 @@ import {
   PLAN_CHANGED_EVENT,
   PLAN_STORAGE_KEY,
   PlanStatus,
+  activateProTrialInPlan,
   applyClubPlanAccess,
+  cancelProInPlan,
   getCalendarMonthKey,
   getMonthlyAiReviewStatus,
   isDebugUrl,
@@ -120,15 +128,18 @@ import {
   deleteUserAccountData,
   deleteUserUsageHistory,
   formatFirestoreActionError,
+  getBillingAdapterForBackend,
   getDefaultStoreBackend,
   isClubPlanEntitled,
   joinClubAsUser,
+  joinClubWaitlistAsUser,
   joinPilotClubOneTap,
   leaveHomeClubAsUser,
   recordConsentedSessionSummary,
   recordUserAiReview,
   redeemClubClaimCode,
   redeemClubInviteByCode,
+  saveCoachProfileAsCoach,
   saveWorkoutToCloudIfAllowed,
   setCoachAlsoTrains,
   setCoachShareConsent,
@@ -353,7 +364,9 @@ export const App: React.FC<AppProps> = ({
   const [gearMode, setGearMode] = useState<GearMode>(() => loadGearMode());
   const [stance, setStance] = useState<Stance>(() => loadStance());
   const [activityVersion, setActivityVersion] = useState<number>(0);
-  const [healthAccepted, setHealthAccepted] = useState<boolean>(false);
+  const [healthAccepted, setHealthAccepted] = useState<boolean>(() =>
+    Boolean(initialUser?.uid && (hasAcceptedHealthDisclaimerToday(initialUser.uid) || hasAcceptedHealthToday(initialUser.uid))),
+  );
   const [clubJoinHistoryIso, setClubJoinHistoryIso] = useState<string[]>(() => {
     try {
       const raw =
@@ -372,12 +385,16 @@ export const App: React.FC<AppProps> = ({
     else if (initialUser?.homeClubChangedAt) seed.push(initialUser.homeClubChangedAt);
     return seed;
   });
+  const [publicClubs, setPublicClubs] = useState<PublicClubDoc[]>([]);
+  const [coachProfilesByUid, setCoachProfilesByUid] = useState<Record<string, CoachProfileDoc>>({});
+  const [hasUsedProTrial, setHasUsedProTrial] = useState<boolean>(false);
   const handleAcceptHealth = () => {
     markHealthDisclaimerAcceptedToday(authUser?.uid ?? null);
+    recordHealthAcceptedToday(authUser?.uid ?? null);
     setHealthAccepted(true);
   };
   useEffect(() => {
-    if (authUser?.uid && hasAcceptedHealthDisclaimerToday(authUser.uid)) {
+    if (authUser?.uid && (hasAcceptedHealthDisclaimerToday(authUser.uid) || hasAcceptedHealthToday(authUser.uid))) {
       setHealthAccepted(true);
     }
   }, [authUser?.uid]);
@@ -420,6 +437,18 @@ export const App: React.FC<AppProps> = ({
               ? []
               : [LIMITLESS_BOXING_CLUB],
         );
+        if (backend.listPublicClubs) {
+          const pubList = await backend.listPublicClubs().catch(() => []);
+          setPublicClubs(pubList);
+        }
+        if (backend.listCoachProfiles) {
+          const profiles = await backend.listCoachProfiles().catch(() => []);
+          const byUid: Record<string, CoachProfileDoc> = {};
+          for (const p of profiles) {
+            byUid[p.coachUid] = p;
+          }
+          setCoachProfilesByUid(byUid);
+        }
       } catch {
         setAccessibleClubs([LIMITLESS_BOXING_CLUB]);
       }
@@ -475,10 +504,22 @@ export const App: React.FC<AppProps> = ({
       }
       setAuthUser(synced);
       setIsAdmin(adminFlag);
+      if (hasAcceptedHealthToday(synced.uid)) {
+        setHealthAccepted(true);
+      }
+      const proBilling = backend.getProBilling
+        ? await backend.getProBilling(synced.uid).catch(() => null)
+        : null;
+      if (proBilling?.trialStartIso) {
+        setHasUsedProTrial(true);
+      }
       setPlanStatus(
         syncPlanWithProfile({
-          trialStartIso: synced.trialStartIso,
-          isSubscribed: synced.isSubscribed,
+          trialStartIso: proBilling?.trialStartIso ?? synced.trialStartIso,
+          trialEndsAt: proBilling?.trialEndsAt ?? null,
+          activeUntil: proBilling?.activeUntil ?? null,
+          proStatus: proBilling?.proStatus ?? null,
+          isSubscribed: proBilling ? proBilling.proStatus === 'active' : synced.isSubscribed,
           country: synced.country,
         }),
       );
@@ -1042,6 +1083,54 @@ export const App: React.FC<AppProps> = ({
     }
   };
 
+  const handleStartProTrial = async () => {
+    if (!authUser) return;
+    const billing = getBillingAdapterForBackend(backend);
+    const doc = await billing.startProTrial(authUser.uid);
+    setHasUsedProTrial(true);
+    if (doc.trialStartIso && doc.trialEndsAt) {
+      setPlanStatus(activateProTrialInPlan(doc.trialStartIso, doc.trialEndsAt, undefined, Date.now(), userRegion));
+    }
+  };
+
+  const handleCancelPro = async () => {
+    if (!authUser) return;
+    const billing = getBillingAdapterForBackend(backend);
+    await billing.cancelPro(authUser.uid).catch(() => undefined);
+    setPlanStatus(cancelProInPlan(undefined, Date.now(), userRegion));
+  };
+
+  const handleFastJoinClub = async (club: PublicClubDoc, answers: FastJoinAnswers) => {
+    if (!authUser) return;
+    const updatedUser = await joinClubAsUser(authUser, club.clubId, backend, new Date(), {
+      requireSubscription: false,
+      fastJoinAnswers: answers,
+    });
+    setAuthUser(updatedUser);
+    await refreshClubsForUser(updatedUser);
+  };
+
+  const handleJoinWaitlist = async (club: PublicClubDoc) => {
+    if (!authUser) return;
+    await joinClubWaitlistAsUser(authUser, club.clubId, null, backend);
+  };
+
+  const handleStartCoachClub = async (payload: ClubOnboardingPayload) => {
+    if (!authUser) return;
+    const { user: coachUser, club } = await createCoachClubForUser(authUser, payload.club, backend);
+    await saveCoachProfileAsCoach(
+      coachUser,
+      { ...payload.coachProfile, clubId: club.id },
+      club,
+      backend,
+    );
+    const billing = getBillingAdapterForBackend(backend);
+    await billing.startClubPlan(club.id, coachUser.uid).catch(() => undefined);
+    setAuthUser(coachUser);
+    await refreshClubsForUser(coachUser);
+    setCurrentTab('coach_club');
+  };
+
   // Signed-out first screen: Role cards + Google + Email link (Marketplace v3 Part 1)
   if (!authUser) {
     return (
@@ -1527,6 +1616,12 @@ export const App: React.FC<AppProps> = ({
             }}
             onActivityLogged={() => setActivityVersion((v) => v + 1)}
             onWorkoutSaved={handleWorkoutSaved}
+            publicClubs={publicClubs}
+            coachProfilesByUid={coachProfilesByUid}
+            userName={userName || authUser.name}
+            onFastJoinClub={handleFastJoinClub}
+            onJoinWaitlist={handleJoinWaitlist}
+            onStartCoachClub={handleStartCoachClub}
           />
         )}
 
@@ -1627,6 +1722,9 @@ export const App: React.FC<AppProps> = ({
               accessBlockedMessage={accessBlockedNotice}
               isAdmin={isAdmin}
               showMarketplacePreview={true}
+              hasUsedProTrial={hasUsedProTrial}
+              onStartProTrial={handleStartProTrial}
+              onCancelPro={handleCancelPro}
               onUnlockPro={handleUnlockPro}
               onDeactivatePro={handleDeactivatePro}
               onOpenCoachReview={() => handleSelectTab('talk')}
@@ -1665,6 +1763,7 @@ export const App: React.FC<AppProps> = ({
             onChangeUsageTracking={handleChangeUsageTracking}
             onDeleteUsageHistory={handleDeleteUsageHistory}
             onCreateClub={handleCreateClubFromProfile}
+            onStartCoachClub={handleStartCoachClub}
             onClaimClub={handleClaimClubFromProfile}
             onSwitchRole={handleSwitchRole}
             onToggleCoachAlsoTrains={handleToggleCoachAlsoTrains}

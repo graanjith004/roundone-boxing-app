@@ -303,7 +303,8 @@ describe('UI screens: regional pricing, coach ladder, country picker, and expire
     );
     expect(inHtml).toContain('₹249');
     expect(inHtml).toContain('₹1,999');
-    expect(inHtml).toContain('30-DAY FREE TRIAL');
+    expect(inHtml).toContain('₹1 for 30 days of Pro');
+    expect(inHtml).toContain('Start Pro for ₹1');
     expect(inHtml).toContain('AI reviews left this month: 27');
     expect(inHtml).toContain(BILLING_PREVIEW_MESSAGE);
     expect(inHtml).not.toContain('₹1,499');
@@ -325,7 +326,7 @@ describe('UI screens: regional pricing, coach ladder, country picker, and expire
     expect(highHtml).toContain('14-DAY FREE TRIAL');
   });
 
-  it('ClubsScreen renders 4 Coach Ladder items from pricing.ts, Booking opens soon, trust line, and Subscribe to join for non-subscribers', () => {
+  it('ClubsScreen renders 4 Coach Ladder items from pricing.ts, Booking opens soon, trust line, and allows joining without Pro', () => {
     const inHtml = renderToStaticMarkup(
       <ClubsScreen
         membership={null}
@@ -336,7 +337,8 @@ describe('UI screens: regional pricing, coach ladder, country picker, and expire
         onOpenPlans={noop}
       />,
     );
-    expect(inHtml).toContain('Subscribe to join this club');
+    expect(inHtml).not.toContain('Subscribe to join this club');
+    expect(inHtml).toContain('Join a new club');
     expect(inHtml).toContain('Coach tip');
     expect(inHtml).toContain('Full video review');
     expect(inHtml).toContain('First real class');

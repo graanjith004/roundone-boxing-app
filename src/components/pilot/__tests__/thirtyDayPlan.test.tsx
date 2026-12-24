@@ -230,6 +230,10 @@ describe('30-day plan UI, mirroring, timer completion, and expired AI trial acce
       trialDays: 30,
       daysLeft: 0,
       subscriptionStatus: 'expired' as const,
+      proStatus: 'free' as const,
+      trialEndsAt: null,
+      activeUntil: null,
+      trialEndingSoon: false,
       aiTrackingUnlocked: false,
       isDay31Locked: true,
     };

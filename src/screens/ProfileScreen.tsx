@@ -23,6 +23,7 @@ import {
   formatFirestoreActionError,
 } from '../lib/firestoreStore';
 import { COUNTRY_OPTIONS, normalizeCountryCode } from '../config/pricing';
+import { ClubOnboardingPayload, ClubOnboardingWizard } from '../components/ClubOnboardingWizard';
 
 export interface ProfileScreenProps {
   user: FirestoreUserDoc;
@@ -42,6 +43,8 @@ export interface ProfileScreenProps {
   onChangeUsageTracking?: (enabled: boolean) => Promise<void> | void;
   onDeleteUsageHistory?: () => Promise<void> | void;
   onCreateClub: (input: CreateCoachClubInput) => Promise<void>;
+  onStartCoachClub?: (payload: ClubOnboardingPayload) => Promise<void>;
+  onClearClubJoinAnswers?: () => Promise<void>;
   onClaimClub?: (code: string) => Promise<void>;
   onSwitchRole?: (nextRole: AccountRole) => Promise<void>;
   onToggleCoachAlsoTrains?: (enabled: boolean) => Promise<void>;
@@ -70,6 +73,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onChangeUsageTracking,
   onDeleteUsageHistory,
   onCreateClub,
+  onStartCoachClub,
+  onClearClubJoinAnswers: _onClearClubJoinAnswers,
   onClaimClub,
   onSwitchRole,
   onToggleCoachAlsoTrains,
@@ -699,7 +704,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <Building2 size={18} color="#2557ff" style={{ flexShrink: 0 }} />
               <div>
                 <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318' }}>
-                  Are you a coach? Create your club.
+                  Are you a coach? Start your club – free for 30 days
                 </div>
                 <div style={{ fontSize: '11px', color: '#64748b' }}>
                   Manage club videos, invite students, and view consented progress.
@@ -723,9 +728,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 whiteSpace: 'nowrap',
               }}
             >
-              Create
+              Start club
             </button>
           </div>
+        ) : onStartCoachClub ? (
+          <ClubOnboardingWizard
+            defaultCoachName={user.name}
+            onComplete={async (payload) => {
+              await onStartCoachClub(payload);
+              setShowCreateClubForm(false);
+            }}
+            onCancel={() => setShowCreateClubForm(false)}
+          />
         ) : (
           <form
             onSubmit={handleSubmitClub}
