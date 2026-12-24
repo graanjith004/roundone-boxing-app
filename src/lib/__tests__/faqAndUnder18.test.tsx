@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { PILOT_FAQ_ITEMS } from '../../data/faq';
@@ -61,10 +60,11 @@ describe('Part 10: FAQ (EN+TA) and Under-18 join consent gate', () => {
       clubIds: [],
       ownedClubIds: [],
       primaryClubId: null,
+      coachShareConsent: null,
       isSubscribed: false,
       createdAt: '2026-12-20T00:00:00.000Z',
     };
-    const backend = createMemoryStoreBackend(false, [{ uid: admin.uid, email: admin.email, active: true }]);
+    const backend = createMemoryStoreBackend(false, [{ uid: admin.uid, active: true }]);
     const coach: FirestoreUserDoc = { ...admin, uid: 'coach-u18', email: 'c@example.com', role: 'coach' };
     await backend.setUser(coach);
     const { club } = await createCoachClubForUser(

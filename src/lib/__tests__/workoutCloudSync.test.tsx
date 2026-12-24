@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { REFERENCE_SOURCE } from '../../live/reference';
 import { render, screen, waitFor } from '@testing-library/react';
 import {
   clearFallbackMemoryStorage,
@@ -92,15 +92,16 @@ describe('Cloud workout progress & Admin Usage view', () => {
       camera: {
         frames_scored: 120,
         avg_form_score: 86,
-        guard_avg: 85,
-        stance_avg: 87,
-        technique_avg: 86,
-        footwork_avg: 85,
-        work_rate_avg: 87,
+        avg_guard: 85,
+        avg_jab: 86,
+        avg_cross: 87,
         jab_count: 20,
         cross_count: 12,
         hook_count: 0,
         uppercut_count: 0,
+        calibrated: true,
+        stance: 'orthodox',
+        reference: REFERENCE_SOURCE,
       },
     };
 

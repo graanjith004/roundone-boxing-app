@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QrCodeCard } from '../../components/pilot/QrCodeCard';
@@ -25,6 +24,7 @@ function makeUser(uid: string, overrides: Partial<FirestoreUserDoc> = {}): Fires
     clubIds: [],
     ownedClubIds: [],
     primaryClubId: null,
+    coachShareConsent: null,
     isSubscribed: false,
     ageGroup: 'adult',
     createdAt: '2026-12-20T00:00:00.000Z',
@@ -49,7 +49,7 @@ describe('Part 6: QR invite, one-tap join, full club refusal, and leave confirm'
 
   it('allows one-tap join on approved pilot club, refuses full (25/25) club, and allows leave', async () => {
     const admin = makeUser('admin-1');
-    const backend = createMemoryStoreBackend(false, [{ uid: admin.uid, email: admin.email, active: true }]);
+    const backend = createMemoryStoreBackend(false, [{ uid: admin.uid, active: true }]);
     const coach = makeUser('coach-1', { role: 'coach' });
     await backend.setUser(coach);
     const { club } = await createCoachClubForUser(
@@ -84,11 +84,12 @@ describe('Part 6: QR invite, one-tap join, full club refusal, and leave confirm'
       <ClubsScreen
         membership={{
           clubId: LIMITLESS_BOXING_CLUB.id,
-          clubName: LIMITLESS_BOXING_CLUB.name,
           planId: 'lb-monthly',
           planName: 'Club Access',
           priceInr: 0,
+          memberId: 'MEM-LB-001',
           joinedAt: '2026-12-01T00:00:00.000Z',
+          status: 'active',
         }}
         availableClubs={[LIMITLESS_BOXING_CLUB]}
         clubSwitchExempt

@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
@@ -23,6 +22,7 @@ function makeUser(uid: string, overrides: Partial<FirestoreUserDoc> = {}): Fires
     clubIds: [],
     ownedClubIds: [],
     primaryClubId: null,
+    coachShareConsent: null,
     isSubscribed: false,
     roleChosenAt: null,
     createdAt: '2026-12-20T00:00:00.000Z',

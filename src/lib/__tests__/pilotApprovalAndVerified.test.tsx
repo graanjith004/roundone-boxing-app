@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
@@ -30,6 +29,7 @@ function makeUser(uid: string, overrides: Partial<FirestoreUserDoc> = {}): Fires
     clubIds: [],
     ownedClubIds: [],
     primaryClubId: null,
+    coachShareConsent: null,
     isSubscribed: false,
     createdAt: '2026-12-20T00:00:00.000Z',
     ...overrides,
@@ -39,7 +39,7 @@ function makeUser(uid: string, overrides: Partial<FirestoreUserDoc> = {}): Fires
 describe('Part 3: Coach approval, 5-club pilot cap, and Verified badge', () => {
   it('creates new clubs as pending, hides them from students, and blocks joining until approved', async () => {
     const admin = makeUser('admin-1');
-    const backend = createMemoryStoreBackend(true, [{ uid: admin.uid, email: admin.email, active: true }]);
+    const backend = createMemoryStoreBackend(true, [{ uid: admin.uid, active: true }]);
     const coach = makeUser('coach-1', { role: 'coach' });
     const student = makeUser('student-1', { isSubscribed: true });
     await backend.setUser(coach);
@@ -82,7 +82,7 @@ describe('Part 3: Coach approval, 5-club pilot cap, and Verified badge', () => {
 
   it('blocks approving a 6th pilot club', async () => {
     const admin = makeUser('admin-1');
-    const backend = createMemoryStoreBackend(false, [{ uid: admin.uid, email: admin.email, active: true }]);
+    const backend = createMemoryStoreBackend(false, [{ uid: admin.uid, active: true }]);
     const createdIds: string[] = [];
 
     for (let i = 1; i <= 6; i += 1) {
@@ -106,7 +106,7 @@ describe('Part 3: Coach approval, 5-club pilot cap, and Verified badge', () => {
 
   it('blocks joining a rejected club', async () => {
     const admin = makeUser('admin-1');
-    const backend = createMemoryStoreBackend(false, [{ uid: admin.uid, email: admin.email, active: true }]);
+    const backend = createMemoryStoreBackend(false, [{ uid: admin.uid, active: true }]);
     const coach = makeUser('coach-r', { role: 'coach' });
     const student = makeUser('student-r', { isSubscribed: true });
     await backend.setUser(coach);
@@ -124,7 +124,7 @@ describe('Part 3: Coach approval, 5-club pilot cap, and Verified badge', () => {
 
   it('renders Pilot clubs controls in AdminScreen and pending/verified badges in CoachPortalScreen', async () => {
     const admin = makeUser('admin-ui');
-    const backend = createMemoryStoreBackend(false, [{ uid: admin.uid, email: admin.email, active: true }]);
+    const backend = createMemoryStoreBackend(false, [{ uid: admin.uid, active: true }]);
     const coach = makeUser('coach-ui', { role: 'coach', name: 'Coach Mani' });
     await backend.setUser(coach);
     const { club, user: updatedCoach } = await createCoachClubForUser(

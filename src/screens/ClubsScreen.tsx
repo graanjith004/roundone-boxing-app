@@ -58,7 +58,6 @@ import {
   shouldAutoUnmuteOnFirstTap,
 } from '../lib/coachSound';
 import {
-  CLUB_PLAN_MAX_STUDENTS,
   COACH_LADDER_ORDER,
   COACH_PAYMENT_TRUST_LINE,
   COMING_SOON_IN_COUNTRY_MESSAGE,
@@ -271,6 +270,10 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
     setJoinError(null);
     if (currentClub.status === 'disabled') {
       setJoinError('This club is no longer active.');
+      return;
+    }
+    if (isClubFull(currentClub)) {
+      setJoinError(pilotMode ? PILOT_CLUB_FULL_MESSAGE : CLUB_FULL_MESSAGE);
       return;
     }
     try {
@@ -921,11 +924,29 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
           )}
           {!isSubscriber ? (
             pilotMode ? (
+              isClubFull(currentClub) ? (
+                <div
+                  role="alert"
+                  data-testid="club-full-notice"
+                  style={{
+                    backgroundColor: '#fff1f2',
+                    border: '1px solid #fecaca',
+                    borderRadius: '12px',
+                    padding: '10px 12px',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    color: '#b91c1c',
+                  }}
+                >
+                  {PILOT_CLUB_FULL_MESSAGE}
+                </div>
+              ) : (
               <div data-testid="club-beta-join-card">
                 <div style={{ fontSize: '12px', color: '#334155', fontWeight: 700, lineHeight: 1.45 }}>
                   Ask your coach for a club invite link to join during beta testing.
                 </div>
               </div>
+              )
             ) : (
             <div data-testid="club-subscribe-to-join-card">
               <div style={{ fontSize: '12px', color: '#475569', fontWeight: 700, marginBottom: '8px' }}>
@@ -957,7 +978,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
               </button>
             </div>
             )
-          ) : (currentClub.studentCount ?? 0) >= CLUB_PLAN_MAX_STUDENTS ? (
+          ) : isClubFull(currentClub) ? (
             <div
               role="alert"
               data-testid="club-full-notice"

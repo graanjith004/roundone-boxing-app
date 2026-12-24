@@ -249,21 +249,21 @@ describe('UsageTimer (adult app time tracker)', () => {
       ageGroup: 'under18',
       usageTrackingEnabled: true,
       storage,
-      onFlushVisit: (p) => flushed.push(p),
+      onFlushVisit: (p) => { flushed.push(p); },
     });
     const unknownAgeTimer = new UsageTimer({
       uid: 'unknown-1',
       ageGroup: null,
       usageTrackingEnabled: true,
       storage,
-      onFlushVisit: (p) => flushed.push(p),
+      onFlushVisit: (p) => { flushed.push(p); },
     });
     const optedOutAdultTimer = new UsageTimer({
       uid: 'adult-off',
       ageGroup: 'adult',
       usageTrackingEnabled: false,
       storage,
-      onFlushVisit: (p) => flushed.push(p),
+      onFlushVisit: (p) => { flushed.push(p); },
     });
 
     expect(under18Timer.isEnabled()).toBe(false);

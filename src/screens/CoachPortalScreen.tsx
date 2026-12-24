@@ -1013,7 +1013,7 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                   setToast(`Saved club page for ${updated.name}.`);
                   onStoreChanged?.();
                 } catch (err) {
-                  setErrorMsg(formatFirestoreActionError(err, 'update_club'));
+                  setErrorMsg(formatFirestoreActionError(err, 'club_edit'));
                 }
               }}
             />
@@ -1351,7 +1351,7 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
             <YouTubeTimestampsPanel
               disabled={isSelectedClubDisabled}
               onSaveClips={async (ytUrl, clips) => {
-                const createdList = [];
+                const createdList: FirestoreClubVideoDoc[] = [];
                 for (const c of clips) {
                   const created = await addClubVideoAsCoach(
                     resolvedActor,

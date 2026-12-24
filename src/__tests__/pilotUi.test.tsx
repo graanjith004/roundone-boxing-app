@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { PlansScreen } from '../screens/PlansScreen';
