@@ -902,7 +902,19 @@ export const App: React.FC<AppProps> = ({
 
   const handleChangeAgeGroup = async (ageGroup: UserAgeGroup, guardianConsent?: boolean) => {
     if (!authUser) return;
-    const updated = await updateUserAgeGroup(authUser, ageGroup, guardianConsent, backend);
+    let updated: FirestoreUserDoc;
+    try {
+      updated = await updateUserAgeGroup(authUser, ageGroup, guardianConsent, backend);
+    } catch (err) {
+      console.warn('Could not sync ageGroup to Firestore; applying locally:', err);
+      updated = {
+        ...authUser,
+        ageGroup,
+        guardianConsent: ageGroup === 'under18' ? (guardianConsent ?? authUser.guardianConsent ?? false) : null,
+        usageTrackingEnabled: ageGroup === 'adult',
+        updatedAt: new Date().toISOString(),
+      };
+    }
     setAuthUser(updated);
     if (ageGroup === 'adult' || guardianConsent === true) {
       void syncWorkoutsOnSignIn(updated, backend)

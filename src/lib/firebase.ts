@@ -3,6 +3,7 @@ import {
   Auth,
   GoogleAuthProvider,
   User,
+  connectAuthEmulator,
   deleteUser,
   getAuth,
   getRedirectResult,
@@ -14,7 +15,7 @@ import {
   signInWithRedirect,
   signOut,
 } from 'firebase/auth';
-import { Firestore, getFirestore } from 'firebase/firestore';
+import { Firestore, connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 import type { Language } from './i18n';
 
 export interface FirebaseWebConfig {
@@ -201,14 +202,48 @@ export function getFirebaseApp(): FirebaseApp | null {
   return initializeApp(cfg);
 }
 
+let authEmulatorConnected = false;
+let firestoreEmulatorConnected = false;
+
+function shouldUseLocalEmulators(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location?.hostname ?? '';
+  if (host !== 'localhost' && host !== '127.0.0.1') return false;
+  try {
+    return new URLSearchParams(window.location.search).get('emulators') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function getFirebaseAuth(): Auth | null {
   const app = getFirebaseApp();
-  return app ? getAuth(app) : null;
+  if (!app) return null;
+  const auth = getAuth(app);
+  if (!authEmulatorConnected && shouldUseLocalEmulators()) {
+    try {
+      connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+      authEmulatorConnected = true;
+    } catch {
+      // ignore if already connected
+    }
+  }
+  return auth;
 }
 
 export function getFirestoreDb(): Firestore | null {
   const app = getFirebaseApp();
-  return app ? getFirestore(app) : null;
+  if (!app) return null;
+  const db = getFirestore(app);
+  if (!firestoreEmulatorConnected && shouldUseLocalEmulators()) {
+    try {
+      connectFirestoreEmulator(db, '127.0.0.1', 8080);
+      firestoreEmulatorConnected = true;
+    } catch {
+      // ignore if already connected
+    }
+  }
+  return db;
 }
 
 export function toAuthUserSummary(user: User | null): AuthUserSummary | null {

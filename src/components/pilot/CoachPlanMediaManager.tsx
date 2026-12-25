@@ -454,7 +454,7 @@ export const CoachPlanMediaManager: React.FC<CoachPlanMediaManagerProps> = ({
                   boxSizing: 'border-box',
                 }}
               />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '8px' }}>
                 <input
                   type="number"
                   min={0}
@@ -463,6 +463,9 @@ export const CoachPlanMediaManager: React.FC<CoachPlanMediaManagerProps> = ({
                   placeholder="Start (sec)"
                   data-testid="coach-plan-start-sec"
                   style={{
+                    width: '100%',
+                    minWidth: 0,
+                    boxSizing: 'border-box',
                     minHeight: '38px',
                     borderRadius: '10px',
                     border: '1px solid #cbd5e1',
@@ -478,6 +481,9 @@ export const CoachPlanMediaManager: React.FC<CoachPlanMediaManagerProps> = ({
                   placeholder="End (sec)"
                   data-testid="coach-plan-end-sec"
                   style={{
+                    width: '100%',
+                    minWidth: 0,
+                    boxSizing: 'border-box',
                     minHeight: '38px',
                     borderRadius: '10px',
                     border: '1px solid #cbd5e1',
