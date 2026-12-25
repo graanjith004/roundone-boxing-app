@@ -101,6 +101,7 @@ import {
 } from './lib/healthDisclaimerDaily';
 import { applyPilotAiTrial } from './lib/aiTrial';
 import { resolveStudentAccess } from './lib/studentAccess';
+import type { ClubPlanMediaDoc } from './lib/planMedia';
 import { isPilotApprovedClub } from './lib/pilotClubs';
 import {
   getFeatureFlags,
@@ -410,6 +411,7 @@ export const App: React.FC<AppProps> = ({
   const [isAdmin, setIsAdmin] = useState<boolean>(() => initialIsAdmin === true);
   const [clubNotice, setClubNotice] = useState<string | null>(null);
   const [cloudWorkouts, setCloudWorkouts] = useState<WorkoutRecord[] | null>(null);
+  const [clubPlanMediaByDay, setClubPlanMediaByDay] = useState<Record<number, ClubPlanMediaDoc>>({});
   const [inActiveWorkout, setInActiveWorkout] = useState<boolean>(false);
   const [openCreateClubOnProfile, setOpenCreateClubOnProfile] = useState<boolean>(false);
   const [guideForceOpen, setGuideForceOpen] = useState<boolean>(false);
@@ -437,6 +439,32 @@ export const App: React.FC<AppProps> = ({
 
   const effectiveRole = resolveEffectiveRole(accountDivision, hasClub);
   const features = getFeatureFlags(effectivePlanStatus);
+
+  // Load per-club 30-day plan coach videos for the student's active club (or Limitless during 14-day trial)
+  useEffect(() => {
+    const clubId = studentAccess.canWatchCoachVideos ? studentAccess.coachVideoClubId : null;
+    if (!authUser || !clubId || !backend.listClubPlanMedia) {
+      setClubPlanMediaByDay({});
+      return;
+    }
+    let active = true;
+    void backend
+      .listClubPlanMedia(clubId)
+      .then((docs) => {
+        if (!active) return;
+        const map: Record<number, ClubPlanMediaDoc> = {};
+        for (const d of docs) {
+          map[d.day] = d;
+        }
+        setClubPlanMediaByDay(map);
+      })
+      .catch(() => {
+        if (active) setClubPlanMediaByDay({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [authUser?.uid, studentAccess.canWatchCoachVideos, studentAccess.coachVideoClubId, backend]);
 
   const refreshClubsForUser = useCallback(
     async (user: FirestoreUserDoc) => {
@@ -1700,6 +1728,7 @@ export const App: React.FC<AppProps> = ({
             onChangeStance={handleChangeStance}
             userId={authUser?.uid ?? null}
             studentAccess={studentAccess}
+            clubPlanMedia={clubPlanMediaByDay}
           />
         )}
 

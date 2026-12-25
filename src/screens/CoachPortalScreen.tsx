@@ -42,6 +42,7 @@ import { CoachFeesPanel } from '../components/pilot/CoachFeesPanel';
 import { CoachRequestsPanel } from '../components/pilot/CoachRequestsPanel';
 import { CoachGiftCard } from '../components/pilot/CoachGiftCard';
 import { LongVideoUploadPanel } from '../components/pilot/LongVideoUploadPanel';
+import { CoachPlanMediaManager } from '../components/pilot/CoachPlanMediaManager';
 import { CoachMarketplaceSection } from '../components/marketplace/CoachMarketplaceSection';
 import { CoachVideosMarketplaceSection } from '../components/marketplace/CoachVideosMarketplaceSection';
 import { CoachStudentsMarketplaceSection } from '../components/marketplace/CoachStudentsMarketplaceSection';
@@ -1356,6 +1357,17 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
                 ? 'Disabled by RoundOne. Contact support. Videos cannot be edited.'
                 : 'This club is disabled. Videos cannot be edited until re-enabled.'}
             </div>
+          )}
+          {selectedClub && (
+            <CoachPlanMediaManager
+              clubId={selectedClub.id}
+              coachUser={resolvedActor}
+              coachName={coachName || resolvedActor.name || 'Coach'}
+              clubVideos={videos}
+              backend={storeBackend}
+              disabled={isSelectedClubDisabled}
+              onChanged={onStoreChanged}
+            />
           )}
           {selectedClub && (
             <LongVideoUploadPanel clubId={selectedClub.id} disabled={isSelectedClubDisabled} />

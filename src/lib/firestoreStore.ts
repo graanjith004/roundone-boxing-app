@@ -23,6 +23,7 @@ import {
   LIMITLESS_BOXING_CLUB_ID,
 } from '../data/clubs';
 import { AuthUserSummary, getFirestoreDb } from './firebase';
+import type { ClubPlanMediaDoc } from './planMedia';
 import {
   CLUB_PLAN_MAX_STUDENTS,
   CLUB_PLAN_PRICE_MONTHLY_INR,
@@ -423,6 +424,10 @@ export interface StoreBackend {
   listClubVideos(clubId: string): Promise<FirestoreClubVideoDoc[]>;
   setClubVideo(clubId: string, video: FirestoreClubVideoDoc): Promise<void>;
   deleteClubVideo(clubId: string, videoId: string): Promise<void>;
+
+  listClubPlanMedia?(clubId: string): Promise<ClubPlanMediaDoc[]>;
+  setClubPlanMediaDay?(clubId: string, media: ClubPlanMediaDoc): Promise<void>;
+  deleteClubPlanMediaDay?(clubId: string, day: number): Promise<void>;
 
   listInvites(clubId: string): Promise<FirestoreInviteDoc[]>;
   getInvite(clubId: string, inviteId: string): Promise<FirestoreInviteDoc | null>;
@@ -892,6 +897,7 @@ export function createMemoryStoreBackend(
   const clubs = new Map<string, FirestoreClubDoc>();
   const claimCodes = new Map<string, FirestoreClaimCodeDoc>();
   const videos = new Map<string, Map<string, FirestoreClubVideoDoc>>();
+  const planMedia = new Map<string, Map<number, ClubPlanMediaDoc>>();
   const invites = new Map<string, Map<string, FirestoreInviteDoc>>();
   const members = new Map<string, Map<string, FirestoreClubMemberDoc>>();
   const sessions = new Map<string, Map<string, FirestoreSessionSummaryDoc>>();
@@ -1184,6 +1190,17 @@ export function createMemoryStoreBackend(
     },
     async deleteClubVideo(clubId, videoId) {
       videos.get(clubId)?.delete(videoId);
+    },
+    async listClubPlanMedia(clubId) {
+      return Array.from(planMedia.get(clubId)?.values() ?? []).sort((a, b) => a.day - b.day);
+    },
+    async setClubPlanMediaDay(clubId, media) {
+      assertNoUndefined(media, `clubs/${clubId}/planMedia/${media.day}`);
+      if (!planMedia.has(clubId)) planMedia.set(clubId, new Map());
+      planMedia.get(clubId)!.set(media.day, { ...media });
+    },
+    async deleteClubPlanMediaDay(clubId, day) {
+      planMedia.get(clubId)?.delete(day);
     },
     async listInvites(clubId) {
       return Array.from(invites.get(clubId)?.values() ?? []);
@@ -1646,6 +1663,18 @@ export function createFirestoreStoreBackend(db: Firestore): StoreBackend {
     },
     async deleteClubVideo(clubId, videoId) {
       await deleteDoc(doc(db, 'clubs', clubId, 'videos', videoId));
+    },
+    async listClubPlanMedia(clubId) {
+      const snap = await getDocs(collection(db, 'clubs', clubId, 'planMedia'));
+      return snap.docs
+        .map((d) => d.data() as ClubPlanMediaDoc)
+        .sort((a, b) => a.day - b.day);
+    },
+    async setClubPlanMediaDay(clubId, media) {
+      await setDoc(doc(db, 'clubs', clubId, 'planMedia', String(media.day)), stripUndefined(media));
+    },
+    async deleteClubPlanMediaDay(clubId, day) {
+      await deleteDoc(doc(db, 'clubs', clubId, 'planMedia', String(day)));
     },
     async listInvites(clubId) {
       const snap = await getDocs(collection(db, 'clubs', clubId, 'invites'));
@@ -4072,4 +4101,68 @@ export async function clearMemberJoinAnswersAsStudent(
   });
   await backend.setClubMember(clubId, cleared);
   return cleared;
+}
+
+/**
+ * Part 6 (d19): Coach replaces a 30-day plan day's GIF with a club clip, YouTube link, or uploaded video.
+ * Saves strictly under clubs/{clubId}/planMedia/{day}; never alters another club or built-in GIFs.
+ */
+export async function saveClubPlanMediaAsCoach(
+  actor: FirestoreUserDoc,
+  clubId: string,
+  input: Omit<ClubPlanMediaDoc, 'clubId' | 'updatedAt' | 'updatedByUid'>,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<ClubPlanMediaDoc> {
+  if (!Number.isInteger(input.day) || input.day < 1 || input.day > 30) {
+    throw new Error('Plan day must be between 1 and 30.');
+  }
+  const club = await backend.getClub(clubId);
+  if (!club) throw new Error('Club not found.');
+  const admin = await backend.isAdmin(actor.uid).catch(() => false);
+  const ownsClub =
+    club.ownerUid === actor.uid ||
+    (Array.isArray(club.ownerEmails) &&
+      actor.email &&
+      club.ownerEmails.map((e) => e.toLowerCase()).includes(actor.email.toLowerCase()));
+  if (!ownsClub && !admin) {
+    throw new Error('Only the club owner or an admin can update this club’s 30-day plan videos.');
+  }
+  const docToSave: ClubPlanMediaDoc = stripUndefined({
+    ...input,
+    clubId,
+    updatedAt: new Date().toISOString(),
+    updatedByUid: actor.uid,
+  });
+  if (backend.setClubPlanMediaDay) {
+    await backend.setClubPlanMediaDay(clubId, docToSave);
+  }
+  return docToSave;
+}
+
+/**
+ * Part 6 (d19): Coach reverts a 30-day plan day back to the built-in GIF (removes clubs/{clubId}/planMedia/{day}).
+ */
+export async function revertClubPlanMediaToGifAsCoach(
+  actor: FirestoreUserDoc,
+  clubId: string,
+  day: number,
+  backend: StoreBackend = getDefaultStoreBackend(),
+): Promise<void> {
+  if (!Number.isInteger(day) || day < 1 || day > 30) {
+    throw new Error('Plan day must be between 1 and 30.');
+  }
+  const club = await backend.getClub(clubId);
+  if (!club) throw new Error('Club not found.');
+  const admin = await backend.isAdmin(actor.uid).catch(() => false);
+  const ownsClub =
+    club.ownerUid === actor.uid ||
+    (Array.isArray(club.ownerEmails) &&
+      actor.email &&
+      club.ownerEmails.map((e) => e.toLowerCase()).includes(actor.email.toLowerCase()));
+  if (!ownsClub && !admin) {
+    throw new Error('Only the club owner or an admin can update this club’s 30-day plan videos.');
+  }
+  if (backend.deleteClubPlanMediaDay) {
+    await backend.deleteClubPlanMediaDay(clubId, day);
+  }
 }

@@ -199,6 +199,16 @@ service cloud.firestore {
         userDoc(request.auth.uid).isSubscribed == true;
     }
 
+    // Server-checked 14-day Limitless Boxing trial window from create-once trials/{uid}
+    function isWithinLimitless14DayTrial() {
+      let trialPath = /databases/$(database)/documents/trials/$(request.auth.uid);
+      return isSignedIn() &&
+        exists(trialPath) &&
+        get(trialPath).data.trialStartIso is string &&
+        get(trialPath).data.trialStartIso.size() >= 20 &&
+        request.time < timestamp.value(get(trialPath).data.trialStartIso) + duration.value(14, 'd');
+    }
+
     function isInviteUnexpired(data) {
       return !('expiresAtMs' in data) ||
         data.expiresAtMs == null ||
@@ -701,6 +711,26 @@ service cloud.firestore {
           (!('startSec' in request.resource.data) || request.resource.data.startSec == null || (request.resource.data.startSec is number && request.resource.data.startSec >= 0)) &&
           (!('endSec' in request.resource.data) || request.resource.data.endSec == null || (request.resource.data.endSec is number && request.resource.data.endSec >= 0));
         allow delete: if (isClubActive(clubId) || clubDoc(clubId).status == 'pending') && isClubOwner(clubId);
+      }
+
+      // Part 6 (d19): Per-club 30-day plan coach video overrides (clubs/{clubId}/planMedia/{day})
+      // Deliberately does NOT use canReadClub(clubId) so non-members after Day 14 are refused even for limitless-boxing.
+      match /planMedia/{dayId} {
+        allow read: if isSignedIn() && (
+          isAdmin() ||
+          isClubOwner(clubId) ||
+          isExistingMember(clubId, request.auth.uid) ||
+          (clubId == 'limitless-boxing' && (hasActiveSubscription() || isWithinLimitless14DayTrial()))
+        );
+        allow create, update: if (isClubOwner(clubId) || isAdmin()) &&
+          dayId.matches('^([1-9]|[12][0-9]|30)$') &&
+          request.resource.data.day is int &&
+          request.resource.data.day >= 1 &&
+          request.resource.data.day <= 30 &&
+          string(request.resource.data.day) == dayId &&
+          request.resource.data.clubId == clubId &&
+          request.resource.data.sourceType in ['clip', 'youtube', 'upload'];
+        allow delete: if isClubOwner(clubId) || isAdmin();
       }
 
       // Marketplace v3 Part 8.1: Club lesson order (coach writes, members read)

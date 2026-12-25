@@ -34,9 +34,43 @@ service firebase.storage {
         firestore.get(/databases/(default)/documents/admins/$(request.auth.uid)).data.active == true;
     }
 
-    // Part 14A: Only the club owner and club members can read cut clips
+    function hasActiveSubscription() {
+      return isSignedIn() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.isSubscribed == true;
+    }
+
+    // Server-checked 14-day Limitless Boxing trial window from create-once trials/{uid}
+    function isWithinLimitless14DayTrial() {
+      return isSignedIn() &&
+        firestore.exists(/databases/(default)/documents/trials/$(request.auth.uid)) &&
+        firestore.get(/databases/(default)/documents/trials/$(request.auth.uid)).data.trialStartIso is string &&
+        request.time < timestamp.value(firestore.get(/databases/(default)/documents/trials/$(request.auth.uid)).data.trialStartIso) + duration.value(14, 'd');
+    }
+
+    // Part 6 (d19): Per-club 30-day plan coach video uploads (day 1..30)
+    match /planMedia/{clubId}/{dayId}/{fileName} {
+      allow read: if isAdmin() ||
+        isClubOwner(clubId) ||
+        isClubMember(clubId) ||
+        (clubId == 'limitless-boxing' && (hasActiveSubscription() || isWithinLimitless14DayTrial()));
+      allow write: if (isClubOwner(clubId) || isAdmin()) &&
+        dayId.matches('^([1-9]|[12][0-9]|30)$') &&
+        request.resource != null &&
+        request.resource.size <= 250 * 1024 * 1024 &&
+        (
+          request.resource.contentType == 'video/mp4' ||
+          request.resource.contentType == 'video/quicktime' ||
+          request.resource.contentType == 'video/webm'
+        );
+    }
+
+    // Part 14A: Club owner, admin, club members, or Limitless Boxing 14-day trial students can read cut clips
     match /clips/{clubId}/{clipFile} {
-      allow read: if isClubOwner(clubId) || isClubMember(clubId);
+      allow read: if isAdmin() ||
+        isClubOwner(clubId) ||
+        isClubMember(clubId) ||
+        (clubId == 'limitless-boxing' && (hasActiveSubscription() || isWithinLimitless14DayTrial()));
       allow write: if false; // Written by Cloud Function (Admin SDK) only
     }
 

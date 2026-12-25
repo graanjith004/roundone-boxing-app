@@ -8,8 +8,8 @@ const fakeDb = { type: 'fake-firestore-instance' } as unknown as Firestore;
 const docStore = new Map<string, Record<string, unknown>>();
 const ops = { reads: [] as string[], writes: [] as string[] };
 
-/** Highest number of database calls one Home screen load may make. Raise it only on purpose. (+1 for proBilling from Pro-trial merge) */
-const HOME_READ_BUDGET = 11;
+/** Highest number of database calls one Home screen load may make. Raise it only on purpose. (+1 proBilling, +1 planMedia) */
+const HOME_READ_BUDGET = 12;
 const HOME_WRITE_BUDGET = 2;
 
 vi.mock('firebase/firestore', async (importOriginal) => {
