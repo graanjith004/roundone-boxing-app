@@ -559,6 +559,12 @@ service cloud.firestore {
       );
     }
 
+    function hasValidStudentShareConsent(uid) {
+      let u = get(/databases/$(database)/documents/users/$(uid)).data;
+      return u.coachShareConsent == true &&
+        (!('ageGroup' in u) || u.ageGroup != 'under18' || u.guardianConsent == true);
+    }
+
     match /users/{uid} {
       allow read: if isSelf(uid) || isAdmin();
       allow create: if isSelf(uid) && canSelfCreateUserDoc(uid);
@@ -568,7 +574,7 @@ service cloud.firestore {
       match /sessions/{sessionId} {
         allow read: if isSelf(uid) || (
           isSignedIn() &&
-          get(/databases/$(database)/documents/users/$(uid)).data.coachShareConsent == true &&
+          hasValidStudentShareConsent(uid) &&
           resource.data.clubId is string &&
           isClubOwner(resource.data.clubId) &&
           isExistingMember(resource.data.clubId, uid)
@@ -585,7 +591,7 @@ service cloud.firestore {
       match /workouts/{workoutId} {
         allow read: if isSelf(uid) || isAdmin() || (
           isSignedIn() &&
-          get(/databases/$(database)/documents/users/$(uid)).data.coachShareConsent == true &&
+          hasValidStudentShareConsent(uid) &&
           resource.data.clubId is string &&
           isClubOwner(resource.data.clubId) &&
           isExistingMember(resource.data.clubId, uid)
@@ -731,6 +737,28 @@ service cloud.firestore {
           request.resource.data.clubId == clubId &&
           request.resource.data.sourceType in ['clip', 'youtube', 'upload'];
         allow delete: if isClubOwner(clubId) || isAdmin();
+      }
+
+      // d20 Part 6: One small progress summary doc per student & club (numbers only, never video)
+      match /studentSummaries/{studentUid} {
+        allow read: if isSelf(studentUid) || isAdmin() || (
+          isSignedIn() &&
+          isClubOwner(clubId) &&
+          isExistingMember(clubId, studentUid) &&
+          hasValidStudentShareConsent(studentUid)
+        );
+        allow create, update: if isSelf(studentUid) &&
+          isExistingMember(clubId, studentUid) &&
+          request.resource.data.uid == studentUid &&
+          request.resource.data.clubId == clubId &&
+          !('videoUrl' in request.resource.data) &&
+          !('videoBlob' in request.resource.data);
+        allow delete: if isSelf(studentUid) || isAdmin();
+      }
+
+      // d20 Part 6: Coach's private notes per student (never readable by students or other coaches)
+      match /coachNotes/{studentUid} {
+        allow read, write: if isClubOwner(clubId) || isAdmin();
       }
 
       // Marketplace v3 Part 8.1: Club lesson order (coach writes, members read)

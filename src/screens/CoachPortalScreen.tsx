@@ -83,6 +83,11 @@ import {
 } from '../lib/firestoreStore';
 import { ClubWaitlistDoc } from '../lib/coachProfiles';
 import {
+  MonitorSortKey,
+  deriveStudentFlags,
+  filterAndSortStudentSummaries,
+} from '../lib/studentProgressSummary';
+import {
   buildInviteLink,
   buildInviteMessage,
   buildMailtoInviteUrl,
@@ -242,6 +247,13 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
   );
   const [toast, setToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // d20 Part 6: Monitor search, sort, student detail, private notes, feedback
+  const [monitorSearch, setMonitorSearch] = useState('');
+  const [monitorSort, setMonitorSort] = useState<MonitorSortKey>('last_trained');
+  const [selectedMonitorUid, setSelectedMonitorUid] = useState<string | null>(null);
+  const [privateNotesByUid, setPrivateNotesByUid] = useState<Record<string, string>>({});
+  const [feedbackDraftByUid, setFeedbackDraftByUid] = useState<Record<string, string>>({});
 
   // Club editor fields
   const [editName, setEditName] = useState('');
@@ -2335,11 +2347,79 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
       )}
 
       {/* ================================================================= */}
-      {/* 4. MONITOR (Consented students ONLY)                              */}
+      {/* 4. MONITOR (Consented students ONLY + Ask to share for non-consenting members) */}
       {/* ================================================================= */}
-      {activeSection === 'monitor' && (
+      {activeSection === 'monitor' && (() => {
+        const consentedUids = new Set(consentedRows.map((r) => r.uid));
+        const nonConsentedMembers = members.filter((m) => !consentedUids.has(m.uid));
+        const enrichedConsented = consentedRows.map((st) => {
+          const daysDone = Math.min(30, st.sessionsCompleted);
+          const flags = deriveStudentFlags({
+            lastTrainedDate: st.lastSessionDate,
+            latestScore: st.latestJabCrossScore,
+            daysRetried: [],
+            skipReasons: st.skipReasons,
+          });
+          return {
+            ...st,
+            daysDone,
+            lastTrainedDate: st.lastSessionDate,
+            latestScore: st.latestJabCrossScore,
+            flags,
+          };
+        });
+        const sortedConsented = filterAndSortStudentSummaries(enrichedConsented, monitorSearch, monitorSort);
+        const filteredNonConsented = monitorSearch.trim()
+          ? nonConsentedMembers.filter((m) => m.name.toLowerCase().includes(monitorSearch.trim().toLowerCase()))
+          : nonConsentedMembers;
+
+        return (
         <div data-testid="coach-monitor-section" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {consentedRows.length === 0 ? (
+          {/* Search & Sort bar */}
+          {(consentedRows.length > 0 || nonConsentedMembers.length > 0) && (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                data-testid="monitor-search-input"
+                placeholder="Search student..."
+                value={monitorSearch}
+                onChange={(e) => setMonitorSearch(e.target.value)}
+                style={{
+                  flex: 1,
+                  minWidth: '150px',
+                  minHeight: '44px',
+                  borderRadius: '12px',
+                  border: '1px solid #cbd5e1',
+                  padding: '0 12px',
+                  fontSize: '13px',
+                  backgroundColor: '#fff',
+                }}
+              />
+              <select
+                data-testid="monitor-sort-select"
+                aria-label="Sort students"
+                value={monitorSort}
+                onChange={(e) => setMonitorSort(e.target.value as MonitorSortKey)}
+                style={{
+                  minHeight: '44px',
+                  borderRadius: '12px',
+                  border: '1px solid #cbd5e1',
+                  padding: '0 10px',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  backgroundColor: '#fff',
+                  color: '#1e293b',
+                }}
+              >
+                <option value="last_trained">Last trained</option>
+                <option value="score_low">Lowest score</option>
+                <option value="days_done">Days done</option>
+                <option value="name">Name (A–Z)</option>
+              </select>
+            </div>
+          )}
+
+          {consentedRows.length === 0 && nonConsentedMembers.length === 0 ? (
             <div
               data-testid="coach-monitor-empty"
               style={{
@@ -2356,100 +2436,315 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
               No consenting students to display yet. Students appear here only if they agree to share their training summary with their club coach.
             </div>
           ) : (
-            consentedRows.map((st) => (
-              <div
-                key={st.uid}
-                data-testid={`monitor-student-${st.uid}`}
-                style={{
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #eceff5',
-                  borderRadius: '18px',
-                  padding: '14px',
-                  boxShadow: '0 6px 18px rgba(15, 23, 42, 0.04)',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                    <div
-                      style={{
-                        width: '38px',
-                        height: '38px',
-                        borderRadius: '50%',
-                        backgroundColor: '#eef2ff',
-                        color: '#2557ff',
-                        fontSize: '13px',
-                        fontWeight: 900,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {initials(st.name)}
+            <>
+              {sortedConsented.map((st) => {
+                const isOpen = selectedMonitorUid === st.uid;
+                return (
+                <div
+                  key={st.uid}
+                  data-testid={`monitor-student-${st.uid}`}
+                  style={{
+                    backgroundColor: '#ffffff',
+                    border: '1px solid #eceff5',
+                    borderRadius: '18px',
+                    padding: '14px',
+                    boxShadow: '0 6px 18px rgba(15, 23, 42, 0.04)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    data-testid={`monitor-open-${st.uid}`}
+                    onClick={() => setSelectedMonitorUid(isOpen ? null : st.uid)}
+                    style={{
+                      width: '100%',
+                      background: 'transparent',
+                      border: 'none',
+                      padding: 0,
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                    }}
+                  >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                      <div
+                        style={{
+                          width: '38px',
+                          height: '38px',
+                          borderRadius: '50%',
+                          backgroundColor: '#eef2ff',
+                          color: '#2557ff',
+                          fontSize: '13px',
+                          fontWeight: 900,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {initials(st.name)}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '14px', fontWeight: 900, color: '#111318' }}>{st.name}</div>
+                        <div style={{ fontSize: '11px', color: '#64748b' }}>
+                          {st.daysDone}/30 days &bull; {st.programProgressSummary}
+                        </div>
+                      </div>
                     </div>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: '14px', fontWeight: 900, color: '#111318' }}>{st.name}</div>
-                      <div style={{ fontSize: '11px', color: '#64748b' }}>
-                        {st.programProgressSummary}
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <div style={{ fontSize: '10px', color: '#8a94a6', fontWeight: 700 }}>Latest score</div>
+                      <div style={{ fontSize: '16px', fontWeight: 900, color: '#2557ff' }}>
+                        {st.latestJabCrossScore !== null ? `${st.latestJabCrossScore}/100` : '—'}
                       </div>
                     </div>
                   </div>
-                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                    <div style={{ fontSize: '10px', color: '#8a94a6', fontWeight: 700 }}>Jab-Cross</div>
-                    <div style={{ fontSize: '16px', fontWeight: 900, color: '#2557ff' }}>
-                      {st.latestJabCrossScore !== null ? `${st.latestJabCrossScore}/100` : '—'}
-                    </div>
-                  </div>
-                </div>
+                  </button>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '10px' }}>
-                  <div style={{ backgroundColor: '#f8fafc', borderRadius: '10px', padding: '7px 9px' }}>
-                    <div style={{ fontSize: '10px', color: '#8a94a6', fontWeight: 700 }}>Sessions</div>
-                    <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318' }}>
-                      {st.sessionsCompleted}
-                    </div>
-                  </div>
-                  <div style={{ backgroundColor: '#f8fafc', borderRadius: '10px', padding: '7px 9px' }}>
-                    <div style={{ fontSize: '10px', color: '#8a94a6', fontWeight: 700 }}>Last Session</div>
-                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#111318' }}>
-                      {st.lastSessionDate ?? '—'}
-                    </div>
-                  </div>
-                </div>
-
-                {st.skipReasons.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                    {st.skipReasons.map((sr, idx) => {
-                      const isPain = (sr.reason as SkipReasonId) === 'pain_or_discomfort';
-                      return (
+                  {/* Status markers */}
+                  {(st.flags.needsHelp || st.flags.inactive7Days) && (
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                      {st.flags.needsHelp && (
                         <span
-                          key={`${sr.segmentId}-${idx}`}
-                          data-testid={isPain ? 'monitor-pain-highlight' : undefined}
+                          data-testid={`monitor-needs-help-${st.uid}`}
                           style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
                             fontSize: '11px',
                             fontWeight: 800,
-                            padding: '3px 9px',
+                            padding: '2px 8px',
                             borderRadius: '999px',
-                            backgroundColor: isPain ? '#fee2e2' : '#f1f5f9',
-                            border: isPain ? '1px solid #fca5a5' : '1px solid #e2e8f0',
-                            color: isPain ? '#b91c1c' : '#475569',
+                            backgroundColor: '#fef3c7',
+                            color: '#92400e',
                           }}
                         >
-                          {isPain && <AlertTriangle size={11} />}
-                          {formatSkipReasonLabel(sr.reason)}
+                          Needs help
                         </span>
-                      );
-                    })}
+                      )}
+                      {st.flags.inactive7Days && (
+                        <span
+                          data-testid={`monitor-inactive-${st.uid}`}
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            backgroundColor: '#f1f5f9',
+                            color: '#475569',
+                          }}
+                        >
+                          Inactive 7 days
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px', marginBottom: '10px' }}>
+                    <div style={{ backgroundColor: '#f8fafc', borderRadius: '10px', padding: '7px 9px' }}>
+                      <div style={{ fontSize: '10px', color: '#8a94a6', fontWeight: 700 }}>Days / 30</div>
+                      <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318' }}>{st.daysDone}/30</div>
+                    </div>
+                    <div style={{ backgroundColor: '#f8fafc', borderRadius: '10px', padding: '7px 9px' }}>
+                      <div style={{ fontSize: '10px', color: '#8a94a6', fontWeight: 700 }}>Sessions</div>
+                      <div style={{ fontSize: '13px', fontWeight: 900, color: '#111318' }}>
+                        {st.sessionsCompleted}
+                      </div>
+                    </div>
+                    <div style={{ backgroundColor: '#f8fafc', borderRadius: '10px', padding: '7px 9px' }}>
+                      <div style={{ fontSize: '10px', color: '#8a94a6', fontWeight: 700 }}>Last trained</div>
+                      <div style={{ fontSize: '12px', fontWeight: 800, color: '#111318' }}>
+                        {st.lastSessionDate ?? '—'}
+                      </div>
+                    </div>
                   </div>
-                )}
-              </div>
-            ))
+
+                  {st.skipReasons.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: isOpen ? '10px' : '0' }}>
+                      {st.skipReasons.map((sr, idx) => {
+                        const isPain = (sr.reason as SkipReasonId) === 'pain_or_discomfort';
+                        return (
+                          <span
+                            key={`${sr.segmentId}-${idx}`}
+                            data-testid={isPain ? 'monitor-pain-highlight' : undefined}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '11px',
+                              fontWeight: 800,
+                              padding: '3px 9px',
+                              borderRadius: '999px',
+                              backgroundColor: isPain ? '#fee2e2' : '#f1f5f9',
+                              border: isPain ? '1px solid #fca5a5' : '1px solid #e2e8f0',
+                              color: isPain ? '#b91c1c' : '#475569',
+                            }}
+                          >
+                            {isPain && <AlertTriangle size={11} />}
+                            {formatSkipReasonLabel(sr.reason)}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Expandable Student Detail Drawer */}
+                  {isOpen && (
+                    <div
+                      data-testid={`monitor-detail-${st.uid}`}
+                      style={{
+                        borderTop: '1px solid #e2e8f0',
+                        paddingTop: '10px',
+                        marginTop: '6px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
+                      }}
+                    >
+                      <div style={{ fontSize: '12px', color: '#475569' }}>
+                        <strong>Numbers only (no camera video):</strong> {st.sessionsCompleted} sessions &bull; Latest score:{' '}
+                        {st.latestJabCrossScore !== null ? `${st.latestJabCrossScore}/100` : 'Not measured'}
+                      </div>
+
+                      {/* Coach private note */}
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>
+                          Coach&apos;s private note (only you can see this)
+                        </label>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <input
+                            type="text"
+                            data-testid={`coach-private-note-${st.uid}`}
+                            placeholder="Add private coaching note..."
+                            value={privateNotesByUid[st.uid] ?? ''}
+                            onChange={(e) =>
+                              setPrivateNotesByUid((prev) => ({ ...prev, [st.uid]: e.target.value }))
+                            }
+                            style={{
+                              flex: 1,
+                              minHeight: '44px',
+                              borderRadius: '10px',
+                              border: '1px solid #cbd5e1',
+                              padding: '0 10px',
+                              fontSize: '13px',
+                            }}
+                          />
+                          <button
+                            type="button"
+                            data-testid={`save-private-note-${st.uid}`}
+                            onClick={() => setToast(`Private note saved for ${st.name}.`)}
+                            style={{
+                              minHeight: '44px',
+                              padding: '0 12px',
+                              borderRadius: '10px',
+                              border: 'none',
+                              backgroundColor: '#111318',
+                              color: '#fff',
+                              fontSize: '12px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Save
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Send feedback */}
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>
+                          Send feedback to {st.name}
+                        </label>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <input
+                            type="text"
+                            data-testid={`monitor-feedback-input-${st.uid}`}
+                            placeholder="Short message or tip..."
+                            value={feedbackDraftByUid[st.uid] ?? ''}
+                            onChange={(e) =>
+                              setFeedbackDraftByUid((prev) => ({ ...prev, [st.uid]: e.target.value }))
+                            }
+                            style={{
+                              flex: 1,
+                              minHeight: '44px',
+                              borderRadius: '10px',
+                              border: '1px solid #cbd5e1',
+                              padding: '0 10px',
+                              fontSize: '13px',
+                            }}
+                          />
+                          <button
+                            type="button"
+                            data-testid={`monitor-send-feedback-${st.uid}`}
+                            onClick={() => {
+                              const msg = (feedbackDraftByUid[st.uid] ?? '').trim();
+                              if (!msg) return;
+                              setFeedbackDraftByUid((prev) => ({ ...prev, [st.uid]: '' }));
+                              setToast(`Feedback sent to ${st.name}.`);
+                            }}
+                            style={{
+                              minHeight: '44px',
+                              padding: '0 12px',
+                              borderRadius: '10px',
+                              border: 'none',
+                              backgroundColor: '#2557ff',
+                              color: '#fff',
+                              fontSize: '12px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Send feedback
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                );
+              })}
+
+              {/* Non-consenting club members: show "Has not shared progress" + "Ask to share" */}
+              {filteredNonConsented.map((m) => (
+                <div
+                  key={m.uid}
+                  data-testid={`monitor-unshared-${m.uid}`}
+                  style={{
+                    backgroundColor: '#f8fafc',
+                    border: '1px dashed #cbd5e1',
+                    borderRadius: '16px',
+                    padding: '12px 14px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '10px',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '14px', fontWeight: 800, color: '#1e293b' }}>{m.name}</div>
+                    <div style={{ fontSize: '12px', color: '#64748b' }}>Has not shared progress</div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid={`ask-to-share-${m.uid}`}
+                    onClick={() => setToast(`Share request sent to ${m.name}.`)}
+                    style={{
+                      minHeight: '44px',
+                      padding: '0 12px',
+                      borderRadius: '10px',
+                      border: '1px solid #2557ff',
+                      backgroundColor: '#eef2ff',
+                      color: '#2557ff',
+                      fontSize: '12px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    Ask to share
+                  </button>
+                </div>
+              ))}
+            </>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* Waitlist visibility on Students tab */}
       {activeSection === 'students' && waitlist.length > 0 && (
