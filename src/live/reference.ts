@@ -118,5 +118,57 @@ export const CALIBRATION = {
   maxGuardDrop: 0.45,
 };
 
-/** Overall score weights; missing components are dropped and the rest re-normalised. */
+/** Overall score weights; missing components are NOT re-normalised to inflate scores (d20). */
 export const WEIGHTS = { guard: 0.4, stance: 0.15, jab: 0.225, cross: 0.225 };
+
+/**
+ * d20 Pipeline Gate Thresholds — ESTIMATES TO TUNE with real landmark recordings.
+ */
+export const GATES_CONFIG = {
+  light: {
+    /** Estimate to tune: minimum average luminance (0..255) on the person box. */
+    minSubjectLuma: 48,
+    /** Estimate to tune: background minus person luma to flag backlight. */
+    backlightDelta: 60,
+    /** Estimate to tune: person luma below which bright background is treated as silhouette. */
+    backlightSubjectMax: 95,
+    /** Estimate to tune: max mean luma before glare pause. */
+    maxMeanLuma: 240,
+    /** Estimate to tune: max fraction of clipped-bright pixels (0..1). */
+    maxClippedPct: 0.45,
+    /** Estimate to tune: max fraction of near-black pixels (0..1). */
+    maxDarkPct: 0.74,
+    badFramesToPause: 2,
+    goodFramesToResume: 2,
+  },
+  body: {
+    /** Estimate to tune: minimum landmark visibility (0..1) for required joints. */
+    minJointVis: 0.55,
+    /** Estimate to tune: frame border margin (0..1). */
+    edgeMargin: 0.02,
+    /** Estimate to tune: minimum torso height fraction of frame (too far below). */
+    minTorsoFrac: 0.12,
+    /** Estimate to tune: maximum torso height fraction of frame (too close above). */
+    maxTorsoFrac: 0.58,
+  },
+  posture: {
+    /** Estimate to tune: min (kneeY - hipY) / torsoHeight to confirm standing. */
+    standingKneeHipRatioMin: 0.52,
+    /** Estimate to tune: max (kneeY - hipY) / torsoHeight clearly indicating sitting. */
+    sittingKneeHipRatioMax: 0.38,
+  },
+  motion: {
+    /** Estimate to tune: minimum 2D wrist movement (in shoulder widths) to count as active. */
+    stillHandMoveSw: 0.14,
+    /** Pause scoring and prompt once after 5 seconds without real hand movement. */
+    stillScorePauseMs: 5000,
+    /** Pause round timer with Resume button after 15 seconds without real hand movement. */
+    stillTimerPauseMs: 15000,
+  },
+  controller: {
+    /** Run Gates 1-3 at ~4 Hz during a round. */
+    gateCheckIntervalMs: 250,
+    /** Cap UI state pushes to <= 7 Hz. */
+    uiUpdateIntervalMs: 143,
+  },
+} as const;

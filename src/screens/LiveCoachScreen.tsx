@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { MistakeType, RoundEvent, RoundReview } from '../types';
 import { AI_FEATURE_NAMES } from '../lib/i18n';
+import { RoundController } from '../live/roundController';
 import { dataService } from '../data';
 import {
   detectGuardDrop,
@@ -188,6 +189,8 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const [cameraActive, setCameraActive] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [stance, setStance] = useState<Stance>(() => loadStance());
+  const [seatedMode, setSeatedMode] = useState<boolean>(false);
+  const roundControllerRef = useRef<RoundController>(new RoundController({ seatedMode: false }));
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraPermissionDenied, setCameraPermissionDenied] = useState(false);
   const [timeLeft, setTimeLeft] = useState(CAMERA_ROUND_SEC);
@@ -1250,6 +1253,81 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               </button>
             ))}
           </div>
+
+          {/* Standing / Seated mode selector (d20 Part 1: wheelchair & seated training support) */}
+          <div
+            role="group"
+            aria-label="Training posture"
+            data-testid="seated-mode-toggle"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '6px',
+              backgroundColor: '#ffffff',
+              border: '1px solid #eceff5',
+              borderRadius: '14px',
+              padding: '4px',
+            }}
+          >
+            <button
+              type="button"
+              data-testid="posture-standing-btn"
+              aria-pressed={!seatedMode}
+              onClick={() => {
+                setSeatedMode(false);
+                roundControllerRef.current.setSeatedMode(false);
+              }}
+              style={{
+                minHeight: '44px',
+                borderRadius: '10px',
+                border: 'none',
+                backgroundColor: !seatedMode ? '#2557ff' : 'transparent',
+                color: !seatedMode ? '#ffffff' : '#475569',
+                fontSize: '12px',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              Standing
+            </button>
+            <button
+              type="button"
+              data-testid="posture-seated-btn"
+              aria-pressed={seatedMode}
+              onClick={() => {
+                setSeatedMode(true);
+                roundControllerRef.current.setSeatedMode(true);
+              }}
+              style={{
+                minHeight: '44px',
+                borderRadius: '10px',
+                border: 'none',
+                backgroundColor: seatedMode ? '#2557ff' : 'transparent',
+                color: seatedMode ? '#ffffff' : '#475569',
+                fontSize: '12px',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              Seated (arms only)
+            </button>
+          </div>
+          {seatedMode && (
+            <div
+              data-testid="seated-mode-badge"
+              style={{
+                backgroundColor: '#eef2ff',
+                border: '1px solid #c7d2fe',
+                color: '#1e40af',
+                borderRadius: '10px',
+                padding: '6px 10px',
+                fontSize: '12px',
+                fontWeight: 800,
+              }}
+            >
+              Seated · Scores arms and guard only
+            </div>
+          )}
 
           {/* Stance Toggle (Orthodox / Southpaw) */}
           <div

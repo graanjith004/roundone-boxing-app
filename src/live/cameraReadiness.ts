@@ -1,6 +1,7 @@
 import { LandmarkList, POSE_INDEX as P } from './types';
 import { CameraAngle, TechniqueId, computeBodyScale, getReferenceProfile } from './referenceLibrary';
 import type { Stance } from './reference';
+import { computePersonBox, samplePersonLightingFromRgba } from './lightGate';
 
 /**
  * Phase 7 — Camera Readiness Preflight System.
@@ -255,7 +256,12 @@ export class LightingSampler {
   private lastSampleMs = -Infinity;
   private cachedSample: LightingSample | null = null;
 
-  sampleDetailed(video: HTMLVideoElement | null, nowMs: number, intervalMs = 450): LightingSample | null {
+  sampleDetailed(
+    video: HTMLVideoElement | null,
+    nowMs: number,
+    intervalMs = 450,
+    landmarks?: LandmarkList | null,
+  ): LightingSample | null {
     if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
       return this.cachedSample;
     }
@@ -277,42 +283,8 @@ export class LightingSampler {
     try {
       this.ctx.drawImage(video, 0, 0, W, H);
       const data = this.ctx.getImageData(0, 0, W, H).data;
-      let totalSum = 0;
-      let subjectSum = 0;
-      let subjectCount = 0;
-      let bgSum = 0;
-      let bgCount = 0;
-      let darkCount = 0;
-      let brightCount = 0;
-      const pixels = W * H;
-
-      for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-          const idx = (y * W + x) * 4;
-          const luma = 0.2126 * data[idx] + 0.7152 * data[idx + 1] + 0.0722 * data[idx + 2];
-          totalSum += luma;
-          if (luma <= 35) darkCount++;
-          if (luma >= 248) brightCount++;
-
-          // Center subject region (middle 50% width, upper/mid 78% height where boxer stands)
-          const isSubject = x >= 6 && x < 18 && y >= 2 && y < 16;
-          if (isSubject) {
-            subjectSum += luma;
-            subjectCount++;
-          } else {
-            bgSum += luma;
-            bgCount++;
-          }
-        }
-      }
-
-      this.cachedSample = {
-        meanLuma: Math.round(totalSum / Math.max(1, pixels)),
-        subjectLuma: Math.round(subjectSum / Math.max(1, subjectCount)),
-        backgroundLuma: Math.round(bgSum / Math.max(1, bgCount)),
-        darkPct: Number((darkCount / Math.max(1, pixels)).toFixed(3)),
-        clippedBrightPct: Number((brightCount / Math.max(1, pixels)).toFixed(3)),
-      };
+      const box = computePersonBox(landmarks);
+      this.cachedSample = samplePersonLightingFromRgba(data, W, H, box);
       this.lastSampleMs = nowMs;
       return this.cachedSample;
     } catch {
