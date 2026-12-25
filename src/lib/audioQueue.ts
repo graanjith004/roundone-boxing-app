@@ -10,20 +10,100 @@ import type { FixKey } from '../live/formScore';
 import type { Language } from './i18n';
 
 export type VoiceCoach = 'female' | 'male';
+export type VoiceMode = 'on' | 'important' | 'off';
 
 export const DEFAULT_VOICE_COACH: VoiceCoach = 'female';
+export const DEFAULT_VOICE_MODE: VoiceMode = 'on';
 export const VOICE_COACH_STORAGE_KEY = 'roundone_voice_coach';
+export const VOICE_MODE_STORAGE_KEY = 'roundone_voice_mode';
 
-/** Prebuilt Gemini TTS studio voices used by scripts/generate-voice.ts. */
+/** Calmer, warm prebuilt Gemini TTS voices used by scripts/generate-voice.ts (d20). */
 export const GEMINI_TTS_VOICES: Record<VoiceCoach, { name: string; trait: string }> = {
-  female: { name: 'Kore', trait: 'Firm' },
-  male: { name: 'Fenrir', trait: 'Excitable' },
+  female: { name: 'Aoede', trait: 'Calm & Warm' },
+  male: { name: 'Charon', trait: 'Calm & Steady' },
 };
 
 export const VOICE_SAMPLE_TEXT: Record<Language, string> = {
-  en: "Hands up, chin tucked. Let's box!",
-  ta: 'கைகளை மேலே வை, தாடை கீழே. குத்துச்சண்டை தொடங்கலாம்!',
+  en: 'Gloves by your cheeks, chin tucked. Ready when you are.',
+  // TODO(ta-review): review warm Tamil sample line
+  ta: 'கையுறைகள் கன்னங்களுக்கு அருகே, தாடை கீழே. நீங்கள் தயாரானதும் தொடங்கலாம்.',
 };
+
+/** All spoken cue WAV filenames expected in public/voice/<female|male>/ for d20. */
+export const REQUIRED_SPOKEN_CUE_FILES: Record<Language, readonly string[]> = {
+  en: [
+    'sample.wav',
+    'cue-box.wav',
+    'cue-time.wav',
+    'cue-calibrating.wav',
+    'cue-step-back.wav',
+    'cue-come-closer.wav',
+    'cue-step-inside.wav',
+    'cue-light.wav',
+    'cue-posture.wav',
+    'cue-ready.wav',
+    'cue-nice-fix.wav',
+    'cue-good-punch.wav',
+    'fix-hands.wav',
+    'fix-elbows.wav',
+    'fix-chin.wav',
+    'fix-stance.wav',
+    'fix-jab_reach.wav',
+    'fix-jab_guard.wav',
+    'fix-jab_elbow.wav',
+    'fix-cross_reach.wav',
+    'fix-cross_hip.wav',
+    'fix-cross_guard.wav',
+    'fix-guard_return.wav',
+  ],
+  ta: [
+    'sample-ta.wav',
+    'cue-box-ta.wav',
+    'cue-time-ta.wav',
+    'cue-calibrating-ta.wav',
+    'cue-step-back-ta.wav',
+    'cue-come-closer-ta.wav',
+    'cue-step-inside-ta.wav',
+    'cue-light-ta.wav',
+    'cue-posture-ta.wav',
+    'cue-ready-ta.wav',
+    'cue-nice-fix-ta.wav',
+    'cue-good-punch-ta.wav',
+    'fix-hands-ta.wav',
+    'fix-elbows-ta.wav',
+    'fix-chin-ta.wav',
+    'fix-stance-ta.wav',
+    'fix-jab_reach-ta.wav',
+    'fix-jab_guard-ta.wav',
+    'fix-jab_elbow-ta.wav',
+    'fix-cross_reach-ta.wav',
+    'fix-cross_hip-ta.wav',
+    'fix-cross_guard-ta.wav',
+    'fix-guard_return-ta.wav',
+  ],
+};
+
+export function loadVoiceMode(): VoiceMode {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const saved = window.localStorage.getItem(VOICE_MODE_STORAGE_KEY);
+      if (saved === 'on' || saved === 'important' || saved === 'off') return saved;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_VOICE_MODE;
+}
+
+export function saveVoiceMode(mode: VoiceMode): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(VOICE_MODE_STORAGE_KEY, mode);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export type LiveCueKey =
   | 'sample'

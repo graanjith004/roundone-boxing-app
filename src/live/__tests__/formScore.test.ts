@@ -223,7 +223,7 @@ describe('FixCoach', () => {
     const c = new FixCoach(4000, 600);
     expect(c.next(snap(20), 0)).toBeNull();
     expect(c.next(snap(20), 300)).toBeNull();
-    expect(c.next(snap(20), 700)?.text).toBe('Hands up!');
+    expect(c.next(snap(20), 700)?.text).toBe('Bring your gloves back to your cheeks.');
   });
   it('never speaks more than once every 4 seconds', () => {
     const c = new FixCoach(4000, 600);
@@ -238,7 +238,7 @@ describe('FixCoach', () => {
   it('speaks a punch fix right after the punch', () => {
     const c = new FixCoach(4000, 600);
     const s = snap(100, { punch: { type: 'jab', score: 40, fix: 'jab_reach' } });
-    expect(c.next(s, 1000)?.text).toBe('Extend the jab fully!');
+    expect(c.next(s, 1000)?.text).toBe('Send your lead glove all the way out.');
   });
   it('stays silent when form is good', () => {
     const c = new FixCoach(4000, 600);

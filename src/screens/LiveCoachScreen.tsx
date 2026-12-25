@@ -68,9 +68,12 @@ import { formatRoundTimer, playWarningBeep, playRoundBell } from '../live/audio'
 import { Language, UI_COPY, speechForFix, speechLocale } from '../lib/i18n';
 import {
   VoiceCoach,
+  VoiceMode,
   audioQueue,
   loadVoiceCoach,
+  loadVoiceMode,
   saveVoiceCoach,
+  saveVoiceMode,
   voiceFileForCue,
   voiceFileForFix,
 } from '../lib/audioQueue';
@@ -193,6 +196,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const [seatedMode, setSeatedMode] = useState<boolean>(false);
   const seatedModeRef = useRef<boolean>(seatedMode);
   seatedModeRef.current = seatedMode;
+  const [voiceMode, setVoiceMode] = useState<VoiceMode>(() => loadVoiceMode());
   const roundControllerRef = useRef<RoundController>(new RoundController({ seatedMode: false }));
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraPermissionDenied, setCameraPermissionDenied] = useState(false);
@@ -1351,6 +1355,60 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               Seated · Scores arms and guard only
             </div>
           )}
+
+          {/* Voice Mode Selector: On / Only important / Off (d20 Part 5) */}
+          <div
+            data-testid="voice-mode-selector"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '6px',
+              backgroundColor: '#ffffff',
+              border: '1px solid #eceff5',
+              borderRadius: '14px',
+              padding: '6px 10px',
+              boxShadow: '0 4px 12px rgba(15, 23, 42, 0.04)',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span style={{ fontSize: '11px', fontWeight: 900, color: '#64748b', letterSpacing: '0.04em' }}>
+              VOICE
+            </span>
+            <div style={{ display: 'flex', gap: '4px' }}>
+              {(
+                [
+                  { id: 'on', label: 'On' },
+                  { id: 'important', label: 'Only important' },
+                  { id: 'off', label: 'Off' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`voice-mode-${opt.id}`}
+                  aria-pressed={voiceMode === opt.id}
+                  onClick={() => {
+                    setVoiceMode(opt.id);
+                    saveVoiceMode(opt.id);
+                  }}
+                  style={{
+                    minHeight: '44px',
+                    padding: '6px 10px',
+                    borderRadius: '10px',
+                    border: voiceMode === opt.id ? '1.5px solid #2557ff' : '1px solid #e2e8f0',
+                    backgroundColor: voiceMode === opt.id ? '#eef2ff' : '#f8fafc',
+                    color: voiceMode === opt.id ? '#2557ff' : '#475569',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           {/* Stance Toggle (Orthodox / Southpaw) */}
           <div

@@ -272,3 +272,22 @@ export const PASS_CRITERIA_CONFIG = {
   /** Number of slow warm-up repetitions in "Copy the coach" before the round. */
   copyCoachTargetReps: 5,
 } as const;
+
+/**
+ * d20 Part 5: CueDirector Config — design choices to test with users.
+ */
+export const CUE_DIRECTOR_CONFIG = {
+  /** Minimum gap (ms) between any two spoken cues. */
+  minSpokenGapMs: 6000,
+  /** Minimum gap (ms) before the same cue may be spoken again. */
+  sameCueGapMs: 20000,
+  /** Maximum times the same cue may be spoken in one round (silent on-screen after). */
+  maxSpokenPerRound: 2,
+  /** Minimum duration (ms) a posture/guard fault must be held before speaking. */
+  sustainedFaultMs: 2000,
+  /** Punch fault must appear in at least 3 of the last 5 punches before speaking. */
+  punchWindowSize: 5,
+  punchFaultThreshold: 3,
+  /** Duration (ms) a focused fault stays fixed before acknowledging once. */
+  fixedAcknowledgeMs: 3000,
+} as const;

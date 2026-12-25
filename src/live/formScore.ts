@@ -223,17 +223,17 @@ export type FixKey =
   | 'guard_return';
 
 export const FIX_TEXT: Record<FixKey, string> = {
-  hands: 'Hands up!',
-  elbows: 'Elbows in!',
-  chin: 'Chin down!',
-  stance: 'Fix your stance width!',
-  jab_reach: 'Extend the jab fully!',
-  jab_guard: 'Keep your rear hand up on the jab!',
-  jab_elbow: 'Keep your elbow tucked on the jab!',
-  cross_reach: 'Extend the cross fully!',
-  cross_hip: 'Turn your hip on the cross!',
-  cross_guard: 'Keep your lead hand up on the cross!',
-  guard_return: 'Snap your hand back to guard!',
+  hands: 'Bring your gloves back to your cheeks.',
+  elbows: 'Keep your elbows close to your ribs.',
+  chin: 'Tuck your chin a little.',
+  stance: 'Set your feet a little wider than your shoulders.',
+  jab_reach: 'Send your lead glove all the way out.',
+  jab_guard: 'Keep your back glove near your cheek on the jab.',
+  jab_elbow: 'Keep your lead elbow close on the jab.',
+  cross_reach: 'Send your glove all the way to the target.',
+  cross_hip: 'Turn your back hip with the cross.',
+  cross_guard: 'Keep your lead glove near your cheek on the cross.',
+  guard_return: 'Nice reach. Now bring it straight back.',
 };
 
 export interface PunchResult {
