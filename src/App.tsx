@@ -162,6 +162,8 @@ import {
 
 function coachTabToSection(tab: TabType): CoachPortalSection {
   switch (tab) {
+    case 'coach_my_page':
+      return 'my_page';
     case 'coach_videos':
       return 'videos';
     case 'coach_students':
@@ -176,6 +178,8 @@ function coachTabToSection(tab: TabType): CoachPortalSection {
 
 function sectionToCoachTab(section: CoachPortalSection): TabType {
   switch (section) {
+    case 'my_page':
+      return 'coach_my_page';
     case 'videos':
       return 'coach_videos';
     case 'students':
@@ -200,6 +204,7 @@ function tabToUsageScreen(tab: TabType, inActiveWorkout: boolean): UsageScreenKe
       return 'progress';
     case 'talk':
     case 'coach':
+    case 'coach_my_page':
     case 'coach_club':
     case 'coach_videos':
     case 'coach_students':

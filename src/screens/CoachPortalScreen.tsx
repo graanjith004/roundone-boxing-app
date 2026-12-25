@@ -677,13 +677,15 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
               letterSpacing: '-0.02em',
             }}
           >
-            {activeSection === 'club'
-              ? 'YOUR CLUB'
-              : activeSection === 'videos'
-                ? 'CLUB VIDEOS'
-                : activeSection === 'students'
-                  ? 'STUDENTS'
-                  : 'MONITOR'}
+            {activeSection === 'my_page'
+              ? 'MY PAGE'
+              : activeSection === 'club'
+                ? 'YOUR CLUB'
+                : activeSection === 'videos'
+                  ? 'CLUB VIDEOS'
+                  : activeSection === 'students'
+                    ? 'STUDENTS'
+                    : 'MONITOR'}
           </h1>
         </div>
         {selectedClub && (

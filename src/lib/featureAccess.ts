@@ -11,6 +11,7 @@ export type AppTab =
   | 'progress'
   | 'profile'
   | 'coach'
+  | 'coach_my_page'
   | 'coach_overview'
   | 'coach_club'
   | 'coach_clubs'

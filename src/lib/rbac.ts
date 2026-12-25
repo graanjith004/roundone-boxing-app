@@ -102,6 +102,7 @@ export function getRoleLabel(role: UserRole): string {
 
 const COACH_ONLY_TABS: ReadonlySet<AppTab> = new Set<AppTab>([
   'coach',
+  'coach_my_page',
   'coach_overview',
   'coach_club',
   'coach_clubs',
