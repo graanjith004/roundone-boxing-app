@@ -1671,6 +1671,7 @@ export const App: React.FC<AppProps> = ({
             onFastJoinClub={handleFastJoinClub}
             onJoinWaitlist={handleJoinWaitlist}
             onStartCoachClub={handleStartCoachClub}
+            onOpenTrain={() => handleSelectTab('train')}
           />
         )}
 

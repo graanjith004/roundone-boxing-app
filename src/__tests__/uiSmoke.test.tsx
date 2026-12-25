@@ -143,7 +143,7 @@ describe('UI render smoke tests', () => {
     expect(clubHtml).toContain('Limitless Boxing');
     expect(clubHtml).toContain('Coach Sanmitra');
     expect(clubHtml).toContain('Coach Bhuvanesh');
-    expect(clubHtml).toContain('clubs/limitless-boxing/01-basic-stance.mp4');
+    expect(clubHtml).not.toContain('clubs/limitless-boxing/01-basic-stance.mp4');
     expect(clubHtml).not.toContain('data-testid="club-search-input"');
     expect(clubHtml).not.toContain('SAMPLE');
     expect(clubHtml).not.toContain('Madras Boxing Club');

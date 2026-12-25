@@ -231,7 +231,11 @@ export function resolveAuthorizedTab(
 export function parseRequestedTabFromLocation(search: string, hash: string): AppTab | null {
   const params = new URLSearchParams(search);
   const raw = (params.get('tab') || hash.replace(/^#\/?/, '')).trim().toLowerCase();
+  const section = (params.get('section') || '').trim().toLowerCase();
   if (!raw) return null;
+  if (raw === 'club-videos' || ((raw === 'club' || raw === 'clubs') && section === 'videos')) {
+    return 'train';
+  }
   if (raw === 'box' || raw === 'live') return 'live';
   if (raw === 'club' || raw === 'clubs') return 'clubs';
   if (raw === 'coach-portal') return 'coach_club';

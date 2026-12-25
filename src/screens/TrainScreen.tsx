@@ -10,6 +10,7 @@ import {
   Timer,
 } from 'lucide-react';
 import { DrillsSection } from '../components/pilot/DrillsSection';
+import { ThirtyDayPlan } from '../components/pilot/ThirtyDayPlan';
 import { Stance, loadStance, saveStance } from '../live/reference';
 import { RoundReview } from '../types';
 import { AI_FEATURE_NAMES, Language, PROGRAMS_COPY } from '../lib/i18n';
@@ -45,6 +46,11 @@ import { formatRoundTimer } from '../live/audio';
 import { WorkoutScreen } from './WorkoutScreen';
 import { LiveCoachScreen } from './LiveCoachScreen';
 import type { StudentAccessDecision } from '../lib/studentAccess';
+import {
+  ClubPlanMediaDoc,
+  loadThirtyDayRealScores,
+  saveThirtyDayRealScore,
+} from '../lib/planMedia';
 import { PILOT_MODE } from '../config/pilot';
 import {
   DEFAULT_GEAR_MODE,
@@ -88,6 +94,8 @@ interface TrainScreenProps {
   /** Signed-in user id for isolating 30-day drill plan progress on device. */
   userId?: string | null;
   studentAccess?: StudentAccessDecision;
+  /** Per-club coach video overrides for days 1..30 (Part 6). */
+  clubPlanMedia?: Readonly<Record<number, ClubPlanMediaDoc | null | undefined>>;
 }
 
 const LEVEL_BADGE_STYLE: Record<
@@ -124,8 +132,25 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
   onChangeStance,
   userId = null,
   studentAccess,
+  clubPlanMedia,
 }) => {
   const [mode, setMode] = useState<TrainMode>(initialMode);
+  const [activeAiDay, setActiveAiDay] = useState<number | null>(null);
+  const [dayScores, setDayScores] = useState<Record<number, number>>(() =>
+    loadThirtyDayRealScores(userId),
+  );
+  useEffect(() => {
+    setDayScores(loadThirtyDayRealScores(userId));
+  }, [userId]);
+
+  const handleFinishLiveRoundInTrain = (review: RoundReview, startedAt?: string) => {
+    if (activeAiDay !== null && review.camera && typeof review.total_score === 'number') {
+      const updated = saveThirtyDayRealScore(activeAiDay, review.total_score, userId);
+      setDayScores(updated);
+      setActiveAiDay(null);
+    }
+    onFinishLiveRound(review, startedAt);
+  };
   const [localStance, setLocalStance] = useState<Stance>(() => stance ?? loadStance());
   useEffect(() => {
     if (stance) setLocalStance(stance);
@@ -541,6 +566,14 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
           onChangeStance={handleChangeStance}
           language={language}
           userId={userId}
+          studentAccess={studentAccess}
+          clubPlanMedia={clubPlanMedia}
+          dayScores={dayScores}
+          onStartAiForDay={(day) => {
+            setActiveAiDay(day.day);
+            setMode('live');
+          }}
+          onOpenClubs={onOpenClubs}
         />
       ) : mode === 'live' && (!studentAccess || studentAccess.canUseTrainWithAi) ? (
         <div style={{ margin: '0 -18px' }}>
@@ -553,7 +586,7 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
             userName={activeUserName}
             healthAccepted={isHealthAccepted}
             onAcceptHealth={handleAcceptHealth}
-            onFinishRound={onFinishLiveRound}
+            onFinishRound={handleFinishLiveRoundInTrain}
             onOpenPlans={onOpenPlans}
             onBackHome={onBackHome}
           />
@@ -567,6 +600,26 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
             highlightWarning={healthRequiredWarning}
             onAccept={handleAcceptHealth}
           />
+
+          {/* Main Train flow: 30-day plan with coach videos, GIF fallback, and 3 guided steps */}
+          {!selectedProgram && (
+            <div style={{ marginBottom: '16px' }}>
+              <ThirtyDayPlan
+                stance={activeStance}
+                onChangeStance={handleChangeStance}
+                language={language}
+                userId={userId}
+                studentAccess={studentAccess}
+                clubPlanMedia={clubPlanMedia}
+                dayScores={dayScores}
+                onStartAiForDay={(day) => {
+                  setActiveAiDay(day.day);
+                  setMode('live');
+                }}
+                onOpenClubs={onOpenClubs}
+              />
+            </div>
+          )}
 
           {!selectedProgram ? (
             /* Programs List Section */

@@ -34,12 +34,9 @@ import { CoachPublicProfileCard } from '../components/marketplace/CoachPublicPro
 import { FastJoinModal } from '../components/FastJoinModal';
 import {
   BoxingClub,
-  ClubMoveClip,
   ClubTrainingVideo,
-  ClubVideoCategory,
   LIMITLESS_BOXING_CLUB,
   LIMITLESS_BOXING_CLUB_ID,
-  getClubMoveSetDurationSec,
   resolveClubFrameUrl,
 } from '../data/clubs';
 import {
@@ -49,14 +46,12 @@ import {
   loadCompletedClubVideos,
   markClubVideoCompleted,
 } from '../lib/clubMembership';
-import { getEffectiveClubMoves } from '../lib/clubStore';
 import {
   CLUB_FULL_MESSAGE,
   formatFirestoreActionError,
   getYouTubeEmbedUrl,
 } from '../lib/firestoreStore';
 import { WorkoutRecord, saveWorkout } from '../lib/activity';
-import { CoachMovePlayer } from '../components/CoachMovePlayer';
 import { VerifiedBadge } from '../components/pilot/VerifiedBadge';
 import { ClubPageDetails } from '../components/pilot/ClubPageDetails';
 import { SoftTrimVideoPlayer } from '../components/pilot/SoftTrimVideoPlayer';
@@ -140,15 +135,9 @@ interface ClubsScreenProps {
   onJoinWaitlist?: (club: PublicClubDoc) => Promise<void>;
   /** Called when a coach finishes the 3-step club onboarding flow. */
   onStartCoachClub?: (payload: ClubOnboardingPayload) => Promise<void>;
+  /** Opens Train tab (Part 5: coach training videos moved out of Clubs into Train). */
+  onOpenTrain?: () => void;
 }
-
-const VIDEO_CATEGORIES: readonly (ClubVideoCategory | 'All')[] = [
-  'All',
-  'Technique',
-  'Defense',
-  'Footwork',
-  'Conditioning',
-];
 
 export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   membership,
@@ -179,6 +168,7 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   onFastJoinClub,
   onJoinWaitlist,
   onStartCoachClub,
+  onOpenTrain,
 }) => {
   // Normal users see ONLY active clubs (Limitless Boxing + approved pilot clubs + any active club they belong to).
   const accessibleClubs = useMemo(() => {
@@ -208,16 +198,13 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
 
   const isMember = membership?.clubId === currentClub.id || accessibleClubs.some((c) => c.id === currentClub.id && c.id !== LIMITLESS_BOXING_CLUB_ID);
 
-  // Player & tab state
-  const [subTab, setSubTab] = useState<MemberSubTab>('videos');
-  const [videoCategory, setVideoCategory] = useState<ClubVideoCategory | 'All'>('All');
+  // Player & tab state (Part 5: Clubs defaults to Club Info/bookings/fees/chat; coach videos live in Train)
+  const [subTab, setSubTab] = useState<MemberSubTab>('parts');
   const [activeVideo, setActiveVideo] = useState<ClubTrainingVideo | null>(null);
   const [videoPlaying, setVideoPlaying] = useState<boolean>(true);
   const [videoSlowMo, setVideoSlowMo] = useState<boolean>(false);
   const [videoMuted, setVideoMuted] = useState<boolean>(true);
   const [frameIdx, setFrameIdx] = useState<number>(0);
-  const [activeMoveIdx, setActiveMoveIdx] = useState<number>(0);
-  const [playAllMoves, setPlayAllMoves] = useState<boolean>(false);
   const [completedVideoIds, setCompletedVideoIds] = useState<string[]>(() => loadCompletedClubVideos());
   const [justLoggedBanner, setJustLoggedBanner] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
@@ -326,11 +313,6 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
     }
   };
 
-  const clubMoves = useMemo(
-    () => getEffectiveClubMoves(currentClub, { includeHidden: false }),
-    [currentClub],
-  );
-
   useEffect(() => {
     if (!activeVideo || activeVideo.videoClip || activeVideo.externalUrl || !videoPlaying || activeVideo.frames.length <= 1) {
       return;
@@ -356,33 +338,6 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   }, [activeVideo?.videoClip, activeVideo?.id, videoPlaying, videoSlowMo, videoMuted]);
 
   const videoStartedAtRef = useRef<string | null>(null);
-
-  const handleOpenVideo = (video: ClubTrainingVideo) => {
-    setActiveVideo(video);
-    setFrameIdx(0);
-    setVideoPlaying(true);
-    setVideoSlowMo(false);
-    setVideoMuted(true);
-    videoInteractedRef.current = false;
-    videoStartedAtRef.current = new Date().toISOString();
-    setJustLoggedBanner(null);
-  };
-
-  const handleCompleteMoveClip = (club: BoxingClub, move: ClubMoveClip) => {
-    const updated = markClubVideoCompleted(move.id);
-    setCompletedVideoIds(updated);
-    const saved = saveWorkout({
-      startedAt: new Date(Date.now() - Math.max(1000, Math.round(move.durationSec * 1000))).toISOString(),
-      segmentsDone: move.keyPoints.length || 1,
-      minutes: 1,
-      title: `${club.name}: ${move.name}`,
-      category: 'club_video',
-      clubId: club.id,
-    });
-    onWorkoutSaved?.(saved);
-    onActivityLogged?.();
-    setJustLoggedBanner(`Logged "${move.name}" (${move.durationSec.toFixed(1)}s) to your streak!`);
-  };
 
   const handleCompleteVideo = (club: BoxingClub, video: ClubTrainingVideo) => {
     const updated = markClubVideoCompleted(video.id);
@@ -825,9 +780,6 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
   // =========================================================================
   // 2. SINGLE CLUB PAGE (Limitless Boxing or Coach-Invited Club)
   // =========================================================================
-  const visibleVideos = currentClub.trainingVideos.filter(
-    (v) => videoCategory === 'All' || v.category === videoCategory,
-  );
   const activePlan =
     currentClub.membershipPlans.find((p) => p.id === selectedPlanId) ??
     currentClub.membershipPlans.find((p) => p.recommended) ??
@@ -1809,7 +1761,13 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
           role="tab"
           aria-selected={subTab === 'videos'}
           data-testid="your-club-tab-videos"
-          onClick={() => setSubTab('videos')}
+          onClick={() => {
+            if (onOpenTrain) {
+              onOpenTrain();
+            } else {
+              setSubTab('videos');
+            }
+          }}
           style={{
             minHeight: '36px',
             borderRadius: '10px',
@@ -1852,175 +1810,47 @@ export const ClubsScreen: React.FC<ClubsScreenProps> = ({
         </button>
       </div>
 
-      {/* Videos Tab */}
+      {/* Videos Tab (Part 5: coach training videos moved to Train) */}
       {subTab === 'videos' && (
-        <div data-testid="club-training-videos-list">
-          {currentClub.moveSet && clubMoves.length > 0 && (
-            <section
-              data-testid="club-moveset-section"
-              style={{ marginBottom: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                <div>
-                  <div style={{ fontSize: '11px', fontWeight: 800, color: '#2557ff', letterSpacing: '0.04em' }}>
-                    COACH MOVE SET &bull; {getClubMoveSetDurationSec(clubMoves)}s REEL
-                  </div>
-                  <h2 style={{ margin: '2px 0 0 0', fontSize: '17px', fontWeight: 900, color: '#111318' }}>
-                    {currentClub.moveSet.title}
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveMoveIdx(0);
-                    setPlayAllMoves((prev) => !prev);
-                  }}
-                  data-testid="club-play-full-moveset-btn"
-                  style={{
-                    minHeight: '34px',
-                    padding: '5px 12px',
-                    borderRadius: '999px',
-                    border: 'none',
-                    backgroundColor: playAllMoves ? '#16a34a' : '#2557ff',
-                    color: '#ffffff',
-                    fontSize: '11px',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                  }}
-                >
-                  <Play size={12} fill="#ffffff" />
-                  {playAllMoves ? 'Playing All' : 'Play 30s Set'}
-                </button>
-              </div>
-
-              {justLoggedBanner && (
-                <div
-                  data-testid="club-moveset-logged-banner"
-                  style={{
-                    backgroundColor: '#ecfdf5',
-                    border: '1px solid #a7f3d0',
-                    borderRadius: '12px',
-                    padding: '9px 12px',
-                    fontSize: '12px',
-                    fontWeight: 800,
-                    color: '#15803d',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  <CheckCircle2 size={15} />
-                  <span>{justLoggedBanner}</span>
-                </div>
-              )}
-
-              <CoachMovePlayer
-                moves={clubMoves}
-                activeIndex={activeMoveIdx}
-                onChangeIndex={(idx) => setActiveMoveIdx(idx)}
-                playAllMode={playAllMoves}
-                onTogglePlayAll={setPlayAllMoves}
-                coachLabel={currentClub.moveSet.coachName}
-                completedIds={completedVideoIds}
-                onComplete={(move) => handleCompleteMoveClip(currentClub, move)}
-              />
-            </section>
-          )}
-
-          {/* Category Filter + Coach Videos */}
-          <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '8px', marginBottom: '10px' }}>
-            {VIDEO_CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setVideoCategory(cat)}
-                style={{
-                  minHeight: '30px',
-                  padding: '4px 11px',
-                  borderRadius: '999px',
-                  border: videoCategory === cat ? 'none' : '1px solid #e2e8f0',
-                  backgroundColor: videoCategory === cat ? '#111318' : '#ffffff',
-                  color: videoCategory === cat ? '#ffffff' : '#64748b',
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {cat}
-              </button>
-            ))}
+        <div
+          data-testid="club-videos-moved-card"
+          style={{
+            backgroundColor: '#ffffff',
+            border: '1px solid #dbe4ff',
+            borderRadius: '18px',
+            padding: '18px 16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+            boxShadow: '0 6px 18px rgba(37, 87, 255, 0.06)',
+          }}
+        >
+          <div style={{ fontSize: '15px', fontWeight: 900, color: '#111318' }}>
+            Coach training videos moved to Train
           </div>
-
-          {visibleVideos.length === 0 ? (
-            <div
+          <p style={{ margin: 0, fontSize: '13px', color: '#475569', lineHeight: 1.45 }}>
+            Watch your coach&apos;s videos inside the 30-day plan in the Train tab. Clubs now keeps club info, joining, bookings, fees, and chat.
+          </p>
+          {onOpenTrain && (
+            <button
+              type="button"
+              data-testid="club-videos-open-train-btn"
+              onClick={onOpenTrain}
               style={{
-                backgroundColor: '#ffffff',
-                border: '1px solid #eceff5',
-                borderRadius: '16px',
-                padding: '16px',
-                fontSize: '12px',
-                color: '#64748b',
+                alignSelf: 'flex-start',
+                minHeight: '42px',
+                padding: '0 16px',
+                borderRadius: '12px',
+                border: 'none',
+                backgroundColor: '#2557ff',
+                color: '#ffffff',
+                fontSize: '13px',
+                fontWeight: 800,
+                cursor: 'pointer',
               }}
             >
-              No videos in this category yet.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              {visibleVideos.map((vid) => {
-                const done = completedVideoIds.includes(vid.id);
-                return (
-                  <button
-                    key={vid.id}
-                    type="button"
-                    onClick={() => handleOpenVideo(vid)}
-                    data-testid={`club-video-card-${vid.id}`}
-                    style={{
-                      width: '100%',
-                      textAlign: 'left',
-                      backgroundColor: '#ffffff',
-                      border: done ? '1.5px solid #86efac' : '1px solid #eceff5',
-                      borderRadius: '18px',
-                      padding: '12px 14px',
-                      boxShadow: '0 6px 16px rgba(15, 23, 42, 0.04)',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '10px',
-                    }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px' }}>
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 800,
-                            color: '#2557ff',
-                            backgroundColor: '#eef2ff',
-                            padding: '2px 7px',
-                            borderRadius: '999px',
-                          }}
-                        >
-                          {vid.category}
-                        </span>
-                        <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
-                          {vid.level} &bull; {vid.durationMin} min
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '14px', fontWeight: 900, color: '#111318' }}>
-                        {vid.title}
-                      </div>
-                    </div>
-                    <Play size={16} color="#2557ff" style={{ flexShrink: 0 }} />
-                  </button>
-                );
-              })}
-            </div>
+              Open Train
+            </button>
           )}
         </div>
       )}

@@ -4,6 +4,9 @@ import { FREE_DRILLS, FreeDrill, getDrillSteps, getDrillTransform } from '../../
 import type { Language } from '../../lib/i18n';
 import { resolvePublicUrl } from '../../data/workouts';
 import type { Stance } from '../../live/reference';
+import type { ThirtyDayPlanDay } from '../../data/thirtyDayPlan';
+import type { ClubPlanMediaDoc } from '../../lib/planMedia';
+import type { StudentAccessDecision } from '../../lib/studentAccess';
 import { RoundTimer } from './RoundTimer';
 import { ThirtyDayPlan } from './ThirtyDayPlan';
 
@@ -15,6 +18,11 @@ interface DrillsSectionProps {
   /** Frame interval for the looping animation; tests pass a large value. */
   frameMs?: number;
   timerTickMs?: number;
+  studentAccess?: StudentAccessDecision;
+  clubPlanMedia?: Readonly<Record<number, ClubPlanMediaDoc | null | undefined>>;
+  dayScores?: Readonly<Record<number, number>>;
+  onStartAiForDay?: (day: ThirtyDayPlanDay) => void;
+  onOpenClubs?: () => void;
 }
 
 const DrillAnimation: React.FC<{ drill: FreeDrill; stance: Stance; frameMs: number }> = ({ drill, stance, frameMs }) => {
@@ -49,6 +57,11 @@ export const DrillsSection: React.FC<DrillsSectionProps> = ({
   userId = null,
   frameMs = 700,
   timerTickMs,
+  studentAccess,
+  clubPlanMedia,
+  dayScores,
+  onStartAiForDay,
+  onOpenClubs,
 }) => {
   const [localStance, setLocalStance] = useState<Stance>(stance);
   useEffect(() => {
@@ -72,6 +85,11 @@ export const DrillsSection: React.FC<DrillsSectionProps> = ({
         userId={userId}
         frameMs={frameMs}
         timerTickMs={timerTickMs}
+        studentAccess={studentAccess}
+        clubPlanMedia={clubPlanMedia}
+        dayScores={dayScores}
+        onStartAiForDay={onStartAiForDay}
+        onOpenClubs={onOpenClubs}
       />
 
       <div style={{ fontSize: '14px', color: '#475569', lineHeight: 1.45 }}>

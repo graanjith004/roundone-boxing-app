@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Calendar, CheckCircle2, Play, RotateCcw, Timer } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Calendar, Camera, CheckCircle2, Lock, Play, RotateCcw, Timer } from 'lucide-react';
 import { MOVE_LIBRARY } from '../../data/moveLibrary';
 import {
   THIRTY_DAY_PLAN,
@@ -14,7 +14,14 @@ import {
 } from '../../data/thirtyDayPlan';
 import { resolvePublicUrl } from '../../data/workouts';
 import { FREE_DRILLS, getDrillTransform } from '../../lib/drills';
-import { Language, THIRTY_DAY_COPY } from '../../lib/i18n';
+import { AI_FEATURE_NAMES, Language, THIRTY_DAY_COPY } from '../../lib/i18n';
+import {
+  ClubPlanMediaDoc,
+  buildYouTubeEmbedUrl,
+  isDayAiScorable,
+  resolveCoachVideoForDay,
+} from '../../lib/planMedia';
+import type { StudentAccessDecision } from '../../lib/studentAccess';
 import {
   TOTAL_PLAN_DAYS,
   ThirtyDayProgress,
@@ -26,6 +33,7 @@ import {
   resetThirtyDayProgress,
 } from '../../lib/thirtyDayProgress';
 import { Stance, saveStance } from '../../live/reference';
+import { GuidedPointer, GuidedStepHeader, scrollElementIntoViewSafe } from '../GuidedStepRing';
 import { RoundTimer } from './RoundTimer';
 
 interface ThirtyDayPlanProps {
@@ -36,6 +44,18 @@ interface ThirtyDayPlanProps {
   /** Frame interval for the looping animation; tests pass a large value. */
   frameMs?: number;
   timerTickMs?: number;
+  /** Unified student access decision (Part 4). */
+  studentAccess?: StudentAccessDecision;
+  /** Per-club coach video overrides for days 1..30 (Part 6). */
+  clubPlanMedia?: Readonly<Record<number, ClubPlanMediaDoc | null | undefined>>;
+  /** Real camera AI scores measured for each day (never invented). */
+  dayScores?: Readonly<Record<number, number>>;
+  /** Opens Train with AI for the given day after Step 2 is completed. */
+  onStartAiForDay?: (day: ThirtyDayPlanDay) => void;
+  /** Optional Clubs navigation for expired trial recovery card. */
+  onOpenClubs?: () => void;
+  /** Optional starting view (defaults to 'card'). */
+  initialView?: 'card' | 'overview' | 'day';
 }
 
 function usePrefersReducedMotion(): boolean {
@@ -214,14 +234,25 @@ export const ThirtyDayPlan: React.FC<ThirtyDayPlanProps> = ({
   userId = null,
   frameMs = 700,
   timerTickMs,
+  studentAccess,
+  clubPlanMedia,
+  dayScores,
+  onStartAiForDay,
+  onOpenClubs,
+  initialView = 'card',
 }) => {
   const copy = THIRTY_DAY_COPY[language];
   const [progress, setProgress] = useState<ThirtyDayProgress>(() => loadThirtyDayProgress(userId));
-  const [view, setView] = useState<'card' | 'overview' | 'day'>('card');
+  const [view, setView] = useState<'card' | 'overview' | 'day'>(initialView);
   const [selectedDayNum, setSelectedDayNum] = useState<number>(() => getNextPlanDay(loadThirtyDayProgress(userId)));
   const [timerOpen, setTimerOpen] = useState<boolean>(false);
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [justCompletedDay, setJustCompletedDay] = useState<number | null>(null);
+  const [watchedCoach, setWatchedCoach] = useState<boolean>(false);
+  const [practiceDone, setPracticeDone] = useState<boolean>(false);
+  const [videoFailed, setVideoFailed] = useState<boolean>(false);
+  const step2Ref = useRef<HTMLDivElement | null>(null);
+  const step3Ref = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const loaded = loadThirtyDayProgress(userId);
@@ -229,7 +260,16 @@ export const ThirtyDayPlan: React.FC<ThirtyDayPlanProps> = ({
     setSelectedDayNum(getNextPlanDay(loaded));
     setTimerOpen(false);
     setJustCompletedDay(null);
+    setWatchedCoach(false);
+    setPracticeDone(false);
+    setVideoFailed(false);
   }, [userId]);
+
+  useEffect(() => {
+    setVideoFailed(false);
+    setWatchedCoach(false);
+    setPracticeDone(false);
+  }, [selectedDayNum]);
 
   const completedCount = progress.completedDays.length;
   const planComplete = isThirtyDayPlanComplete(progress);
@@ -246,6 +286,10 @@ export const ThirtyDayPlan: React.FC<ThirtyDayPlanProps> = ({
     const updated = markThirtyDayCompleted(dayNumber, userId);
     setProgress(updated);
     setJustCompletedDay(dayNumber);
+    setWatchedCoach(true);
+    setPracticeDone(true);
+    setTimerOpen(false);
+    scrollElementIntoViewSafe(step3Ref.current);
   };
 
   const handleConfirmReset = () => {
@@ -722,171 +766,543 @@ export const ThirtyDayPlan: React.FC<ThirtyDayPlanProps> = ({
         </button>
       </div>
 
-      {/* Looping demo (only current day's pictures; respects prefers-reduced-motion) */}
-      <DayDemoPlayer day={day} stance={stance} frameMs={frameMs} language={language} />
+      {/* STEP 1: Watch the coach (coach video if allowed & present, otherwise GIF; video error falls back to GIF) */}
+      {(() => {
+        const canWatchVideos = studentAccess ? studentAccess.canWatchCoachVideos : true;
+        const videoClubId = studentAccess ? studentAccess.coachVideoClubId : 'limitless-boxing';
+        const coachVideo = resolveCoachVideoForDay({
+          day: day.day,
+          canWatchCoachVideos: canWatchVideos,
+          coachVideoClubId: videoClubId,
+          clubPlanMedia,
+        });
+        const showCoachVideo = Boolean(coachVideo) && !videoFailed;
+        const youtubeEmbedUrl =
+          showCoachVideo && coachVideo?.sourceType === 'youtube'
+            ? buildYouTubeEmbedUrl(coachVideo.youtubeUrl, coachVideo.startSec, coachVideo.endSec)
+            : null;
+        const directVideoSrc =
+          showCoachVideo && coachVideo && coachVideo.sourceType !== 'youtube' && coachVideo.videoUrl
+            ? coachVideo.videoUrl.startsWith('http://') || coachVideo.videoUrl.startsWith('https://')
+              ? coachVideo.videoUrl
+              : resolvePublicUrl(coachVideo.videoUrl)
+            : null;
+        const hasPlayableCoachVideo = Boolean(youtubeEmbedUrl || directVideoSrc);
+        const step2Finished = practiceDone || dayDone;
+        const activeDayStep: 1 | 2 | 3 = !watchedCoach && !step2Finished ? 1 : !step2Finished ? 2 : 3;
+        const aiScorable = isDayAiScorable(day);
+        const canUseAi = studentAccess ? studentAccess.canUseTrainWithAi : true;
+        const realScore = dayScores?.[day.day];
 
-      {/* Warm-up / moves / cool-down summary */}
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '6px',
-          backgroundColor: '#f8fafc',
-          borderRadius: '12px',
-          padding: '12px',
-          fontSize: '14px',
-          color: '#334155',
-        }}
-      >
-        {warmupDrill && (
-          <div>
-            <strong>{copy.warmupLabel}:</strong> {warmupDrill.name}
-          </div>
-        )}
-        {day.moves.length > 0 && (
-          <div>
-            <strong>{copy.movesLabel}:</strong>{' '}
-            {day.moves.map((id) => (language === 'ta' ? MOVE_LIBRARY[id].nameTa : MOVE_LIBRARY[id].name)).join(' → ')}
-          </div>
-        )}
-        {cooldownDrills.length > 0 && (
-          <div>
-            <strong>{copy.cooldownLabel}:</strong> {cooldownDrills.map((d) => d.name).join(', ')}
-          </div>
-        )}
-      </div>
+        return (
+          <>
+            <div
+              data-testid="day-step-1-watch"
+              className={activeDayStep === 1 ? 'guided-ring-active' : undefined}
+              style={{
+                borderRadius: '16px',
+                border: watchedCoach || step2Finished ? '1.5px solid #86efac' : '1.5px solid #e2e8f0',
+                padding: '12px',
+                backgroundColor: '#ffffff',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              {activeDayStep === 1 && (
+                <GuidedPointer label="Watch first" testId="day-pointer-step-1" />
+              )}
+              <GuidedStepHeader
+                stepNumber={1}
+                label="Step 1 · Watch the coach"
+                done={watchedCoach || step2Finished}
+                active={activeDayStep === 1}
+              />
 
-      {/* Steps */}
-      <div>
-        <h3 style={{ margin: '0 0 8px 0', fontSize: '16px', fontWeight: 900, color: '#111318' }}>
-          {copy.stepsHeading}
-        </h3>
-        <ol
-          data-testid="thirty-day-steps"
-          style={{ margin: 0, paddingLeft: '20px', fontSize: '14px', color: '#1e293b', lineHeight: 1.55 }}
-        >
-          {steps.map((step, i) => (
-            <li key={i} style={{ marginBottom: '6px' }}>
-              {step}
-            </li>
-          ))}
-        </ol>
-      </div>
+              {hasPlayableCoachVideo && coachVideo ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {youtubeEmbedUrl ? (
+                    <div
+                      style={{
+                        width: '100%',
+                        aspectRatio: '16 / 9',
+                        borderRadius: '14px',
+                        overflow: 'hidden',
+                        backgroundColor: '#0f172a',
+                      }}
+                    >
+                      <iframe
+                        src={youtubeEmbedUrl}
+                        title={coachVideo.title}
+                        data-testid="day-coach-youtube-player"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                        style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        width: '100%',
+                        aspectRatio: '16 / 9',
+                        borderRadius: '14px',
+                        overflow: 'hidden',
+                        backgroundColor: '#0f172a',
+                      }}
+                    >
+                      <video
+                        src={directVideoSrc ?? undefined}
+                        poster={
+                          coachVideo.posterUrl
+                            ? coachVideo.posterUrl.startsWith('http')
+                              ? coachVideo.posterUrl
+                              : resolvePublicUrl(coachVideo.posterUrl)
+                            : undefined
+                        }
+                        controls
+                        playsInline
+                        loop
+                        data-testid="day-coach-video-player"
+                        onError={() => setVideoFailed(true)}
+                        onPlay={() => setWatchedCoach(true)}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                          display: 'block',
+                          transform: 'none',
+                        }}
+                      />
+                    </div>
+                  )}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                      flexWrap: 'wrap',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      color: '#334155',
+                    }}
+                  >
+                    <span>
+                      {coachVideo.title}
+                      {coachVideo.coachName ? ` · ${coachVideo.coachName}` : ''}
+                    </span>
+                    {stance === 'southpaw' && (
+                      <span
+                        data-testid="coach-orthodox-notice"
+                        style={{
+                          backgroundColor: '#eef2ff',
+                          color: '#1e40af',
+                          borderRadius: '999px',
+                          padding: '3px 9px',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                        }}
+                      >
+                        Coach shown in orthodox
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <DayDemoPlayer day={day} stance={stance} frameMs={frameMs} language={language} />
+              )}
 
-      {/* Common mistake */}
-      <div
-        data-testid="thirty-day-common-mistake"
-        style={{
-          backgroundColor: '#fff7ed',
-          border: '1px solid #fed7aa',
-          borderRadius: '12px',
-          padding: '12px',
-          fontSize: '14px',
-          color: '#7c2d12',
-          lineHeight: 1.5,
-        }}
-      >
-        <strong style={{ display: 'block', marginBottom: '2px' }}>{copy.commonMistakeHeading}</strong>
-        {mistake}
-      </div>
+              {activeDayStep === 1 && (
+                <button
+                  type="button"
+                  data-testid="day-step-1-done-btn"
+                  onClick={() => {
+                    setWatchedCoach(true);
+                    scrollElementIntoViewSafe(step2Ref.current);
+                  }}
+                  style={{
+                    minHeight: '42px',
+                    borderRadius: '12px',
+                    border: 'none',
+                    backgroundColor: '#2557ff',
+                    color: '#ffffff',
+                    fontSize: '14px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Next: Practise with the guide
+                </button>
+              )}
+            </div>
 
-      {/* Optional Southpaw tip */}
-      {southpawTip && (
-        <div
-          data-testid="thirty-day-southpaw-tip"
-          style={{
-            backgroundColor: '#eef2ff',
-            border: '1px solid #c7d2fe',
-            borderRadius: '12px',
-            padding: '12px',
-            fontSize: '14px',
-            color: '#1e3a8a',
-            lineHeight: 1.5,
-          }}
-        >
-          <strong style={{ display: 'block', marginBottom: '2px' }}>{copy.southpawTipHeading}</strong>
-          {southpawTip}
-        </div>
-      )}
+            {/* STEP 2: Practise with the guide */}
+            <div
+              ref={step2Ref}
+              data-testid="day-step-2-practice"
+              className={activeDayStep === 2 ? 'guided-ring-active' : undefined}
+              style={{
+                borderRadius: '16px',
+                border: step2Finished ? '1.5px solid #86efac' : '1.5px solid #e2e8f0',
+                padding: '12px',
+                backgroundColor: '#ffffff',
+                opacity: activeDayStep === 1 ? 0.7 : 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px',
+              }}
+            >
+              {activeDayStep === 2 && (
+                <GuidedPointer label="Now practise" testId="day-pointer-step-2" />
+              )}
+              <GuidedStepHeader
+                stepNumber={2}
+                label="Step 2 · Practise with the guide"
+                done={step2Finished}
+                active={activeDayStep === 2}
+              />
 
-      {justCompletedDay === day.day && (
-        <div
-          data-testid="thirty-day-completed-banner"
-          style={{
-            backgroundColor: '#ecfdf5',
-            border: '1px solid #86efac',
-            borderRadius: '12px',
-            padding: '12px',
-            fontSize: '14px',
-            fontWeight: 800,
-            color: '#15803d',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <CheckCircle2 size={18} />
-          {copy.completedToast(day.day)}
-        </div>
-      )}
+              {/* Warm-up / moves / cool-down summary */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                  backgroundColor: '#f8fafc',
+                  borderRadius: '12px',
+                  padding: '12px',
+                  fontSize: '14px',
+                  color: '#334155',
+                }}
+              >
+                {warmupDrill && (
+                  <div>
+                    <strong>{copy.warmupLabel}:</strong> {warmupDrill.name}
+                  </div>
+                )}
+                {day.moves.length > 0 && (
+                  <div>
+                    <strong>{copy.movesLabel}:</strong>{' '}
+                    {day.moves.map((id) => (language === 'ta' ? MOVE_LIBRARY[id].nameTa : MOVE_LIBRARY[id].name)).join(' → ')}
+                  </div>
+                )}
+                {cooldownDrills.length > 0 && (
+                  <div>
+                    <strong>{copy.cooldownLabel}:</strong> {cooldownDrills.map((d) => d.name).join(', ')}
+                  </div>
+                )}
+              </div>
 
-      {/* Action: Start day N (RoundTimer) OR Mark done (recovery day) */}
-      {day.isRecovery ? (
-        <button
-          type="button"
-          data-testid="thirty-day-mark-done-btn"
-          onClick={() => handleCompleteDay(day.day)}
-          style={{
-            minHeight: '48px',
-            borderRadius: '12px',
-            border: 'none',
-            backgroundColor: dayDone ? '#16a34a' : '#2557ff',
-            color: '#ffffff',
-            fontSize: '15px',
-            fontWeight: 900,
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-          }}
-        >
-          <CheckCircle2 size={18} />
-          {dayDone ? copy.completedBadge : copy.markDoneBtn}
-        </button>
-      ) : timerOpen && day.timerPreset ? (
-        <RoundTimer
-          key={`day-${day.day}`}
-          title={`Day ${day.day} · ${getDayTitle(day, language)}`}
-          initialConfig={day.timerPreset}
-          tickMs={timerTickMs}
-          onComplete={() => handleCompleteDay(day.day)}
-          onClose={() => setTimerOpen(false)}
-        />
-      ) : (
-        <button
-          type="button"
-          data-testid="thirty-day-start-day-btn"
-          onClick={() => setTimerOpen(true)}
-          style={{
-            minHeight: '48px',
-            borderRadius: '12px',
-            border: 'none',
-            backgroundColor: '#2557ff',
-            color: '#ffffff',
-            fontSize: '15px',
-            fontWeight: 900,
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-          }}
-        >
-          <Timer size={18} />
-          {copy.startDayBtn(day.day)}
-        </button>
-      )}
+              {/* Steps */}
+              <div>
+                <h3 style={{ margin: '0 0 8px 0', fontSize: '16px', fontWeight: 900, color: '#111318' }}>
+                  {copy.stepsHeading}
+                </h3>
+                <ol
+                  data-testid="thirty-day-steps"
+                  style={{ margin: 0, paddingLeft: '20px', fontSize: '14px', color: '#1e293b', lineHeight: 1.55 }}
+                >
+                  {steps.map((step, i) => (
+                    <li key={i} style={{ marginBottom: '6px' }}>
+                      {step}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              {/* Common mistake */}
+              <div
+                data-testid="thirty-day-common-mistake"
+                style={{
+                  backgroundColor: '#fff7ed',
+                  border: '1px solid #fed7aa',
+                  borderRadius: '12px',
+                  padding: '12px',
+                  fontSize: '14px',
+                  color: '#7c2d12',
+                  lineHeight: 1.5,
+                }}
+              >
+                <strong style={{ display: 'block', marginBottom: '2px' }}>{copy.commonMistakeHeading}</strong>
+                {mistake}
+              </div>
+
+              {/* Optional Southpaw tip */}
+              {southpawTip && (
+                <div
+                  data-testid="thirty-day-southpaw-tip"
+                  style={{
+                    backgroundColor: '#eef2ff',
+                    border: '1px solid #c7d2fe',
+                    borderRadius: '12px',
+                    padding: '12px',
+                    fontSize: '14px',
+                    color: '#1e3a8a',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <strong style={{ display: 'block', marginBottom: '2px' }}>{copy.southpawTipHeading}</strong>
+                  {southpawTip}
+                </div>
+              )}
+
+              {justCompletedDay === day.day && (
+                <div
+                  data-testid="thirty-day-completed-banner"
+                  style={{
+                    backgroundColor: '#ecfdf5',
+                    border: '1px solid #86efac',
+                    borderRadius: '12px',
+                    padding: '12px',
+                    fontSize: '14px',
+                    fontWeight: 800,
+                    color: '#15803d',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <CheckCircle2 size={18} />
+                  {copy.completedToast(day.day)}
+                </div>
+              )}
+
+              {/* Action: Start day N (RoundTimer) OR Mark done (recovery day) */}
+              {day.isRecovery ? (
+                <button
+                  type="button"
+                  data-testid="thirty-day-mark-done-btn"
+                  onClick={() => handleCompleteDay(day.day)}
+                  style={{
+                    minHeight: '48px',
+                    borderRadius: '12px',
+                    border: 'none',
+                    backgroundColor: dayDone ? '#16a34a' : '#2557ff',
+                    color: '#ffffff',
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <CheckCircle2 size={18} />
+                  {dayDone ? copy.completedBadge : copy.markDoneBtn}
+                </button>
+              ) : timerOpen && day.timerPreset ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <RoundTimer
+                    key={`day-${day.day}`}
+                    title={`Day ${day.day} · ${getDayTitle(day, language)}`}
+                    initialConfig={day.timerPreset}
+                    tickMs={timerTickMs}
+                    onComplete={() => handleCompleteDay(day.day)}
+                    onClose={() => setTimerOpen(false)}
+                  />
+                  <button
+                    type="button"
+                    data-testid="thirty-day-finish-practice-btn"
+                    onClick={() => handleCompleteDay(day.day)}
+                    style={{
+                      minHeight: '42px',
+                      borderRadius: '10px',
+                      border: '1px solid #86efac',
+                      backgroundColor: '#f0fdf4',
+                      color: '#15803d',
+                      fontSize: '13px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    I finished practising · Unlock Step 3
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="thirty-day-start-day-btn"
+                  onClick={() => {
+                    setWatchedCoach(true);
+                    setTimerOpen(true);
+                  }}
+                  style={{
+                    minHeight: '48px',
+                    borderRadius: '12px',
+                    border: 'none',
+                    backgroundColor: '#2557ff',
+                    color: '#ffffff',
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <Timer size={18} />
+                  {copy.startDayBtn(day.day)}
+                </button>
+              )}
+            </div>
+
+            {/* STEP 3: Train with AI (locked until Step 2 is finished) */}
+            <div
+              ref={step3Ref}
+              data-testid="day-step-3-ai"
+              data-locked={!step2Finished ? 'true' : 'false'}
+              className={
+                step2Finished && aiScorable && canUseAi && typeof realScore !== 'number'
+                  ? 'guided-ring-active'
+                  : undefined
+              }
+              style={{
+                borderRadius: '16px',
+                border:
+                  typeof realScore === 'number'
+                    ? '1.5px solid #86efac'
+                    : step2Finished && aiScorable && canUseAi
+                      ? '2px solid #2557ff'
+                      : '1.5px solid #e2e8f0',
+                padding: '12px',
+                backgroundColor: '#ffffff',
+                opacity: step2Finished ? 1 : 0.5,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              {step2Finished && aiScorable && canUseAi && typeof realScore !== 'number' && (
+                <GuidedPointer
+                  label={`Now ${AI_FEATURE_NAMES.en.featureName}`}
+                  testId="day-pointer-step-3"
+                />
+              )}
+              <GuidedStepHeader
+                stepNumber={3}
+                label={`Step 3 · ${AI_FEATURE_NAMES.en.featureName}`}
+                done={typeof realScore === 'number' || (step2Finished && !aiScorable)}
+                active={step2Finished && aiScorable && canUseAi && typeof realScore !== 'number'}
+              />
+
+              {!step2Finished ? (
+                <div
+                  data-testid="day-step-3-locked-msg"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    color: '#64748b',
+                  }}
+                >
+                  <Lock size={15} />
+                  <span>Finish Step 2 first to unlock {AI_FEATURE_NAMES.en.featureName}.</span>
+                </div>
+              ) : !aiScorable ? (
+                <div
+                  data-testid="day-ai-not-available"
+                  style={{
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    color: '#475569',
+                    backgroundColor: '#f8fafc',
+                    borderRadius: '10px',
+                    padding: '10px 12px',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  AI scoring is not available for this move yet. Your day is complete without a score.
+                </div>
+              ) : !canUseAi ? (
+                <div
+                  data-testid="day-ai-hidden-card"
+                  style={{
+                    fontSize: '13px',
+                    color: '#475569',
+                    backgroundColor: '#f8fafc',
+                    borderRadius: '10px',
+                    padding: '10px 12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                  }}
+                >
+                  <span style={{ fontWeight: 700, color: '#111318' }}>
+                    {studentAccess?.hiddenAiRecoveryMessage}
+                  </span>
+                  {onOpenClubs && (
+                    <button
+                      type="button"
+                      onClick={onOpenClubs}
+                      style={{
+                        alignSelf: 'flex-start',
+                        minHeight: '34px',
+                        padding: '0 12px',
+                        borderRadius: '999px',
+                        border: 'none',
+                        backgroundColor: '#2557ff',
+                        color: '#ffffff',
+                        fontSize: '12px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      View clubs
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {typeof realScore === 'number' && (
+                    <div
+                      data-testid="day-real-score"
+                      style={{
+                        backgroundColor: '#ecfdf5',
+                        border: '1px solid #86efac',
+                        color: '#15803d',
+                        borderRadius: '12px',
+                        padding: '10px 12px',
+                        fontSize: '14px',
+                        fontWeight: 900,
+                      }}
+                    >
+                      Day {day.day} AI score: {realScore} / 100
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="day-step-3-start-ai-btn"
+                    onClick={() => onStartAiForDay?.(day)}
+                    style={{
+                      minHeight: '46px',
+                      borderRadius: '12px',
+                      border: 'none',
+                      backgroundColor: '#111318',
+                      color: '#ffffff',
+                      fontSize: '15px',
+                      fontWeight: 900,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <Camera size={17} />
+                    {typeof realScore === 'number'
+                      ? `Retry ${AI_FEATURE_NAMES.en.featureName}`
+                      : `Start ${AI_FEATURE_NAMES.en.featureName}`}
+                  </button>
+                </>
+              )}
+            </div>
+          </>
+        );
+      })()}
     </section>
   );
 };
