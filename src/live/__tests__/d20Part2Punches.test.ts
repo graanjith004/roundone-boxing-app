@@ -96,6 +96,7 @@ describe('d20 Part 2: PunchMachine & FormEngine honest punch counting', () => {
       expect(sum.cross_count).toBe(0);
       expect(sum.hook_count).toBe(0);
       expect(sum.uppercut_count).toBe(0);
+      expect(sum.avg_form_score).toBeNull();
     }
   });
 
@@ -106,6 +107,7 @@ describe('d20 Part 2: PunchMachine & FormEngine honest punch counting', () => {
     }
     const sum = engine.summary();
     expect(sum.jab_count + sum.cross_count + sum.hook_count + sum.uppercut_count).toBe(0);
+    expect(sum.avg_form_score).toBeNull();
   });
 
   it('counts 0 punches when touching face, fixing glasses, or scratching slowly for 60 seconds', () => {
@@ -122,6 +124,7 @@ describe('d20 Part 2: PunchMachine & FormEngine honest punch counting', () => {
     }
     const sum = engine.summary();
     expect(sum.jab_count + sum.cross_count + sum.hook_count + sum.uppercut_count).toBe(0);
+    expect(sum.avg_form_score).toBeNull();
   });
 
   it('counts 0 punches when walking in and out of view for 60 seconds', () => {
@@ -136,6 +139,7 @@ describe('d20 Part 2: PunchMachine & FormEngine honest punch counting', () => {
     }
     const sum = engine.summary();
     expect(sum.jab_count + sum.cross_count + sum.hook_count + sum.uppercut_count).toBe(0);
+    expect(sum.avg_form_score).toBeNull();
   });
 
   it('counts 9 to 11 jabs and 9 to 11 crosses in a 60-second round at 45 degrees (both stances)', () => {
@@ -172,6 +176,8 @@ describe('d20 Part 2: PunchMachine & FormEngine honest punch counting', () => {
       expect(sum.jab_count).toBeLessThanOrEqual(11);
       expect(sum.cross_count).toBeGreaterThanOrEqual(9);
       expect(sum.cross_count).toBeLessThanOrEqual(11);
+      expect(sum.avg_form_score).not.toBeNull();
+      expect(sum.avg_form_score!).toBeGreaterThan(0);
     }
   });
 

@@ -1,6 +1,7 @@
 import { LandmarkList, POSE_INDEX as P } from './types';
 import { calculateAngle } from './detectors';
 import { PunchMachine, dist2d } from './punchMachine';
+import { computeHonestScore } from './scorer';
 import {
   CALIBRATION,
   CUE_BELOW,
@@ -8,8 +9,8 @@ import {
   REFERENCE,
   REFERENCE_SOURCE,
   Range,
+  SCORER_CONFIG,
   Stance,
-  WEIGHTS,
 } from './reference';
 
 /* ---------- helpers ---------- */
@@ -243,8 +244,10 @@ export interface PunchResult {
 }
 
 export interface FormSnapshot {
-  /** Overall 0-100 training-estimate score (smoothed). */
-  score: number;
+  /** Overall 0-100 honest score, or null until 5 valid punches are counted. */
+  score: number | null;
+  /** Helper prompt shown before 5 valid punches. */
+  scorePrompt: string | null;
   guard: number;
   stance: number | null;
   /** Average of the last punches, null until the first one. */
@@ -255,7 +258,7 @@ export interface FormSnapshot {
   hooks: number;
   uppercuts: number;
   /** Frame-level sub-scores, used for spoken fixes. */
-  parts: { hands: number; elbows: number; chin: number };
+  parts: { hands: number; elbows: number | null; chin: number };
   /** Set on the frame a punch finished. */
   punch: PunchResult | null;
   /** Arms currently mid-punch (used by detectors to skip guard drop on punching arm). */
@@ -265,8 +268,9 @@ export interface FormSnapshot {
 }
 
 export interface CameraStats {
-  avg_form_score: number;
+  avg_form_score: number | null;
   avg_guard: number;
+  avg_stance?: number | null;
   avg_jab: number | null;
   avg_cross: number | null;
   jab_count: number;
@@ -276,6 +280,10 @@ export interface CameraStats {
   frames_scored: number;
   calibrated: boolean;
   stance: Stance;
+  /** Honest scoring version ('v2' for d20+). */
+  scoring_version?: 'v2';
+  /** True if the round was run in Seated mode (arms & guard only). */
+  seated_mode?: boolean;
   /** Where the reference ranges came from. */
   reference: typeof REFERENCE_SOURCE;
   /** Selected camera angle during the session (Phase 9). */
@@ -305,12 +313,16 @@ export class FormEngine {
   private hookCount = 0;
   private uppercutCount = 0;
   private scoreSum = 0;
+  private scoredFrames = 0;
   private guardSum = 0;
+  private stanceSum = 0;
+  private stanceFrames = 0;
   private frames = 0;
 
   constructor(
     private readonly baseline: Baseline | null = null,
     public readonly stance: Stance = 'orthodox',
+    public readonly seatedMode: boolean = false,
   ) {
     this.punchMachine = new PunchMachine(stance);
   }
@@ -368,10 +380,11 @@ export class FormEngine {
     const elbows = raw.elbows === null ? (e?.elbows ?? null) : sm(e?.elbows ?? undefined, raw.elbows);
     const chin = sm(e?.chin, raw.chin);
     const stance = raw.stance === null ? (e?.stance ?? null) : sm(e?.stance ?? undefined, raw.stance);
+    // Missing elbow-flare (hips out of frame) must NEVER inflate guard by re-normalizing.
     const guard =
       elbows !== null
         ? 0.5 * hands + 0.25 * elbows + 0.25 * chin
-        : (0.5 * hands + 0.25 * chin) / 0.75;
+        : 0.5 * hands + 0.25 * chin;
     this.ema = { guard, stance, hands, elbows, chin };
 
     // Score completed punch from PunchMachine
@@ -396,23 +409,40 @@ export class FormEngine {
 
     const jab = this.jabScores.length ? mean(this.jabScores.slice(-RECENT)) : null;
     const cross = this.crossScores.length ? mean(this.crossScores.slice(-RECENT)) : null;
+    const validPunches = this.jabScores.length + this.crossScores.length + this.hookCount + this.uppercutCount;
 
-    const score = this.overall(guard, stance, jab, cross);
+    const honest = computeHonestScore({
+      validPunches,
+      guard,
+      stance,
+      jab,
+      cross,
+      seatedMode: this.seatedMode,
+    });
+
     this.frames++;
-    this.scoreSum += score;
     this.guardSum += guard;
+    if (stance !== null) {
+      this.stanceSum += stance;
+      this.stanceFrames++;
+    }
+    if (honest.score !== null) {
+      this.scoreSum += honest.score;
+      this.scoredFrames++;
+    }
 
     return {
-      score: Math.round(score),
+      score: honest.score,
+      scorePrompt: honest.prompt,
       guard: Math.round(guard),
-      stance: stance === null ? null : Math.round(stance),
+      stance: this.seatedMode ? null : stance === null ? null : Math.round(stance),
       jab: jab === null ? null : Math.round(jab),
       cross: cross === null ? null : Math.round(cross),
       jabs: this.jabScores.length,
       crosses: this.crossScores.length,
       hooks: this.hookCount,
       uppercuts: this.uppercutCount,
-      parts: { hands: this.ema.hands, elbows: elbows ?? 100, chin },
+      parts: { hands: this.ema.hands, elbows, chin },
       punch,
       activeArms: pmStep.activeArms,
       unclearViewMessage: pmStep.unclearViewMessage,
@@ -434,15 +464,6 @@ export class FormEngine {
       }
     }
     return fault;
-  }
-
-  private overall(guard: number, stance: number | null, jab: number | null, cross: number | null): number {
-    const items: [number, number][] = [[guard, WEIGHTS.guard]];
-    if (stance !== null) items.push([stance, WEIGHTS.stance]);
-    if (jab !== null) items.push([jab, WEIGHTS.jab]);
-    if (cross !== null) items.push([cross, WEIGHTS.cross]);
-    const w = items.reduce((a, [, x]) => a + x, 0);
-    return items.reduce((a, [s, x]) => a + s * x, 0) / w;
   }
 
   private scorePunch(
@@ -530,11 +551,29 @@ export class FormEngine {
   /** Round-level numbers for the Round Summary. */
   summary(): CameraStats {
     const avg = (xs: number[]) => (xs.length ? Math.round(mean(xs)) : null);
+    const validPunches = this.jabScores.length + this.crossScores.length + this.hookCount + this.uppercutCount;
+    const avgGuard = this.frames ? Math.round(this.guardSum / this.frames) : 0;
+    const avgStance = this.seatedMode
+      ? null
+      : this.stanceFrames
+        ? Math.round(this.stanceSum / this.stanceFrames)
+        : null;
+    const avgJab = avg(this.jabScores);
+    const avgCross = avg(this.crossScores);
+    const finalHonest = computeHonestScore({
+      validPunches,
+      guard: this.frames ? avgGuard : null,
+      stance: avgStance,
+      jab: avgJab,
+      cross: avgCross,
+      seatedMode: this.seatedMode,
+    });
     return {
-      avg_form_score: this.frames ? Math.round(this.scoreSum / this.frames) : 0,
-      avg_guard: this.frames ? Math.round(this.guardSum / this.frames) : 0,
-      avg_jab: avg(this.jabScores),
-      avg_cross: avg(this.crossScores),
+      avg_form_score: finalHonest.score,
+      avg_guard: avgGuard,
+      avg_stance: avgStance,
+      avg_jab: avgJab,
+      avg_cross: avgCross,
       jab_count: this.jabScores.length,
       cross_count: this.crossScores.length,
       hook_count: this.hookCount,
@@ -542,6 +581,8 @@ export class FormEngine {
       frames_scored: this.frames,
       calibrated: this.baseline !== null,
       stance: this.stance,
+      scoring_version: SCORER_CONFIG.scoringVersion,
+      seated_mode: this.seatedMode,
       reference: REFERENCE_SOURCE,
     };
   }
@@ -570,9 +611,9 @@ export class FixCoach {
   ): { key: FixKey; text: string } | null {
     const frame: [FixKey, number][] = [
       ['hands', s.parts.hands],
-      ['elbows', s.parts.elbows],
       ['chin', s.parts.chin],
     ];
+    if (s.parts.elbows !== null) frame.push(['elbows', s.parts.elbows]);
     if (s.stance !== null) frame.push(['stance', s.stance]);
     for (const [k, v] of frame) {
       if (v < CUE_BELOW) this.badSince[k] ??= nowMs;

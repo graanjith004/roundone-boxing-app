@@ -4,6 +4,7 @@ import {
   DailyActivityPoint,
   WorkoutRecord,
   getLast7DaysActivity,
+  isLegacyScoreRecord,
   loadWorkouts,
   msUntilNextMidnight,
 } from '../lib/activity';
@@ -380,6 +381,22 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
                   <span style={{ fontSize: '13px', fontWeight: 900, color: '#2557ff' }}>
                     {w.avgFormScore ?? `${w.segmentsDone} seg`}
                   </span>
+                  {isLegacyScoreRecord(w) && (
+                    <span
+                      data-testid="legacy-score-badge"
+                      style={{
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        color: '#64748b',
+                        backgroundColor: '#f1f5f9',
+                        padding: '2px 6px',
+                        borderRadius: '999px',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      older scoring
+                    </span>
+                  )}
                   <ArrowUpRight size={14} color="#16a34a" />
                 </div>
               </div>

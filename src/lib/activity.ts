@@ -31,6 +31,8 @@ export interface WorkoutRecord {
   minutes: number;
   /** Average live camera form score (0-100), only set if the camera was used */
   avgFormScore?: number;
+  /** Honest scoring version ('v2' for d20+); older records without it are labeled 'older scoring'. */
+  scoringVersion?: 'v2';
   /** Human-readable name of what was trained (e.g. "Day 1: Boxing Foundations") */
   title?: string;
   /** Type of training activity */
@@ -53,6 +55,7 @@ export interface SaveWorkoutInput {
   segmentsDone: number;
   minutes: number;
   avgFormScore?: number | null;
+  scoringVersion?: 'v2';
   title?: string;
   category?: WorkoutCategory;
   programId?: string;
@@ -289,6 +292,10 @@ export function sanitizeWorkout(item: unknown): WorkoutRecord | null {
     record.avgFormScore = Math.max(0, Math.min(100, Math.round(obj.avgFormScore)));
   }
 
+  if (obj.scoringVersion === 'v2') {
+    record.scoringVersion = 'v2';
+  }
+
   if (typeof obj.title === 'string' && obj.title.trim().length > 0) {
     record.title = obj.title.trim().slice(0, 80);
   }
@@ -391,6 +398,10 @@ export function saveWorkout(
     record.avgFormScore = Math.max(0, Math.min(100, Math.round(input.avgFormScore)));
   }
 
+  if (input.scoringVersion === 'v2') {
+    record.scoringVersion = 'v2';
+  }
+
   if (typeof input.title === 'string' && input.title.trim().length > 0) {
     record.title = input.title.trim().slice(0, 80);
   }
@@ -438,9 +449,10 @@ export function recordFinishedRound(
   const now = options.now ?? new Date();
   const minutes = Math.max(1, Math.round(Math.max(1, review.duration_sec) / 60));
   const avgFormScore =
-    review.camera && review.camera.frames_scored > 0
+    review.camera && review.camera.frames_scored > 0 && typeof review.camera.avg_form_score === 'number'
       ? review.camera.avg_form_score
       : undefined;
+  const scoringVersion = review.camera?.scoring_version === 'v2' ? 'v2' : undefined;
   const startedAt =
     options.startedAt ??
     new Date(Math.max(0, now.getTime() - Math.max(1, review.duration_sec) * 1000)).toISOString();
@@ -452,6 +464,7 @@ export function recordFinishedRound(
       segmentsDone: options.segmentsDone ?? 1,
       minutes,
       avgFormScore,
+      scoringVersion,
       title: options.title ?? (review.camera ? AI_FEATURE_NAMES.en.historyTitle : 'Boxing Round'),
       category: options.category ?? 'live_box',
       programId: options.programId,
@@ -461,6 +474,25 @@ export function recordFinishedRound(
     },
     options,
   );
+}
+
+/** True when a stored workout has a numeric score from before d20 honest scoring. */
+export function isLegacyScoreRecord(w: Pick<WorkoutRecord, 'avgFormScore' | 'scoringVersion'>): boolean {
+  return typeof w.avgFormScore === 'number' && w.scoringVersion !== 'v2';
+}
+
+/**
+ * Averages ONLY current-version (`scoringVersion === 'v2'`) numeric scores so
+ * legacy scores are never mixed into new averages.
+ */
+export function computeCurrentScoringAverage(
+  workouts: ReadonlyArray<Pick<WorkoutRecord, 'avgFormScore' | 'scoringVersion'>>,
+): number | null {
+  const valid = workouts
+    .filter((w) => w.scoringVersion === 'v2' && typeof w.avgFormScore === 'number')
+    .map((w) => w.avgFormScore as number);
+  if (valid.length === 0) return null;
+  return Math.round(valid.reduce((a, b) => a + b, 0) / valid.length);
 }
 
 export function computeCurrentStreak(

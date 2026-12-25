@@ -88,10 +88,13 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
     );
   }
   const displayName = sanitizeUserName(userName);
-  const displayScore = review.camera ? review.camera.avg_form_score : review.total_score;
+  const displayScore: number | null = review.camera ? review.camera.avg_form_score : review.total_score;
   const jabProgress = getAttemptProgressSummary('jab');
 
   const guardPct = review.camera ? review.camera.avg_guard : Math.round((review.parts.guard / 20) * 100);
+  const stancePct = review.camera
+    ? (review.camera.avg_stance ?? null)
+    : Math.round((review.parts.stance / 20) * 100);
   const jabPct = review.camera ? review.camera.avg_jab : Math.round((review.parts.technique / 20) * 100);
   const crossPct = review.camera ? review.camera.avg_cross : Math.round((review.parts.stance / 20) * 100);
 
@@ -148,9 +151,11 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
         </div>
         <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'baseline', gap: '8px' }}>
           <span data-testid="summary-score" style={{ fontSize: '76px', fontWeight: 900, color: '#fff', lineHeight: 1 }}>
-            {displayScore}
+            {displayScore === null ? '—' : displayScore}
           </span>
-          <span style={{ fontSize: '24px', color: '#71717a', fontWeight: 700 }}>/ 100</span>
+          {displayScore !== null && (
+            <span style={{ fontSize: '24px', color: '#71717a', fontWeight: 700 }}>/ 100</span>
+          )}
         </div>
         <div style={{ fontSize: '12px', color: '#9ba1a6', marginTop: '6px' }}>
           {review.camera
@@ -253,10 +258,10 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
           <h3 style={{ fontSize: '13px', fontWeight: 800, color: '#ff9500', margin: 0, letterSpacing: '0.04em' }}>
-            GUARD / JAB / CROSS &bull; TRAINING ESTIMATE
+            GUARD / STANCE / JAB / CROSS &bull; TRAINING ESTIMATE
           </h3>
         </div>
-        <FormBars guard={guardPct} jab={jabPct} cross={crossPct} />
+        <FormBars guard={guardPct} stance={stancePct} jab={jabPct} cross={crossPct} />
         <p style={{ fontSize: '11px', color: '#8e8e93', margin: '10px 0 0 0' }}>
           {REFERENCE_LABEL}
         </p>

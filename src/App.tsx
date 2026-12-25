@@ -1067,9 +1067,10 @@ export const App: React.FC<AppProps> = ({
           programName: 'AI Coach',
           sessionNumber: 1,
           minutes: Math.max(1, Math.round(review.duration_sec / 60)),
-          cameraScoreSummary: review.camera
-            ? { avgScore: review.camera.avg_form_score, punches: review.punch_count }
-            : null,
+          cameraScoreSummary:
+            review.camera && typeof review.camera.avg_form_score === 'number'
+              ? { avgScore: review.camera.avg_form_score, punches: review.punch_count }
+              : null,
           skipReasons: loadSkipReasons(),
         },
         backend,

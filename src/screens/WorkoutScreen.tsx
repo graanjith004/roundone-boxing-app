@@ -619,22 +619,23 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
       const stats = engineRef.current.summary();
       if (stats.frames_scored > 0) {
         const punches = stats.jab_count + stats.cross_count + stats.hook_count + stats.uppercut_count;
-        setRoundScores((prev) => [...prev, { segmentName: seg.name, score: stats.avg_form_score, punches }]);
+        const honestScore = stats.avg_form_score;
+        if (honestScore !== null) {
+          setRoundScores((prev) => [...prev, { segmentName: seg.name, score: honestScore, punches }]);
+        }
 
         // Build deterministic RoundReview so HomeScreen ("Last Round Score") updates with real tracked data
         const det = computeScore(Math.max(1, elapsedDurationSec), punches, []);
+        const techBase = stats.avg_jab ?? stats.avg_cross ?? honestScore ?? 0;
         const review: RoundReview = {
-          total_score: stats.avg_form_score,
+          total_score: honestScore ?? 0,
           level: det.level,
           parts: {
             guard: Math.max(4, Math.min(20, Math.round((stats.avg_guard / 100) * 20))),
             stance: det.parts.stance,
             technique: Math.max(
               4,
-              Math.min(
-                20,
-                Math.round((((stats.avg_jab ?? stats.avg_cross ?? stats.avg_form_score) / 100) * 20)),
-              ),
+              Math.min(20, Math.round((techBase / 100) * 20)),
             ),
             footwork: det.parts.footwork,
             work_rate: det.parts.work_rate,
@@ -658,7 +659,10 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
                   },
                 ]
               : [],
-          encouragement: `${displayName}, solid ${seg.name}! You logged ${punches} punches with ${stats.avg_form_score}% average form.`,
+          encouragement:
+            honestScore !== null
+              ? `Solid ${seg.name}! You logged ${punches} clean punches with ${honestScore}% average form.`
+              : `Finished ${seg.name}! Throw at least 5 clean punches next round to get a score.`,
           camera: stats,
           source: 'browser',
         };
@@ -2118,7 +2122,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
                   >
                     <div style={{ textAlign: 'center', minWidth: '64px' }}>
                       <div style={{ fontSize: '36px', fontWeight: 900, lineHeight: 1, color: '#fff' }}>
-                        {snapshot ? snapshot.score : '--'}
+                        {snapshot && snapshot.score !== null ? snapshot.score : '—'}
                       </div>
                       <div style={{ fontSize: '10px', fontWeight: 800, color: '#ff9500', marginTop: '2px' }}>
                         FORM SCORE
@@ -2131,6 +2135,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
                       <FormBars
                         compact
                         guard={snapshot ? snapshot.guard : null}
+                        stance={snapshot ? snapshot.stance : null}
                         jab={snapshot ? snapshot.jab : null}
                         cross={snapshot ? snapshot.cross : null}
                       />

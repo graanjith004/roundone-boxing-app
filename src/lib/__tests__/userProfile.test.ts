@@ -57,8 +57,10 @@ describe('userProfile helpers', () => {
     expect(resolveDrillIdForGear('other-drill', 'gloves')).toBe('other-drill');
   });
 
-  it('formats personalized score callout clearly', () => {
-    expect(formatPersonalScoreLine('Priya', 80.4)).toBe("Priya, you're scoring 80%!");
-    expect(formatPersonalScoreLine('', 105)).toBe("You're scoring 100%!");
+  it('formats personalized score callout clearly without placeholders', () => {
+    expect(formatPersonalScoreLine('Priya', 80.4)).toBe('Priya, 80%');
+    expect(formatPersonalScoreLine('', 105)).toBe('100%');
+    expect(formatPersonalScoreLine('precise woodpecker', 65)).toBe('65%');
+    expect(formatPersonalScoreLine('Priya', null)).toBe('Throw 5 clean punches to get a score');
   });
 });

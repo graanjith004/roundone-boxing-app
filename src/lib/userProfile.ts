@@ -99,9 +99,28 @@ export function resolveDrillIdForGear(drillId: string, gearMode: GearMode = DEFA
   return drillId;
 }
 
-/** Formats a personalized score callout when a name is set, or a neutral line otherwise. */
-export function formatPersonalScoreLine(name: string, score: number): string {
-  const cleanName = sanitizeUserName(name);
+const PLACEHOLDER_NAME_PATTERNS = [
+  /^precise\s+woodpecker$/i,
+  /^(guest|boxer|user|anonymous|player|student|demo)(\s+\d+)?$/i,
+  /^(swift|calm|brave|sharp|iron|quick|silent|precise|steady|bright)\s+(woodpecker|falcon|tiger|eagle|wolf|hawk|fox|bear|lion|panther|otter|badger)$/i,
+];
+
+/** Returns true if a display name looks like an auto-generated placeholder rather than a real name. */
+export function isPlaceholderUserName(raw: string | null | undefined): boolean {
+  const clean = sanitizeUserName(raw);
+  if (!clean) return true;
+  return PLACEHOLDER_NAME_PATTERNS.some((re) => re.test(clean));
+}
+
+/**
+ * Formats a personalized score callout using the user's real first name (never placeholders).
+ * When `score` is null (< 5 valid punches), returns the honest prompt instead of a number.
+ */
+export function formatPersonalScoreLine(name: string, score: number | null): string {
+  if (score === null) {
+    return 'Throw 5 clean punches to get a score';
+  }
+  const firstName = isPlaceholderUserName(name) ? '' : getFirstName(name);
   const clamped = Math.max(0, Math.min(100, Math.round(score)));
-  return cleanName ? `${cleanName}, you're scoring ${clamped}%!` : `You're scoring ${clamped}%!`;
+  return firstName ? `${firstName}, ${clamped}%` : `${clamped}%`;
 }

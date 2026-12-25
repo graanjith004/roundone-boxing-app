@@ -248,3 +248,13 @@ export const PUNCH_MACHINE_CONFIG = {
     noticeCooldownMs: 4000,
   },
 } as const;
+
+/**
+ * d20 Part 3: Honest Scorer Thresholds — ESTIMATES TO TUNE.
+ */
+export const SCORER_CONFIG = {
+  /** Minimum valid counted punches required before any numeric score is shown. */
+  minPunchesForScore: 5,
+  /** Current honest scoring version tag saved on workouts so old scores stay separate. */
+  scoringVersion: 'v2' as const,
+} as const;

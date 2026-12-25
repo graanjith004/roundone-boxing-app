@@ -2,15 +2,23 @@ import React from 'react';
 
 export interface FormBarsValues {
   guard: number | null;
+  stance?: number | null;
   jab: number | null;
   cross: number | null;
 }
 
-const colorFor = (v: number) => (v >= 75 ? '#34c759' : v >= 50 ? '#ffcc00' : '#ff3b30');
+const colorFor = (v: number) => (v >= 75 ? '#34c759' : v >= 50 ? '#ffcc00' : '#f59e0b');
 
-export const FormBars: React.FC<FormBarsValues & { compact?: boolean }> = ({ guard, jab, cross, compact }) => {
+export const FormBars: React.FC<FormBarsValues & { compact?: boolean }> = ({
+  guard,
+  stance = null,
+  jab,
+  cross,
+  compact,
+}) => {
   const rows: [string, number | null][] = [
     ['GUARD', guard],
+    ['STANCE', stance],
     ['JAB', jab],
     ['CROSS', cross],
   ];
@@ -18,7 +26,7 @@ export const FormBars: React.FC<FormBarsValues & { compact?: boolean }> = ({ gua
     <div style={{ display: 'flex', flexDirection: 'column', gap: compact ? '4px' : '10px' }}>
       {rows.map(([label, v]) => (
         <div key={label} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ width: compact ? '42px' : '56px', fontSize: compact ? '10px' : '12px', fontWeight: 800, color: '#d1d1d6' }}>
+          <span style={{ width: compact ? '46px' : '62px', fontSize: compact ? '10px' : '12px', fontWeight: 800, color: '#d1d1d6' }}>
             {label}
           </span>
           <div style={{ flex: 1, height: compact ? '6px' : '8px', backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: '4px', overflow: 'hidden' }}>
@@ -32,8 +40,18 @@ export const FormBars: React.FC<FormBarsValues & { compact?: boolean }> = ({ gua
               }}
             />
           </div>
-          <span style={{ width: '30px', textAlign: 'right', fontSize: compact ? '11px' : '13px', fontWeight: 800, color: '#fff' }}>
-            {v === null ? '--' : v}
+          <span
+            data-testid={`bar-val-${label.toLowerCase()}`}
+            style={{
+              minWidth: compact ? '54px' : '84px',
+              textAlign: 'right',
+              fontSize: compact ? '10px' : '12px',
+              fontWeight: 800,
+              color: v === null ? '#a1a1aa' : '#fff',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {v === null ? 'Not measured' : v}
           </span>
         </div>
       ))}

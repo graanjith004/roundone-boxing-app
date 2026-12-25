@@ -1800,7 +1800,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
             <div style={{ textAlign: 'center', minWidth: '68px' }}>
               <div data-testid="form-score" style={{ fontSize: '42px', fontWeight: 900, lineHeight: 1, color: '#fff' }}>
-                {snapshot ? snapshot.score : '--'}
+                {snapshot && snapshot.score !== null ? snapshot.score : '—'}
               </div>
               <div style={{ fontSize: '9px', fontWeight: 800, color: '#ff9500', letterSpacing: '0.04em' }}>
                 FORM &bull; ESTIMATE
@@ -1810,6 +1810,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
               <FormBars
                 compact
                 guard={snapshot ? snapshot.guard : null}
+                stance={snapshot ? snapshot.stance : null}
                 jab={snapshot ? snapshot.jab : null}
                 cross={snapshot ? snapshot.cross : null}
               />

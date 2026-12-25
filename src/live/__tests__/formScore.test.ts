@@ -64,15 +64,17 @@ describe('frameMetrics', () => {
     lm[P.LEFT_SHOULDER] = { ...lm[P.LEFT_SHOULDER], visibility: 0.1 };
     expect(frameMetrics(lm)).toBeNull();
   });
-  it('still scores upper-body guard & punches when hips are below the camera frame', () => {
+  it('still measures upper-body guard when hips are below the camera frame without inflating score', () => {
     const lm = pose();
     lm[P.LEFT_HIP] = { ...lm[P.LEFT_HIP], visibility: 0.1 };
     lm[P.RIGHT_HIP] = { ...lm[P.RIGHT_HIP], visibility: 0.1 };
     const m = frameMetrics(lm);
     expect(m).not.toBeNull();
+    expect(m!.hipsVisible).toBe(false);
     const s = new FormEngine().update(lm, 0);
     expect(s).not.toBeNull();
-    expect(s!.score).toBeGreaterThanOrEqual(80);
+    expect(s!.score).toBeNull(); // < 5 valid punches
+    expect(s!.guard).toBeLessThanOrEqual(75);
   });
 });
 
@@ -103,18 +105,18 @@ describe('Calibrator', () => {
 });
 
 describe('FormEngine form score', () => {
-  it('scores a clean guard high', () => {
+  it('scores a clean guard high but holds overall score until 5 punches', () => {
     const e = new FormEngine();
     const s = e.update(pose(), 0)!;
     expect(s.guard).toBeGreaterThanOrEqual(90);
-    expect(s.score).toBeGreaterThanOrEqual(90);
+    expect(s.score).toBeNull();
     expect(s.jab).toBeNull();
   });
   it('scores a dropped guard clearly lower', () => {
     const e = new FormEngine();
     const s = e.update(pose({ LEFT_WRIST: [0.44, 0.5], RIGHT_WRIST: [0.56, 0.5] }), 0)!;
     expect(s.parts.hands).toBeLessThan(40);
-    expect(s.score).toBeLessThan(75);
+    expect(s.guard).toBeLessThan(75);
   });
   it('penalises a lifted chin and a narrow stance', () => {
     const e = new FormEngine();
@@ -192,7 +194,8 @@ describe('FormEngine punches', () => {
     const sum = e.summary();
     expect(sum.jab_count).toBe(1);
     expect(sum.cross_count).toBe(1);
-    expect(sum.avg_form_score).toBeGreaterThan(0);
+    expect(sum.avg_form_score).toBeNull(); // < 5 valid punches
+    expect(sum.scoring_version).toBe('v2');
     expect(sum.reference).toBe('coach-estimate');
     expect(sum.calibrated).toBe(false);
   });
@@ -200,7 +203,7 @@ describe('FormEngine punches', () => {
     const e = new FormEngine();
     for (const [i, f] of sampleFrames.entries()) {
       const s = e.update(f.landmarks as LandmarkList, i * 1000);
-      if (s) {
+      if (s && s.score !== null) {
         expect(s.score).toBeGreaterThanOrEqual(0);
         expect(s.score).toBeLessThanOrEqual(100);
       }
