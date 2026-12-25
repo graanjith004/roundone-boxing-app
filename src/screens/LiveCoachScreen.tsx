@@ -16,6 +16,7 @@ import {
 import { MistakeType, RoundEvent, RoundReview } from '../types';
 import { AI_FEATURE_NAMES } from '../lib/i18n';
 import { RoundController } from '../live/roundController';
+import { evaluateRoundPass } from '../live/passCriteria';
 import { dataService } from '../data';
 import {
   detectGuardDrop,
@@ -190,6 +191,8 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [stance, setStance] = useState<Stance>(() => loadStance());
   const [seatedMode, setSeatedMode] = useState<boolean>(false);
+  const seatedModeRef = useRef<boolean>(seatedMode);
+  seatedModeRef.current = seatedMode;
   const roundControllerRef = useRef<RoundController>(new RoundController({ seatedMode: false }));
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraPermissionDenied, setCameraPermissionDenied] = useState(false);
@@ -218,6 +221,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
   const [resLabel, setResLabel] = useState('');
   const [isRecordingTest, setIsRecordingTest] = useState(false);
   const [recordedCount, setRecordedCount] = useState(0);
+  const [recordCaseName, setRecordCaseName] = useState('sitting-still');
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -477,11 +481,16 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       setIsRecordingTest(false);
       setRecordedCount(frames.length);
       if (frames.length > 0) {
+        const safeSlug =
+          recordCaseName
+            .toLowerCase()
+            .replace(/[^a-z0-9-]+/g, '-')
+            .replace(/^-+|-+$/g, '') || 'session';
         const blob = new Blob([recorderRef.current.toJSON()], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `roundone-landmarks-${Date.now()}.json`;
+        a.download = `roundone-landmarks-${safeSlug}-${Date.now()}.json`;
         a.click();
         URL.revokeObjectURL(url);
       }
@@ -539,7 +548,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
     coachRef.current = new FixCoach();
 
     const beginRound = (baseline: ConstructorParameters<typeof FormEngine>[0]) => {
-      engineRef.current = new FormEngine(baseline, stanceRef.current);
+      engineRef.current = new FormEngine(baseline, stanceRef.current, seatedModeRef.current);
       elapsedRef.current = 0;
       roundStartMsRef.current = performance.now();
       setTimeLeft(CAMERA_ROUND_SEC);
@@ -965,11 +974,25 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
       roundId: roundStartedAtIsoRef.current ? `round-${Date.parse(roundStartedAtIsoRef.current)}` : undefined,
     });
 
+    const clearRatio = roundControllerRef.current.getClearVisibilityRatio();
+    const weakestTip = review.top_fixes[0]?.fix ?? null;
+    const passEvaluation = cameraSummary
+      ? evaluateRoundPass({
+          validPunches: totalPunches,
+          standingOrSeatedConfirmed: seatedModeRef.current || clearRatio >= 0.7,
+          clearVisibilityRatio: clearRatio,
+          score: cameraSummary.avg_form_score,
+          weakestTip,
+        })
+      : undefined;
+
     setIsSubmitting(false);
     const startedAt = roundStartedAtIsoRef.current ?? undefined;
     roundStartedAtIsoRef.current = null;
     onFinishRound(
-      cameraSummary && cameraSummary.frames_scored > 0 ? { ...review, camera: cameraSummary } : review,
+      cameraSummary && cameraSummary.frames_scored > 0
+        ? { ...review, camera: cameraSummary, passEvaluation }
+        : review,
       startedAt,
     );
   };
@@ -1843,9 +1866,34 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             padding: '8px 12px',
           }}
         >
-          <span style={{ fontSize: '12px', color: '#a1a1aa' }}>
-            Debug landmarks only (no video): {recordedCount} frames
-          </span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1, marginRight: '8px' }}>
+            <span style={{ fontSize: '12px', color: '#a1a1aa' }}>
+              Debug landmarks only (no video): {recordedCount} frames
+            </span>
+            <select
+              aria-label="Recording case name"
+              data-testid="record-case-select"
+              value={recordCaseName}
+              onChange={(e) => setRecordCaseName(e.target.value)}
+              style={{
+                backgroundColor: '#0e0e14',
+                color: '#e2e8f0',
+                border: '1px solid #334155',
+                borderRadius: '6px',
+                padding: '4px 8px',
+                fontSize: '12px',
+              }}
+            >
+              <option value="sitting-still">sitting-still</option>
+              <option value="standing-still">standing-still</option>
+              <option value="face-touch-glasses">face-touch-glasses</option>
+              <option value="walking-in-out">walking-in-out</option>
+              <option value="backlight-window">backlight-window</option>
+              <option value="10-jabs-10-crosses-45deg-orthodox">10-jabs-10-crosses-45deg-orthodox</option>
+              <option value="10-jabs-10-crosses-45deg-southpaw">10-jabs-10-crosses-45deg-southpaw</option>
+              <option value="good-guard">good-guard</option>
+            </select>
+          </div>
           <button
             type="button"
             onClick={handleToggleRecordTest}

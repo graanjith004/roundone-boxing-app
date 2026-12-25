@@ -1,5 +1,6 @@
 import type { CameraStats } from './live/formScore';
-export type { CameraStats };
+import type { RoundPassEvaluation } from './live/passCriteria';
+export type { CameraStats, RoundPassEvaluation };
 
 export type MistakeType = 
   | 'guard_drop'
@@ -51,6 +52,8 @@ export interface RoundReview {
   encouragement: string;
   /** Live-form results from a real camera round (training estimate). */
   camera?: CameraStats;
+  /** Pass / watch-again evaluation from d20 Part 4. */
+  passEvaluation?: RoundPassEvaluation;
   /** 'browser' when scored without the API server (static mode). */
   source?: 'api' | 'browser';
 }

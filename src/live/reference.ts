@@ -258,3 +258,17 @@ export const SCORER_CONFIG = {
   /** Current honest scoring version tag saved on workouts so old scores stay separate. */
   scoringVersion: 'v2' as const,
 } as const;
+
+/**
+ * d20 Part 4: Round Pass & Copy-the-Coach Config — ESTIMATES TO TUNE.
+ */
+export const PASS_CRITERIA_CONFIG = {
+  /** Estimate to tune: minimum valid punches required to pass a day's round. */
+  minPunchesDefault: 10,
+  /** Minimum fraction of round frames where the user was clearly visible (70%). */
+  minClearVisibilityRatio: 0.7,
+  /** Minimum honest score (0-100) to pass a day's round. */
+  minScore: 60,
+  /** Number of slow warm-up repetitions in "Copy the coach" before the round. */
+  copyCoachTargetReps: 5,
+} as const;

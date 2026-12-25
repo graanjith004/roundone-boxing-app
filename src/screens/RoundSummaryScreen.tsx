@@ -26,6 +26,7 @@ interface RoundSummaryScreenProps {
   stance?: Stance;
   canAccessBox?: boolean;
   onStartNextRound: () => void;
+  onWatchAgain?: () => void;
   onViewProgress: () => void;
   onOpenPlans?: () => void;
 }
@@ -39,6 +40,7 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
   stance,
   canAccessBox = true,
   onStartNextRound,
+  onWatchAgain,
   onViewProgress,
   onOpenPlans,
 }) => {
@@ -190,6 +192,81 @@ export const RoundSummaryScreen: React.FC<RoundSummaryScreenProps> = ({
           </div>
         )}
       </div>
+
+      {review.passEvaluation && review.passEvaluation.status !== 'passed' && (
+        <div
+          data-testid="round-pass-card"
+          style={{
+            backgroundColor: review.passEvaluation.status === 'camera_issue' ? '#251e10' : '#161b2e',
+            border:
+              review.passEvaluation.status === 'camera_issue'
+                ? '1px solid #854d0e'
+                : '1px solid #3b82f6',
+            borderRadius: '14px',
+            padding: '14px',
+            marginBottom: '16px',
+          }}
+        >
+          <div
+            style={{
+              fontSize: '12px',
+              fontWeight: 800,
+              color: review.passEvaluation.status === 'camera_issue' ? '#fbbf24' : '#93c5fd',
+              marginBottom: '4px',
+            }}
+          >
+            {review.passEvaluation.headline}
+          </div>
+          <p
+            data-testid="round-pass-message"
+            style={{ fontSize: '14px', color: '#f8fafc', margin: '0 0 12px 0', lineHeight: 1.45 }}
+          >
+            {review.passEvaluation.message}
+          </p>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            {onWatchAgain && (
+              <button
+                type="button"
+                data-testid="watch-again-btn"
+                onClick={onWatchAgain}
+                style={{
+                  flex: 1,
+                  minHeight: '44px',
+                  borderRadius: '10px',
+                  border: '1px solid #60a5fa',
+                  backgroundColor: '#1d4ed8',
+                  color: '#fff',
+                  fontSize: '13px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  padding: '0 12px',
+                }}
+              >
+                Watch again
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="try-again-btn"
+              onClick={onStartNextRound}
+              style={{
+                flex: 1,
+                minHeight: '44px',
+                borderRadius: '10px',
+                border: '1px solid #334155',
+                backgroundColor: '#1e293b',
+                color: '#fff',
+                fontSize: '13px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                padding: '0 12px',
+              }}
+            >
+              Try again
+            </button>
+          </div>
+        </div>
+      )}
 
       {jabProgress.totalAttempts > 0 && (
         <div

@@ -1772,6 +1772,7 @@ export const App: React.FC<AppProps> = ({
               stance={stance}
               canAccessBox
               onStartNextRound={() => handleSelectTab('live')}
+              onWatchAgain={() => handleSelectTab('train')}
               onViewProgress={() => handleSelectTab('progress')}
               onOpenPlans={() => handleSelectTab('plans')}
             />,

@@ -268,6 +268,10 @@ export class RoundController {
     };
   }
 
+  getClearVisibilityRatio(): number {
+    return this.totalRoundFrames > 0 ? this.clearRoundFrames / this.totalRoundFrames : 1;
+  }
+
   reset(): void {
     this.phase = 'setup';
     this.lightGate.reset();
