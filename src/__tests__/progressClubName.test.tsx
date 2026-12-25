@@ -37,6 +37,7 @@ describe('Progress screen club name wiring', () => {
       name: 'Karthik',
       email: 'karthik@example.com',
       role: 'boxer',
+      ageGroup: 'adult',
       clubIds: [club.id],
       ownedClubIds: [],
       primaryClubId: club.id,

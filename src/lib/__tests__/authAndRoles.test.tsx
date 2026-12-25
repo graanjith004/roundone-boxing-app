@@ -137,6 +137,7 @@ describe('Part 2 & 3: Auth gate, first-name greeting, Limitless Boxing only, no 
       name: 'Alex Kumar',
       email: 'alex@example.com',
       role: 'boxer',
+      ageGroup: 'adult',
       clubIds: [],
       primaryClubId: null,
       coachShareConsent: null,
@@ -145,8 +146,8 @@ describe('Part 2 & 3: Auth gate, first-name greeting, Limitless Boxing only, no 
     const signedInHtml = renderToStaticMarkup(
       <App initialUser={boxer} storeBackend={createMemoryStoreBackend()} />,
     );
-    expect(signedInHtml).toContain('Hi Alex!');
-    expect(signedInHtml).toContain('Limitless Boxing');
+    expect(signedInHtml).toContain('Alex');
+    expect(signedInHtml).toContain('data-testid="train-hub-screen"');
     expect(signedInHtml).not.toContain('data-testid="account-division-switcher"');
     expect(signedInHtml).not.toContain('data-testid="subscription-toggle"');
   });

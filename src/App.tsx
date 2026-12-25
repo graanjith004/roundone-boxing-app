@@ -2,6 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Crown, ShieldCheck, UserRound } from 'lucide-react';
 import { Navigation, TabType } from './components/Navigation';
 import { AuthGateScreen } from './components/AuthGateScreen';
+import {
+  FirstTimeGuide,
+  hasSeenFirstTimeGuide,
+  markFirstTimeGuideSeen,
+  resetFirstTimeGuide,
+} from './components/FirstTimeGuide';
 import { RoleChooserScreen } from './components/pilot/RoleChooserScreen';
 import { ConsentPromptModal } from './components/ConsentPromptModal';
 import {
@@ -23,7 +29,7 @@ import { PlansScreen } from './screens/PlansScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { RoundReview } from './types';
 import { BoxingClub, LIMITLESS_BOXING_CLUB } from './data/clubs';
-import { Language, loadLanguage, saveLanguage } from './lib/i18n';
+import { GUIDED_ONBOARDING_COPY, Language, loadLanguage, saveLanguage } from './lib/i18n';
 import { VoiceCoach, audioQueue, loadVoiceCoach, saveVoiceCoach } from './lib/audioQueue';
 import {
   WorkoutRecord,
@@ -210,7 +216,7 @@ function resolveInitialNavigation(
   division: AccountDivision,
   hasClub: boolean,
 ): { tab: TabType; blockedReason: string | null } {
-  const defaultTab: TabType = division === 'coach' ? 'coach_club' : 'home';
+  const defaultTab: TabType = division === 'coach' ? 'coach_club' : 'train';
   if (typeof window === 'undefined') {
     return { tab: defaultTab, blockedReason: null };
   }
@@ -285,8 +291,8 @@ export const App: React.FC<AppProps> = ({
   const [authError, setAuthError] = useState<unknown>(null);
   const [syncFailed, setSyncFailed] = useState<boolean>(false);
   const [syncRetrying, setSyncRetrying] = useState<boolean>(false);
-  const [pendingAuthRole, setPendingAuthRole] = useState<PendingAuthRole>(
-    () => loadPendingAuthRole() ?? 'boxer',
+  const [pendingAuthRole, setPendingAuthRole] = useState<PendingAuthRole | null>(
+    () => loadPendingAuthRole(),
   );
   const [needsEmailLinkConfirmation, setNeedsEmailLinkConfirmation] = useState<boolean>(false);
 
@@ -365,7 +371,8 @@ export const App: React.FC<AppProps> = ({
   const [stance, setStance] = useState<Stance>(() => loadStance());
   const [activityVersion, setActivityVersion] = useState<number>(0);
   const [healthAccepted, setHealthAccepted] = useState<boolean>(() =>
-    Boolean(initialUser?.uid && (hasAcceptedHealthDisclaimerToday(initialUser.uid) || hasAcceptedHealthToday(initialUser.uid))),
+    hasAcceptedHealthDisclaimerToday(initialUser?.uid ?? null) ||
+    hasAcceptedHealthToday(initialUser?.uid ?? null),
   );
   const [clubJoinHistoryIso, setClubJoinHistoryIso] = useState<string[]>(() => {
     try {
@@ -404,7 +411,8 @@ export const App: React.FC<AppProps> = ({
   const [cloudWorkouts, setCloudWorkouts] = useState<WorkoutRecord[] | null>(null);
   const [inActiveWorkout, setInActiveWorkout] = useState<boolean>(false);
   const [openCreateClubOnProfile, setOpenCreateClubOnProfile] = useState<boolean>(false);
-  const [agePromptDismissed, setAgePromptDismissed] = useState<boolean>(false);
+  const [guideForceOpen, setGuideForceOpen] = useState<boolean>(false);
+  const [guideDismissedKey, setGuideDismissedKey] = useState<string | null>(null);
   const usageTimerRef = useRef<UsageTimer | null>(null);
   const lastSignedInUidRef = useRef<string | null>(initialUser?.uid ?? null);
   const debugMode = isDebugUrl();
@@ -500,7 +508,6 @@ export const App: React.FC<AppProps> = ({
             roleChosenAt: new Date().toISOString(),
           };
         }
-        clearPendingAuthRole();
       }
       setAuthUser(synced);
       setIsAdmin(adminFlag);
@@ -550,7 +557,7 @@ export const App: React.FC<AppProps> = ({
           typeof window !== 'undefined' ? window.location.search : '',
         )
       ) {
-        setCurrentTab(synced.role === 'coach' ? 'coach_club' : 'home');
+        setCurrentTab(synced.role === 'coach' ? 'coach_club' : 'train');
       }
       await refreshClubsForUser(synced);
       void syncWorkoutsOnSignIn(synced, backend)
@@ -663,7 +670,7 @@ export const App: React.FC<AppProps> = ({
 
   const handleGoogleSignIn = async () => {
     setAuthError(null);
-    savePendingAuthRole(pendingAuthRole);
+    if (pendingAuthRole) savePendingAuthRole(pendingAuthRole);
     const signInFn = googleSignInOverride ?? (() => signInWithGoogle());
     const summary = await signInFn();
     if (!summary) {
@@ -675,13 +682,13 @@ export const App: React.FC<AppProps> = ({
 
   const handleGoogleRedirectSignIn = async () => {
     setAuthError(null);
-    savePendingAuthRole(pendingAuthRole);
+    if (pendingAuthRole) savePendingAuthRole(pendingAuthRole);
     await signInWithGoogleRedirect();
   };
 
   const handleSendEmailLink = async (email: string) => {
     setAuthError(null);
-    savePendingAuthRole(pendingAuthRole);
+    if (pendingAuthRole) savePendingAuthRole(pendingAuthRole);
     await sendEmailSignInLink(email);
   };
 
@@ -851,7 +858,6 @@ export const App: React.FC<AppProps> = ({
     if (!authUser) return;
     const updated = await updateUserAgeGroup(authUser, ageGroup, guardianConsent, backend);
     setAuthUser(updated);
-    setAgePromptDismissed(true);
     if (ageGroup === 'adult' || guardianConsent === true) {
       void syncWorkoutsOnSignIn(updated, backend)
         .then(({ workouts }) => {
@@ -1145,6 +1151,10 @@ export const App: React.FC<AppProps> = ({
           setPendingAuthRole(r);
           savePendingAuthRole(r);
         }}
+        onClearRole={() => {
+          setPendingAuthRole(null);
+          clearPendingAuthRole();
+        }}
         healthAccepted={healthAccepted}
         onAcceptHealth={handleAcceptHealth}
         authError={authError}
@@ -1164,12 +1174,101 @@ export const App: React.FC<AppProps> = ({
           if (pickedRole === 'coach') {
             setCurrentTab('coach_club');
           } else {
-            setCurrentTab('home');
+            setCurrentTab('train');
           }
         }}
       />
     );
   }
+
+  // Ask 18+ age question once after sign-in, before Home/Train/Coach Portal
+  if (authUser.ageGroup == null) {
+    const ageCopy = GUIDED_ONBOARDING_COPY[language] ?? GUIDED_ONBOARDING_COPY.en;
+    return (
+      <div
+        data-testid="age-check-prompt"
+        role="region"
+        aria-label="Age confirmation"
+        style={{
+          minHeight: '100vh',
+          backgroundColor: '#f5f7fb',
+          color: '#111318',
+          padding: '28px 18px',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <div
+          className="guided-ring-active"
+          style={{
+            width: '100%',
+            maxWidth: '400px',
+            backgroundColor: '#ffffff',
+            border: '2px solid #2557ff',
+            borderRadius: '24px',
+            padding: '24px 20px',
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '12px',
+          }}
+        >
+          <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 900, color: '#111318' }}>
+            {ageCopy.ageGateTitle}
+          </h1>
+          <p style={{ margin: 0, fontSize: '13px', color: '#64748b', lineHeight: 1.45 }}>
+            {ageCopy.ageGateSubtitle}
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleChangeAgeGroup('adult')}
+            data-testid="age-prompt-adult-btn"
+            className="touch-target"
+            style={{
+              width: '100%',
+              minHeight: '48px',
+              borderRadius: '14px',
+              border: 'none',
+              backgroundColor: '#2557ff',
+              color: '#ffffff',
+              fontSize: '15px',
+              fontWeight: 800,
+              cursor: 'pointer',
+            }}
+          >
+            {ageCopy.ageAdultBtn}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleChangeAgeGroup('under18', false)}
+            data-testid="age-prompt-under18-btn"
+            className="touch-target"
+            style={{
+              width: '100%',
+              minHeight: '48px',
+              borderRadius: '14px',
+              border: '1.5px solid #cbd5e1',
+              backgroundColor: '#f8fafc',
+              color: '#111318',
+              fontSize: '15px',
+              fontWeight: 800,
+              cursor: 'pointer',
+            }}
+          >
+            {ageCopy.ageUnder18Btn}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const guideRole = accountDivision === 'coach' ? 'coach' : 'student';
+  const currentGuideKey = `${authUser.uid}_${guideRole}`;
+  const showFirstTimeGuide =
+    guideForceOpen ||
+    (guideDismissedKey !== currentGuideKey && !hasSeenFirstTimeGuide(authUser.uid, guideRole));
 
   const renderDarkWrapper = (node: React.ReactNode) => (
     <div style={{ backgroundColor: '#0a0a0c', color: '#ffffff', minHeight: 'calc(100vh - 56px)' }}>
@@ -1409,85 +1508,16 @@ export const App: React.FC<AppProps> = ({
         </div>
       )}
 
-      {authUser.ageGroup == null && !agePromptDismissed && (
-        <div
-          data-testid="age-check-prompt"
-          role="region"
-          aria-label="Age confirmation"
-          style={{ maxWidth: '480px', margin: '6px auto 0 auto', padding: '0 18px' }}
-        >
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              border: '1px solid #dbe4ff',
-              borderRadius: '14px',
-              padding: '10px 12px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-              boxShadow: '0 6px 16px rgba(37, 87, 255, 0.06)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '12px', fontWeight: 800, color: '#111318' }}>
-                Are you 18 or older?
-              </span>
-              <button
-                type="button"
-                onClick={() => setAgePromptDismissed(true)}
-                aria-label="Dismiss age question"
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#64748b',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                Later
-              </button>
-            </div>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button
-                type="button"
-                onClick={() => void handleChangeAgeGroup('adult')}
-                data-testid="age-prompt-adult-btn"
-                style={{
-                  flex: 1,
-                  minHeight: '32px',
-                  borderRadius: '9px',
-                  border: 'none',
-                  backgroundColor: '#2557ff',
-                  color: '#ffffff',
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                }}
-              >
-                Yes, 18 or older
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleChangeAgeGroup('under18', false)}
-                data-testid="age-prompt-under18-btn"
-                style={{
-                  flex: 1,
-                  minHeight: '32px',
-                  borderRadius: '9px',
-                  border: '1px solid #cbd5e1',
-                  backgroundColor: '#f8fafc',
-                  color: '#334155',
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                }}
-              >
-                Under 18
-              </button>
-            </div>
-          </div>
-        </div>
+      {showFirstTimeGuide && (
+        <FirstTimeGuide
+          role={guideRole}
+          language={language}
+          onDismiss={() => {
+            markFirstTimeGuideSeen(authUser.uid, guideRole);
+            setGuideForceOpen(false);
+            setGuideDismissedKey(currentGuideKey);
+          }}
+        />
       )}
 
       {clubNotice && (
@@ -1767,6 +1797,12 @@ export const App: React.FC<AppProps> = ({
             onClaimClub={handleClaimClubFromProfile}
             onSwitchRole={handleSwitchRole}
             onToggleCoachAlsoTrains={handleToggleCoachAlsoTrains}
+            onReplayGuide={() => {
+              resetFirstTimeGuide(authUser.uid, guideRole);
+              setGuideDismissedKey(null);
+              setGuideForceOpen(true);
+              setCurrentTab(accountDivision === 'coach' ? 'coach_videos' : 'train');
+            }}
             initialOpenCreateClub={openCreateClubOnProfile}
             onSignOut={handleSignOut}
             onDeleteAccount={handleDeleteAccount}

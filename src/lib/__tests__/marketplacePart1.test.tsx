@@ -32,8 +32,8 @@ describe('Marketplace v3 Part 1: Role choice on first screen & email link sign-i
 
     const studentCard = screen.getByTestId('role-card-student');
     const coachCard = screen.getByTestId('role-card-coach');
-    expect(studentCard.textContent).toContain('I want to train');
-    expect(coachCard.textContent).toContain('I coach a club');
+    expect(studentCard.textContent).toContain('Log in as a student');
+    expect(coachCard.textContent).toContain('Log in as a coach');
     expect(screen.getByTestId('google-signin-btn').textContent).toContain('Continue with Google');
     expect(screen.getByTestId('email-signin-toggle-btn').textContent).toContain('Continue with email');
 

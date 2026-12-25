@@ -49,6 +49,7 @@ describe('Part 11: Disclaimer once a day and visible sign-in error codes', () =>
       <AuthGateScreen
         onGoogleSignIn={failSignIn}
         healthAccepted
+        selectedRole="boxer"
         onAcceptHealth={() => undefined}
       />,
     );

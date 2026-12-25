@@ -84,9 +84,23 @@ const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 150)));
 
 describe('Home screen database budget', () => {
   it('stays within budget on load, and re-renders cause no reads or writes', async () => {
+    docStore.set('users/u-home', {
+      uid: 'u-home',
+      email: 'home@test.com',
+      name: 'Home Tester',
+      role: 'boxer',
+      roleChosenAt: '2026-12-20T00:00:00.000Z',
+      ageGroup: 'adult',
+      clubIds: [],
+      primaryClubId: null,
+      trialStartIso: '2026-12-20T00:00:00.000Z',
+      isSubscribed: false,
+      coachShareConsent: null,
+      createdAt: '2026-12-20T00:00:00.000Z',
+    });
     const { App } = await import('../App');
     const { rerender } = render(<App />);
-    await screen.findByTestId('home-simple-screen');
+    await screen.findByTestId('train-hub-screen');
     await settle();
 
     expect(ops.reads.length, `reads: ${ops.reads.join(', ')}`).toBeGreaterThan(0);

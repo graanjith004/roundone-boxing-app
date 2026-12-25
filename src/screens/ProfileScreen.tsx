@@ -10,7 +10,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { VoiceCoach } from '../lib/audioQueue';
-import { Language } from '../lib/i18n';
+import { GUIDED_ONBOARDING_COPY, Language } from '../lib/i18n';
 import { HelpFaqSection } from '../components/pilot/HelpFaqSection';
 import { GearMode } from '../lib/userProfile';
 import { Stance } from '../live/reference';
@@ -48,6 +48,7 @@ export interface ProfileScreenProps {
   onClaimClub?: (code: string) => Promise<void>;
   onSwitchRole?: (nextRole: AccountRole) => Promise<void>;
   onToggleCoachAlsoTrains?: (enabled: boolean) => Promise<void>;
+  onReplayGuide?: () => void;
   /** When true, automatically expands the "Create your club" form on mount. */
   initialOpenCreateClub?: boolean;
   onSignOut: () => Promise<void>;
@@ -78,6 +79,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onClaimClub,
   onSwitchRole,
   onToggleCoachAlsoTrains,
+  onReplayGuide,
   initialOpenCreateClub = false,
   onSignOut,
   onDeleteAccount,
@@ -1109,6 +1111,27 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <LogOut size={15} />
           Sign out
         </button>
+
+        {onReplayGuide && (
+          <button
+            type="button"
+            onClick={onReplayGuide}
+            data-testid="replay-first-time-guide-btn"
+            style={{
+              width: '100%',
+              minHeight: '44px',
+              borderRadius: '14px',
+              border: '1px solid #dbe4ff',
+              backgroundColor: '#eef2ff',
+              color: '#1e40af',
+              fontSize: '13px',
+              fontWeight: 800,
+              cursor: 'pointer',
+            }}
+          >
+            {(GUIDED_ONBOARDING_COPY[language] ?? GUIDED_ONBOARDING_COPY.en).guideReplayBtn}
+          </button>
+        )}
 
         {!showDeleteConfirm ? (
           <button

@@ -176,6 +176,7 @@ describe('Part A: Mobile Google sign-in, redirect fallback, plain EN/TA errors, 
       <AuthGateScreen
         onGoogleSignIn={failingSignIn}
         healthAccepted={true}
+        selectedRole="boxer"
         onAcceptHealth={() => undefined}
       />,
     );
@@ -199,6 +200,7 @@ describe('Part A: Mobile Google sign-in, redirect fallback, plain EN/TA errors, 
           }),
         )}
         healthAccepted={true}
+        selectedRole="boxer"
         onAcceptHealth={() => undefined}
       />,
     );
@@ -226,6 +228,7 @@ describe('Part A: Mobile Google sign-in, redirect fallback, plain EN/TA errors, 
       <AuthGateScreen
         onGoogleSignIn={onGoogleSignIn}
         healthAccepted={true}
+        selectedRole="boxer"
         onAcceptHealth={() => undefined}
       />,
     );
@@ -247,6 +250,7 @@ describe('Part A: Mobile Google sign-in, redirect fallback, plain EN/TA errors, 
         onGoogleSignIn={neverResolvingSignIn}
         onGoogleRedirectSignIn={redirectFallback}
         healthAccepted={true}
+        selectedRole="boxer"
         onAcceptHealth={() => undefined}
         slowSignInDelayMs={20}
       />,
@@ -309,10 +313,13 @@ describe('Part B: Sign-in never strands user on Firestore failure and wraps info
     );
 
     fireEvent.click(screen.getByTestId('health-disclaimer-accept'));
+    fireEvent.click(screen.getByTestId('role-card-student'));
     fireEvent.click(screen.getByTestId('google-signin-btn'));
 
-    // User enters the app (not stuck on auth-gate-screen) and sees the offline retry banner
-    await screen.findByTestId('home-simple-screen');
+    // Complete 18+ age gate once after sign-in, then enter Train with offline retry banner
+    const adultBtn = await screen.findByTestId('age-prompt-adult-btn');
+    fireEvent.click(adultBtn);
+    await screen.findByTestId('train-hub-screen');
     expect(screen.queryByTestId('auth-gate-screen')).toBeNull();
     const banner = screen.getByTestId('sync-offline-banner');
     expect(banner.textContent).toContain('Could not reach the server. Some features are limited.');
@@ -386,15 +393,19 @@ describe('Part B: Sign-in never strands user on Firestore failure and wraps info
       />,
     );
 
-    // Must accept health check first
+    // Must accept health check and pick role first
     expect((screen.getByTestId('google-signin-btn') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByTestId('health-disclaimer-accept'));
+    expect((screen.getByTestId('google-signin-btn') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('role-card-student'));
     expect((screen.getByTestId('google-signin-btn') as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.click(screen.getByTestId('google-signin-btn'));
 
-    // Enters app after timeout with fallback profile and offline retry banner
-    await screen.findByTestId('home-simple-screen');
+    // Complete 18+ age gate once after sign-in, then enter Train with fallback profile & banner
+    const adultBtn = await screen.findByTestId('age-prompt-adult-btn');
+    fireEvent.click(adultBtn);
+    await screen.findByTestId('train-hub-screen');
     expect(screen.queryByTestId('auth-gate-screen')).toBeNull();
     expect(screen.getByTestId('sync-offline-banner')).toBeTruthy();
     expect(errSpy).toHaveBeenCalled();

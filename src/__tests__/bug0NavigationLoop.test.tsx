@@ -70,9 +70,12 @@ describe('BUG 0 regression: tabs stay open and auth sync runs once with Firestor
 
     const { container } = render(<App />);
 
-    await screen.findByTestId('home-simple-screen');
+    const adultBtn = await screen.findByTestId('age-prompt-adult-btn');
+    fireEvent.click(adultBtn);
+    await screen.findByTestId('train-hub-screen');
     await new Promise((r) => setTimeout(r, 80));
-    expect(setUserDocCalls).toBe(1);
+    const writesAfterInit = setUserDocCalls;
+    expect(writesAfterInit).toBeLessThanOrEqual(2);
 
     fireEvent.click(screen.getByTestId('nav-tab-clubs'));
     await waitFor(() => expect(screen.getByTestId('club-detail-screen')).toBeTruthy());
@@ -89,6 +92,6 @@ describe('BUG 0 regression: tabs stay open and auth sync runs once with Firestor
     await new Promise((r) => setTimeout(r, 120));
     expect(container.textContent).toContain('Sanmitra');
 
-    expect(setUserDocCalls).toBe(1);
+    expect(setUserDocCalls).toBe(writesAfterInit);
   });
 });

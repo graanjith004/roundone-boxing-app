@@ -41,6 +41,7 @@ const signedInBoxer: FirestoreUserDoc = {
   name: 'Priya Sharma',
   email: 'priya@example.com',
   role: 'boxer',
+  ageGroup: 'adult',
   clubIds: [],
   primaryClubId: null,
   coachShareConsent: null,
@@ -57,9 +58,8 @@ describe('UI render smoke tests', () => {
     const signedInHtml = renderToStaticMarkup(
       <App initialUser={signedInBoxer} storeBackend={createMemoryStoreBackend()} />,
     );
-    expect(signedInHtml).toContain('data-testid="home-simple-screen"');
-    expect(signedInHtml).toContain('Hi Priya!');
-    expect(signedInHtml).toContain('Limitless Boxing');
+    expect(signedInHtml).toContain('data-testid="train-hub-screen"');
+    expect(signedInHtml).toContain('Priya');
     expect(signedInHtml).not.toContain('data-testid="account-division-switcher"');
     expect(signedInHtml).not.toContain('data-testid="subscription-toggle"');
   });

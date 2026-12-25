@@ -7,7 +7,8 @@ import {
   formatFirebaseAuthError,
   isInAppBrowser,
 } from '../lib/firebase';
-import type { Language } from '../lib/i18n';
+import { GUIDED_ONBOARDING_COPY, type Language } from '../lib/i18n';
+import { GuidedPointer, GuidedStepHeader, scrollElementIntoViewSafe } from './GuidedStepRing';
 
 export const SLOW_SIGN_IN_RECOVERY_MS = 5000;
 
@@ -17,8 +18,10 @@ export interface AuthGateScreenProps {
   onSendEmailLink?: (email: string) => Promise<void>;
   onCompleteEmailLink?: (email: string) => Promise<void>;
   needsEmailLinkConfirmation?: boolean;
-  selectedRole?: PendingAuthRole;
+  /** Saved or chosen role. Null/undefined means nothing is pre-selected. */
+  selectedRole?: PendingAuthRole | null;
   onSelectRole?: (role: PendingAuthRole) => void;
+  onClearRole?: () => void;
   healthAccepted: boolean;
   onAcceptHealth: () => void;
   authError?: unknown;
@@ -36,6 +39,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   needsEmailLinkConfirmation = false,
   selectedRole: selectedRoleProp,
   onSelectRole,
+  onClearRole,
   healthAccepted,
   onAcceptHealth,
   authError = null,
@@ -43,26 +47,65 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   userAgent,
   slowSignInDelayMs = SLOW_SIGN_IN_RECOVERY_MS,
 }) => {
+  const copy = GUIDED_ONBOARDING_COPY[language] ?? GUIDED_ONBOARDING_COPY.en;
   const [busy, setBusy] = useState(false);
   const [showHangRecovery, setShowHangRecovery] = useState(false);
   const [localError, setLocalError] = useState<FormattedAuthError | null>(null);
-  const [internalRole, setInternalRole] = useState<PendingAuthRole>(selectedRoleProp ?? 'boxer');
+  const [internalRole, setInternalRole] = useState<PendingAuthRole | null>(
+    selectedRoleProp ?? null,
+  );
+  const [editingRole, setEditingRole] = useState(false);
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [emailInput, setEmailInput] = useState('');
   const [emailLinkSentTo, setEmailLinkSentTo] = useState<string | null>(null);
   const [confirmEmailInput, setConfirmEmailInput] = useState('');
-  const activeRole = selectedRoleProp ?? internalRole;
+
+  // Controlled when selectedRoleProp is passed (including null), otherwise internal state
+  const isControlledRole = selectedRoleProp !== undefined;
+  const activeRole: PendingAuthRole | null = isControlledRole ? selectedRoleProp : internalRole;
+
   const attemptRef = useRef(0);
   const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const step1Ref = useRef<HTMLDivElement | null>(null);
+  const step2Ref = useRef<HTMLDivElement | null>(null);
+  const step3Ref = useRef<HTMLDivElement | null>(null);
+
+  // Determine the current active guided step (1, 2, or 3)
+  const currentStep: 1 | 2 | 3 = !healthAccepted
+    ? 1
+    : !activeRole || editingRole
+      ? 2
+      : 3;
+
+  const prevStepRef = useRef<1 | 2 | 3>(currentStep);
+  useEffect(() => {
+    if (prevStepRef.current !== currentStep) {
+      prevStepRef.current = currentStep;
+      const target =
+        currentStep === 1 ? step1Ref.current : currentStep === 2 ? step2Ref.current : step3Ref.current;
+      scrollElementIntoViewSafe(target);
+    }
+  }, [currentStep]);
+
+  const canSignIn = healthAccepted && activeRole !== null && !editingRole;
 
   const handleChooseRole = (role: PendingAuthRole) => {
+    if (!healthAccepted) return;
     setInternalRole(role);
+    setEditingRole(false);
     onSelectRole?.(role);
+  };
+
+  const handleChangeRoleClick = () => {
+    if (!healthAccepted) return;
+    setEditingRole(true);
+    setInternalRole(null);
+    onClearRole?.();
   };
 
   const handleSendEmailLink = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!healthAccepted || busy || !onSendEmailLink) return;
+    if (!canSignIn || busy || !onSendEmailLink) return;
     setBusy(true);
     setLocalError(null);
     setEmailLinkSentTo(null);
@@ -115,7 +158,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   };
 
   const handleRedirectFallback = async () => {
-    if (!healthAccepted || !onGoogleRedirectSignIn) return;
+    if (!canSignIn || !onGoogleRedirectSignIn) return;
     const attemptId = ++attemptRef.current;
     clearSlowTimer();
     setBusy(true);
@@ -146,7 +189,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   };
 
   const handleClick = async () => {
-    if (!healthAccepted) return;
+    if (!canSignIn) return;
     const attemptId = ++attemptRef.current;
     clearSlowTimer();
     setBusy(true);
@@ -185,52 +228,43 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   return (
     <div
       data-testid="auth-gate-screen"
+      data-current-step={currentStep}
       style={{
         minHeight: '100vh',
         backgroundColor: '#f5f7fb',
         color: '#111318',
-        padding: '28px 18px 40px 18px',
+        padding: '22px 16px 40px 16px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        justifyContent: 'center',
+        justifyContent: 'flex-start',
       }}
     >
-      <div style={{ width: '100%', maxWidth: '420px' }}>
-        <div
-          style={{
-            backgroundColor: '#ffffff',
-            border: '1px solid #eceff5',
-            borderRadius: '24px',
-            padding: '24px 20px',
-            marginBottom: '14px',
-            boxShadow: '0 12px 30px rgba(15, 23, 42, 0.06)',
-            textAlign: 'center',
-          }}
-        >
+      <div style={{ width: '100%', maxWidth: '420px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        {/* Header */}
+        <div style={{ textAlign: 'center', padding: '4px 0 2px 0' }}>
           <div
             style={{
-              width: '52px',
-              height: '52px',
-              borderRadius: '16px',
+              width: '48px',
+              height: '48px',
+              borderRadius: '14px',
               backgroundColor: '#2557ff',
               color: '#ffffff',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontSize: '20px',
+              fontSize: '18px',
               fontWeight: 900,
-              marginBottom: '12px',
+              marginBottom: '8px',
               boxShadow: '0 8px 20px rgba(37, 87, 255, 0.25)',
             }}
           >
             R1
           </div>
-
           <h1
             style={{
-              margin: '0 0 6px 0',
-              fontSize: '26px',
+              margin: '0 0 4px 0',
+              fontSize: '24px',
               fontWeight: 900,
               color: '#111318',
               letterSpacing: '-0.02em',
@@ -240,87 +274,208 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
           </h1>
           <p
             style={{
-              margin: '0 0 16px 0',
-              fontSize: '14px',
+              margin: 0,
+              fontSize: '13px',
               color: '#64748b',
-              lineHeight: 1.45,
+              lineHeight: 1.4,
             }}
           >
             {language === 'ta'
               ? 'உங்கள் போனிலேயே AI குத்துச்சண்டை பயிற்சியாளர் மற்றும் வழிகாட்டுதல்.'
               : 'On-device AI boxing form coach and guided training.'}
           </p>
+        </div>
 
-          {/* Two large role cards on the first screen (Marketplace v3 Part 1) */}
-          <div
-            data-testid="first-screen-role-cards"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: '10px',
-              marginBottom: '16px',
-            }}
-          >
-            <button
-              type="button"
-              data-testid="role-card-student"
-              aria-pressed={activeRole === 'boxer'}
-              onClick={() => handleChooseRole('boxer')}
+        {/* STEP 1: Health check at the top */}
+        <div
+          ref={step1Ref}
+          data-testid="guided-step-1"
+          className={currentStep === 1 ? 'guided-ring-active' : undefined}
+          style={{
+            backgroundColor: '#ffffff',
+            border: healthAccepted ? '1.5px solid #86efac' : '1.5px solid #e2e8f0',
+            borderRadius: '20px',
+            padding: '14px',
+            boxShadow: '0 6px 18px rgba(15, 23, 42, 0.04)',
+          }}
+        >
+          {currentStep === 1 && (
+            <GuidedPointer label={copy.pointerStep1} testId="guided-pointer-step-1" />
+          )}
+          <GuidedStepHeader
+            stepNumber={1}
+            label={copy.step1Label}
+            done={healthAccepted}
+            active={currentStep === 1}
+          />
+          <HealthDisclaimer accepted={healthAccepted} onAccept={onAcceptHealth} />
+        </div>
+
+        {/* STEP 2: Role choice (nothing pre-selected) */}
+        <div
+          ref={step2Ref}
+          data-testid="guided-step-2"
+          className={currentStep === 2 ? 'guided-ring-active' : undefined}
+          style={{
+            backgroundColor: '#ffffff',
+            border:
+              activeRole && !editingRole
+                ? '1.5px solid #86efac'
+                : currentStep === 2
+                  ? '2px solid #2557ff'
+                  : '1.5px solid #e2e8f0',
+            borderRadius: '20px',
+            padding: '14px',
+            opacity: healthAccepted ? 1 : 0.48,
+            transition: 'opacity 180ms ease',
+            boxShadow: '0 6px 18px rgba(15, 23, 42, 0.04)',
+          }}
+        >
+          {currentStep === 2 && (
+            <GuidedPointer label={copy.pointerStep2} testId="guided-pointer-step-2" />
+          )}
+          <GuidedStepHeader
+            stepNumber={2}
+            label={copy.step2Label}
+            done={healthAccepted && activeRole !== null && !editingRole}
+            active={currentStep === 2}
+            rightAction={
+              healthAccepted && activeRole !== null && !editingRole ? (
+                <button
+                  type="button"
+                  onClick={handleChangeRoleClick}
+                  data-testid="role-change-btn"
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#2557ff',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    padding: '4px 6px',
+                    textDecoration: 'underline',
+                  }}
+                >
+                  {copy.changeRole}
+                </button>
+              ) : undefined
+            }
+          />
+
+          {healthAccepted && activeRole !== null && !editingRole ? (
+            <div
+              data-testid="selected-role-summary"
               style={{
-                minHeight: '84px',
-                padding: '12px 10px',
-                borderRadius: '16px',
-                border: activeRole === 'boxer' ? '2px solid #2557ff' : '1.5px solid #e2e8f0',
-                backgroundColor: activeRole === 'boxer' ? '#eef2ff' : '#ffffff',
-                color: '#111318',
-                cursor: 'pointer',
                 display: 'flex',
-                flexDirection: 'column',
                 alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                textAlign: 'center',
+                gap: '10px',
+                backgroundColor: '#f0fdf4',
+                border: '1px solid #bbf7d0',
+                borderRadius: '14px',
+                padding: '12px 14px',
+                fontSize: '14px',
+                fontWeight: 800,
+                color: '#166534',
               }}
             >
-              <Users size={22} color={activeRole === 'boxer' ? '#2557ff' : '#475569'} />
-              <span style={{ fontSize: '14px', fontWeight: 900, lineHeight: 1.25 }}>
-                {language === 'ta' ? 'நான் பயிற்சி செய்ய விரும்புகிறேன்' : 'I want to train'}
+              {activeRole === 'coach' ? <ShieldCheck size={18} /> : <Users size={18} />}
+              <span>
+                {activeRole === 'coach' ? copy.roleCoachTitle : copy.roleStudentTitle}
               </span>
-              <span style={{ fontSize: '14px', color: '#475569', fontWeight: 600 }}>
-                {language === 'ta' ? 'மாணவர்' : 'Student'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="role-card-coach"
-              aria-pressed={activeRole === 'coach'}
-              onClick={() => handleChooseRole('coach')}
+            </div>
+          ) : (
+            <div
+              data-testid="first-screen-role-cards"
               style={{
-                minHeight: '84px',
-                padding: '12px 10px',
-                borderRadius: '16px',
-                border: activeRole === 'coach' ? '2px solid #2557ff' : '1.5px solid #e2e8f0',
-                backgroundColor: activeRole === 'coach' ? '#eef2ff' : '#ffffff',
-                color: '#111318',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                textAlign: 'center',
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '10px',
               }}
             >
-              <ShieldCheck size={22} color={activeRole === 'coach' ? '#2557ff' : '#475569'} />
-              <span style={{ fontSize: '14px', fontWeight: 900, lineHeight: 1.25 }}>
-                {language === 'ta' ? 'நான் ஒரு கிளப்பைப் பயிற்றுவிக்கிறேன்' : 'I coach a club'}
-              </span>
-              <span style={{ fontSize: '14px', color: '#475569', fontWeight: 600 }}>
-                {language === 'ta' ? 'பயிற்சியாளர்' : 'Coach'}
-              </span>
-            </button>
-          </div>
+              <button
+                type="button"
+                data-testid="role-card-student"
+                aria-pressed={activeRole === 'boxer'}
+                disabled={!healthAccepted}
+                onClick={() => handleChooseRole('boxer')}
+                style={{
+                  minHeight: '84px',
+                  padding: '12px 10px',
+                  borderRadius: '16px',
+                  border: activeRole === 'boxer' ? '2px solid #2557ff' : '1.5px solid #e2e8f0',
+                  backgroundColor: activeRole === 'boxer' ? '#eef2ff' : '#ffffff',
+                  color: '#111318',
+                  cursor: healthAccepted ? 'pointer' : 'not-allowed',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  textAlign: 'center',
+                }}
+              >
+                <Users size={22} color={activeRole === 'boxer' ? '#2557ff' : '#475569'} />
+                <span style={{ fontSize: '14px', fontWeight: 900, lineHeight: 1.25 }}>
+                  {copy.roleStudentTitle}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="role-card-coach"
+                aria-pressed={activeRole === 'coach'}
+                disabled={!healthAccepted}
+                onClick={() => handleChooseRole('coach')}
+                style={{
+                  minHeight: '84px',
+                  padding: '12px 10px',
+                  borderRadius: '16px',
+                  border: activeRole === 'coach' ? '2px solid #2557ff' : '1.5px solid #e2e8f0',
+                  backgroundColor: activeRole === 'coach' ? '#eef2ff' : '#ffffff',
+                  color: '#111318',
+                  cursor: healthAccepted ? 'pointer' : 'not-allowed',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  textAlign: 'center',
+                }}
+              >
+                <ShieldCheck size={22} color={activeRole === 'coach' ? '#2557ff' : '#475569'} />
+                <span style={{ fontSize: '14px', fontWeight: 900, lineHeight: 1.25 }}>
+                  {copy.roleCoachTitle}
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* STEP 3: Sign in */}
+        <div
+          ref={step3Ref}
+          data-testid="guided-step-3"
+          className={currentStep === 3 ? 'guided-ring-active' : undefined}
+          style={{
+            backgroundColor: '#ffffff',
+            border: currentStep === 3 ? '2px solid #2557ff' : '1.5px solid #e2e8f0',
+            borderRadius: '20px',
+            padding: '16px 14px',
+            opacity: canSignIn ? 1 : 0.48,
+            transition: 'opacity 180ms ease',
+            boxShadow: '0 6px 18px rgba(15, 23, 42, 0.04)',
+            textAlign: 'center',
+          }}
+        >
+          {currentStep === 3 && (
+            <GuidedPointer label={copy.pointerStep3} testId="guided-pointer-step-3" />
+          )}
+          <GuidedStepHeader
+            stepNumber={3}
+            label={copy.step3Label}
+            done={false}
+            active={currentStep === 3}
+          />
 
           {needsEmailLinkConfirmation && onCompleteEmailLink && (
             <form
@@ -447,7 +602,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                 <button
                   type="button"
                   onClick={handleClick}
-                  disabled={!healthAccepted || busy}
+                  disabled={!canSignIn || busy}
                   data-testid="auth-retry-btn"
                   style={{
                     alignSelf: 'flex-start',
@@ -459,8 +614,8 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                     color: '#b91c1c',
                     fontSize: '11px',
                     fontWeight: 800,
-                    cursor: !healthAccepted || busy ? 'not-allowed' : 'pointer',
-                    opacity: !healthAccepted ? 0.6 : 1,
+                    cursor: !canSignIn || busy ? 'not-allowed' : 'pointer',
+                    opacity: !canSignIn ? 0.6 : 1,
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '5px',
@@ -476,7 +631,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
           <button
             type="button"
             onClick={handleClick}
-            disabled={!healthAccepted || busy}
+            disabled={!canSignIn || busy}
             data-testid="google-signin-btn"
             className="touch-target"
             style={{
@@ -484,29 +639,30 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
               minHeight: '50px',
               borderRadius: '14px',
               border: 'none',
-              backgroundColor: healthAccepted ? '#111318' : '#cbd5e1',
-              color: healthAccepted ? '#ffffff' : '#475569',
+              backgroundColor: canSignIn ? '#111318' : '#cbd5e1',
+              color: canSignIn ? '#ffffff' : '#475569',
               fontSize: '15px',
               fontWeight: 800,
-              cursor: !healthAccepted || busy ? 'not-allowed' : 'pointer',
+              cursor: !canSignIn || busy ? 'not-allowed' : 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: '8px',
-              boxShadow: healthAccepted ? '0 8px 20px rgba(17, 19, 24, 0.18)' : 'none',
+              boxShadow: canSignIn ? '0 8px 20px rgba(17, 19, 24, 0.18)' : 'none',
             }}
           >
-            {healthAccepted ? <LogIn size={17} /> : <Lock size={16} />}
+            {canSignIn ? <LogIn size={17} /> : <Lock size={16} />}
             {busy ? 'Signing in...' : 'Continue with Google'}
           </button>
 
           <button
             type="button"
             onClick={() => {
+              if (!canSignIn) return;
               setShowEmailForm((v) => !v);
               setLocalError(null);
             }}
-            disabled={!healthAccepted || busy}
+            disabled={!canSignIn || busy}
             data-testid="email-signin-toggle-btn"
             className="touch-target"
             style={{
@@ -515,11 +671,11 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
               marginTop: '10px',
               borderRadius: '14px',
               border: '1.5px solid #cbd5e1',
-              backgroundColor: healthAccepted ? '#ffffff' : '#f1f5f9',
-              color: healthAccepted ? '#111318' : '#64748b',
+              backgroundColor: canSignIn ? '#ffffff' : '#f1f5f9',
+              color: canSignIn ? '#111318' : '#64748b',
               fontSize: '15px',
               fontWeight: 800,
-              cursor: !healthAccepted || busy ? 'not-allowed' : 'pointer',
+              cursor: !canSignIn || busy ? 'not-allowed' : 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -530,7 +686,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
             {language === 'ta' ? 'மின்னஞ்சல் மூலம் தொடரவும்' : 'Continue with email'}
           </button>
 
-          {showEmailForm && (
+          {showEmailForm && canSignIn && (
             <form
               onSubmit={(e) => void handleSendEmailLink(e)}
               data-testid="email-signin-form"
@@ -570,7 +726,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
               />
               <button
                 type="submit"
-                disabled={!healthAccepted || busy || !emailInput.trim()}
+                disabled={!canSignIn || busy || !emailInput.trim()}
                 data-testid="email-signin-send-btn"
                 style={{
                   minHeight: '44px',
@@ -580,7 +736,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                   color: '#ffffff',
                   fontSize: '14px',
                   fontWeight: 800,
-                  cursor: !healthAccepted || busy ? 'not-allowed' : 'pointer',
+                  cursor: !canSignIn || busy ? 'not-allowed' : 'pointer',
                 }}
               >
                 {language === 'ta' ? 'உள்நுழைவு இணைப்பை அனுப்பு' : 'Send sign-in link'}
@@ -621,8 +777,8 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
               }}
             >
               {language === 'ta'
-                ? 'உள்நுழைவதற்கு முன் கீழே உள்ள "I Understand" பொத்தானைத் தட்டவும்.'
-                : 'Please tap "I Understand" in the health check below before signing in.'}
+                ? 'உள்நுழைவதற்கு முன் மேலே உள்ள "I Understand" பொத்தானைத் தட்டவும்.'
+                : 'Complete Step 1 ("I Understand") and Step 2 above before signing in.'}
             </div>
           )}
 
@@ -720,11 +876,6 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
             We record when you open and leave the app and how many minutes you train, to improve RoundOne. Adults only. You can turn it off and delete it in Profile.
           </p>
         </div>
-
-        <HealthDisclaimer
-          accepted={healthAccepted}
-          onAccept={onAcceptHealth}
-        />
       </div>
     </div>
   );

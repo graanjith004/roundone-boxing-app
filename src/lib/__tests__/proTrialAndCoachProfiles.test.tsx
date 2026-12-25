@@ -538,6 +538,7 @@ describe('Part F UI: Plans, Coach onboarding, Coach profile, Clubs search, Fast 
       <AuthGateScreen
         onGoogleSignIn={failSignIn}
         healthAccepted={true}
+        selectedRole="boxer"
         onAcceptHealth={() => undefined}
       />,
     );
@@ -553,6 +554,7 @@ describe('Part F UI: Plans, Coach onboarding, Coach profile, Clubs search, Fast 
       <AuthGateScreen
         onGoogleSignIn={cancelSignIn}
         healthAccepted={true}
+        selectedRole="boxer"
         onAcceptHealth={() => undefined}
       />,
     );

@@ -30,6 +30,7 @@ function makeUser(overrides: Partial<FirestoreUserDoc> = {}): FirestoreUserDoc {
     name: 'Priya Sharma',
     email: 'priya@example.com',
     role: 'boxer',
+    ageGroup: 'adult',
     clubIds: [],
     primaryClubId: null,
     coachShareConsent: null,
@@ -64,9 +65,12 @@ describe('Part G: Full App navigation across all 7 user states, expired-trial Se
       />,
     );
 
+    expect(screen.getByTestId('train-hub-screen')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('nav-tab-home'));
     expect(screen.getByTestId('home-simple-screen')).toBeTruthy();
 
     // Home feature cards -> Clubs, Train, AI Box, Progress
+    fireEvent.click(screen.getByTestId('nav-tab-home'));
     fireEvent.click(screen.getByTestId('home-club-card'));
     expect(screen.getByTestId('club-detail-screen')).toBeTruthy();
     assertNotBlank(container);
@@ -123,6 +127,8 @@ describe('Part G: Full App navigation across all 7 user states, expired-trial Se
       />,
     );
 
+    expect(screen.getByTestId('train-hub-screen')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('nav-tab-home'));
     expect(screen.getByTestId('home-simple-screen')).toBeTruthy();
 
     // Clicking AI Box on Home opens AI Box Session 1 (NOT blocked!), while 3-Min Free Round shows Subscribe to continue
@@ -161,6 +167,7 @@ describe('Part G: Full App navigation across all 7 user states, expired-trial Se
       />,
     );
 
+    fireEvent.click(screen.getByTestId('nav-tab-home'));
     fireEvent.click(screen.getByTestId('home-club-card'));
     expect(screen.getByTestId('club-detail-screen')).toBeTruthy();
     fireEvent.click(screen.getByTestId('nav-tab-home'));
@@ -198,7 +205,7 @@ describe('Part G: Full App navigation across all 7 user states, expired-trial Se
       />,
     );
 
-    expect(screen.getByTestId('home-simple-screen')).toBeTruthy();
+    expect(screen.getByTestId('train-hub-screen')).toBeTruthy();
     // Club plan unlocks all sessions even though personal trial expired
     fireEvent.click(screen.getByTestId('nav-tab-train'));
     fireEvent.click(screen.getByTestId('view-program-boxing-foundations'));
@@ -271,7 +278,7 @@ describe('Part G: Full App navigation across all 7 user states, expired-trial Se
       />,
     );
 
-    expect(screen.getByTestId('home-simple-screen')).toBeTruthy();
+    expect(screen.getByTestId('train-hub-screen')).toBeTruthy();
     fireEvent.click(screen.getByTestId('open-admin-btn'));
     expect(screen.getByTestId('admin-screen')).toBeTruthy();
     expect(screen.getByTestId('admin-limitless-owners-section')).toBeTruthy();

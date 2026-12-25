@@ -399,3 +399,132 @@ export const THIRTY_DAY_COPY: Record<Language, ThirtyDayCopy> = {
     progressSummary: (done, total) => `${done} / ${total} நாட்கள் முடிந்தது`,
   },
 };
+
+// ---------------------------------------------------------------------------
+// Guided First Screen & First-Time Walkthrough Copy (d19 Part 2)
+// ---------------------------------------------------------------------------
+export interface GuidedOnboardingCopy {
+  step1Label: string;
+  step2Label: string;
+  step3Label: string;
+  pointerStep1: string;
+  pointerStep2: string;
+  pointerStep3: string;
+  roleStudentTitle: string;
+  roleCoachTitle: string;
+  changeRole: string;
+  ageGateTitle: string;
+  ageGateSubtitle: string;
+  ageAdultBtn: string;
+  ageUnder18Btn: string;
+  guideSkip: string;
+  guideNext: string;
+  guideDone: string;
+  guideReplayBtn: string;
+  studentGuideTitle: string;
+  studentGuideSteps: { title: string; detail: string }[];
+  coachGuideTitle: string;
+  coachGuideSteps: { title: string; detail: string }[];
+}
+
+export const GUIDED_ONBOARDING_COPY: Record<Language, GuidedOnboardingCopy> = {
+  en: {
+    step1Label: 'Step 1 · Health check',
+    step2Label: 'Step 2 · Choose your role',
+    step3Label: 'Step 3 · Sign in',
+    pointerStep1: 'Tap here first',
+    pointerStep2: 'Now choose one',
+    pointerStep3: 'Now sign in',
+    roleStudentTitle: 'Log in as a student',
+    roleCoachTitle: 'Log in as a coach',
+    changeRole: 'Change',
+    ageGateTitle: 'Confirm your age',
+    ageGateSubtitle: 'We ask this once to apply the right safety and privacy rules.',
+    ageAdultBtn: 'I am 18 or older',
+    ageUnder18Btn: 'I am under 18',
+    guideSkip: 'Skip',
+    guideNext: 'Next',
+    guideDone: 'Start training',
+    guideReplayBtn: 'Replay first-time guide',
+    studentGuideTitle: 'Quick start (3 taps)',
+    studentGuideSteps: [
+      {
+        title: 'Train tab',
+        detail: 'Your 30-day boxing plan and coach videos live here.',
+      },
+      {
+        title: 'Day 1',
+        detail: 'Tap Day 1 to watch the coach clip and follow the drill steps.',
+      },
+      {
+        title: 'Start',
+        detail: 'Tap Start to practise with the timer, then unlock Train with AI.',
+      },
+    ],
+    coachGuideTitle: 'Coach quick start (3 taps)',
+    coachGuideSteps: [
+      {
+        title: 'Videos',
+        detail: 'Open the Videos tab in your coach portal.',
+      },
+      {
+        title: '30-day plan',
+        detail: 'View all 30 days and see what your students watch on each day.',
+      },
+      {
+        title: 'Replace GIF',
+        detail: 'Tap Replace GIF with my video on any day to add your own clip.',
+      },
+    ],
+  },
+  // TODO(ta-review): New Tamil strings for d19 Part 2 — please review for natural phrasing.
+  ta: {
+    step1Label: 'படி 1 · உடல்நல சரிபார்ப்பு', // TODO(ta-review)
+    step2Label: 'படி 2 · உங்கள் பங்கைத் தேர்ந்தெடுக்கவும்', // TODO(ta-review)
+    step3Label: 'படி 3 · உள்நுழையவும்', // TODO(ta-review)
+    pointerStep1: 'முதலில் இங்கே தட்டவும்', // TODO(ta-review)
+    pointerStep2: 'இப்போது ஒன்றைத் தேர்ந்தெடுக்கவும்', // TODO(ta-review)
+    pointerStep3: 'இப்போது உள்நுழையவும்', // TODO(ta-review)
+    roleStudentTitle: 'மாணவராக உள்நுழைக', // TODO(ta-review)
+    roleCoachTitle: 'பயிற்சியாளராக உள்நுழைக', // TODO(ta-review)
+    changeRole: 'மாற்று', // TODO(ta-review)
+    ageGateTitle: 'உங்கள் வயதை உறுதிப்படுத்தவும்', // TODO(ta-review)
+    ageGateSubtitle: 'சரியான பாதுகாப்பு மற்றும் தனியுரிமை விதிகளுக்கு இதை ஒருமுறை கேட்கிறோம்.', // TODO(ta-review)
+    ageAdultBtn: 'எனக்கு 18 அல்லது அதற்கு மேல் வயது', // TODO(ta-review)
+    ageUnder18Btn: 'எனக்கு 18 வயதுக்கு கீழ்', // TODO(ta-review)
+    guideSkip: 'தவிர்', // TODO(ta-review)
+    guideNext: 'அடுத்து', // TODO(ta-review)
+    guideDone: 'பயிற்சியைத் தொடங்கு', // TODO(ta-review)
+    guideReplayBtn: 'முதல் முறை வழிகாட்டியை மீண்டும் காட்டு', // TODO(ta-review)
+    studentGuideTitle: 'விரைவு தொடக்கம் (3 படிகள்)', // TODO(ta-review)
+    studentGuideSteps: [
+      {
+        title: 'Train தாவல்', // TODO(ta-review)
+        detail: 'உங்கள் 30 நாள் பயிற்சித் திட்டமும் பயிற்சியாளர் வீடியோக்களும் இங்கே உள்ளன.', // TODO(ta-review)
+      },
+      {
+        title: 'நாள் 1', // TODO(ta-review)
+        detail: 'நாள் 1-ஐத் தட்டி பயிற்சியாளர் வீடியோவையும் படிகளையும் பாருங்கள்.', // TODO(ta-review)
+      },
+      {
+        title: 'தொடங்கு', // TODO(ta-review)
+        detail: 'டைமருடன் பயிற்சி செய்ய தொடங்கு என்பதைத் தட்டவும், பிறகு Train with AI திறக்கும்.', // TODO(ta-review)
+      },
+    ],
+    coachGuideTitle: 'பயிற்சியாளர் விரைவு தொடக்கம்', // TODO(ta-review)
+    coachGuideSteps: [
+      {
+        title: 'Videos', // TODO(ta-review)
+        detail: 'உங்கள் பயிற்சியாளர் போர்ட்டலில் Videos தாவலைத் திறக்கவும்.', // TODO(ta-review)
+      },
+      {
+        title: '30-day plan', // TODO(ta-review)
+        detail: '30 நாட்களையும் பார்த்து, மாணவர்கள் ஒவ்வொரு நாளும் காண்பதைப் பாருங்கள்.', // TODO(ta-review)
+      },
+      {
+        title: 'Replace GIF', // TODO(ta-review)
+        detail: 'எந்த நாளிலும் உங்கள் சொந்த வீடியோவைச் சேர்க்க Replace GIF என்பதைத் தட்டவும்.', // TODO(ta-review)
+      },
+    ],
+  },
+};
