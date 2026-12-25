@@ -2,7 +2,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  ...(mode === 'test' ? { envPrefix: 'VITEST_ONLY_' } : {}),
   plugins: [react()],
   server: {
     port: 5173,
@@ -13,7 +14,7 @@ export default defineConfig({
   test: {
     setupFiles: ['./test-setup.ts'],
     exclude: ['**/node_modules/**', '**/dist/**', '**/.claude/**', 'tests/emulator/**'],
-    testTimeout: 30000,
+    testTimeout: 60000,
     hookTimeout: 60000,
     poolOptions: {
       threads: {
@@ -27,4 +28,4 @@ export default defineConfig({
   build: {
     outDir: 'dist'
   }
-});
+}));

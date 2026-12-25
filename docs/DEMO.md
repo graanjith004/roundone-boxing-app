@@ -16,7 +16,7 @@
 
 ### 3. Scoring & Gemini Form Review (0:45 - 1:10)
 "At the bell, code calculates the **RoundOne Boxing Score (/100)** across 5 parts: Guard, Stance, Technique, Footwork, and Work Rate.
-- Gemini 3.8 Flash analyzes the exact fault telemetry and provides the **Top 3 Priority Fixes**, explaining *why* it matters and prescribing a specific drill (e.g. Tennis Ball Chin Squeeze).
+- Gemini 3.5 Flash-Lite analyzes the exact fault telemetry and provides the **Top 3 Priority Fixes**, explaining *why* it matters and prescribing a specific drill (e.g. Tennis Ball Chin Squeeze).
 - Every AI response is validated with strict Zod schemas and backed by deterministic fallbacks."
 
 ### 4. Coach View: Natural Language Analytics (1:10 - 1:30)

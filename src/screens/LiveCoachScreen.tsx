@@ -952,17 +952,13 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
         cameraSummary.uppercut_count
       : punchTrackerRef.current.getCount();
 
-    if (planStatusRef.current.isPro && aiReviewsRemaining <= 0) {
-      setIsSubmitting(false);
-      setCameraError('AI reviews left this month: 0. Your monthly limit of 30 AI round reviews resets next month.');
-      return;
-    }
-
+    // No block at the monthly limit: the server enforces it and returns the built-in review.
     const review = await dataService.submitRoundReview({
       durationSec: Math.max(1, elapsedRef.current),
       punchCount: totalPunches,
       events: eventsRef.current,
       language: langRef.current,
+      roundId: roundStartedAtIsoRef.current ? `round-${Date.parse(roundStartedAtIsoRef.current)}` : undefined,
     });
 
     setIsSubmitting(false);

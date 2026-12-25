@@ -11,7 +11,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { store, RUN_MODE } from './data/index.js';
 import { computeScore, RawEvent } from './scoring.js';
-import { generateGeminiReview } from './services/gemini.js';
+import { AI_CONFIG } from './config/ai.js';
+import { perMinuteLimit } from './rateLimit.js';
+import { errorName } from './services/geminiClient.js';
+import { getRoundReview, isValidRoundId } from './services/roundReview.js';
 import { askYourData } from './services/askData.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -21,7 +24,10 @@ const app = express();
 const PORT = process.env.PORT || 8080;
 
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '256kb' }));
+// Cloud Run puts one proxy in front of the server, so req.ip is the real client.
+app.set('trust proxy', 1);
+const writeLimit = perMinuteLimit(60);
 
 console.log(`[RoundOne AI] Starting in ${RUN_MODE.toUpperCase()} mode`);
 
@@ -59,33 +65,43 @@ app.get('/api/boxers', async (_req: Request, res: Response) => {
 });
 
 // POST /api/review - Gemini Round Review & Save Round
-app.post('/api/review', async (req: Request, res: Response) => {
+app.post('/api/review', writeLimit, async (req: Request, res: Response) => {
   try {
-    const { durationSec = 60, punchCount = 45, events = [], language = 'en', boxerId = 'boxer-1' } = req.body;
+    const { durationSec = 60, punchCount = 45, events = [], language = 'en', boxerId = 'boxer-1', roundId } = req.body;
     const typedEvents: RawEvent[] = Array.isArray(events) ? events : [];
 
     // 1. Compute boxing score deterministically in code (Guardrail rule)
     const scoreResult = computeScore(Number(durationSec), Number(punchCount), typedEvents);
 
-    // 2. Generate AI coaching review using Gemini Flash
-    const geminiReview = await generateGeminiReview(Number(punchCount), Number(durationSec), typedEvents, language);
+    // 2. Coaching review: saved, Gemini (signed-in adults under the caps) or built-in
+    const { review, source } = await getRoundReview({
+      authHeader: req.headers.authorization,
+      roundId,
+      punchCount: Number(punchCount),
+      durationSec: Number(durationSec),
+      events: typedEvents,
+      language,
+    });
 
     // 3. Save session via data store (local JSON or BigQuery)
-    const sessionId = `sess-${Date.now()}`;
-    const startedAt = new Date().toISOString();
-    store.saveRound({
-      sessionId,
-      boxerId: String(boxerId),
-      startedAt,
-      durationSec: Number(durationSec),
-      punchCount: Number(punchCount),
-      totalScore: scoreResult.total_score,
-      level: scoreResult.level,
-      parts: scoreResult.parts,
-      events: typedEvents,
-    }).catch((err) => {
-      console.warn(`[RoundOne AI] ${RUN_MODE} async save failed:`, err);
-    });
+    const sessionId = isValidRoundId(roundId) ? `sess-${roundId}` : `sess-${Date.now()}`;
+    // A saved review means this round is already stored.
+    if (source !== 'saved') {
+      const startedAt = new Date().toISOString();
+      store.saveRound({
+        sessionId,
+        boxerId: String(boxerId),
+        startedAt,
+        durationSec: Number(durationSec),
+        punchCount: Number(punchCount),
+        totalScore: scoreResult.total_score,
+        level: scoreResult.level,
+        parts: scoreResult.parts,
+        events: typedEvents,
+      }).catch((err) => {
+        console.warn(`[RoundOne AI] ${RUN_MODE} async save failed: ${errorName(err)}`);
+      });
+    }
 
     // 4. Return combined review response
     res.json({
@@ -95,26 +111,30 @@ app.post('/api/review', async (req: Request, res: Response) => {
       parts: scoreResult.parts,
       punch_count: Number(punchCount),
       duration_sec: Number(durationSec),
-      top_fixes: geminiReview.top_fixes,
-      encouragement: geminiReview.encouragement,
+      top_fixes: review.top_fixes,
+      encouragement: review.encouragement,
+      review_source: source,
     });
   } catch (error) {
-    console.error('[RoundOne AI] Error in /api/review:', error);
+    console.error(`[RoundOne AI] Error in /api/review: ${errorName(error)}`);
     res.status(500).json({ error: 'Failed to process round review' });
   }
 });
 
 // POST /api/ask - Natural Language Text-to-SQL Analytics
-app.post('/api/ask', async (req: Request, res: Response) => {
+app.post('/api/ask', writeLimit, async (req: Request, res: Response) => {
   try {
     const { question } = req.body;
     if (!question || typeof question !== 'string') {
       return res.status(400).json({ error: 'Question string is required' });
     }
-    const result = await askYourData(question);
+    if (question.length > AI_CONFIG.maxQuestionChars) {
+      return res.status(400).json({ error: `Question must be ${AI_CONFIG.maxQuestionChars} characters or less` });
+    }
+    const result = await askYourData(question, req.headers.authorization);
     res.json(result);
   } catch (error: any) {
-    console.error('[RoundOne AI] Error in /api/ask:', error);
+    console.error(`[RoundOne AI] Error in /api/ask: ${errorName(error)}`);
     res.status(500).json({ error: error.message || 'Failed to execute query' });
   }
 });

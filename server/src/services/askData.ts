@@ -4,8 +4,9 @@
  * In local mode, returns saved demo answers from docs/DEMO.md.
  */
 
-import { GoogleGenAI } from '@google/genai';
 import { store, RUN_MODE } from '../data/index.js';
+import { reserveAiCall } from './aiGuard.js';
+import { callGemini, errorName } from './geminiClient.js';
 
 const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT || 'roundone-ai-1119';
 const DATASET = 'roundone';
@@ -202,7 +203,7 @@ export function validateSingleSelect(sql: string): boolean {
   return true;
 }
 
-export async function askYourData(question: string): Promise<{
+export async function askYourData(question: string, authHeader?: string): Promise<{
   answer: string;
   sql: string;
   rows: Record<string, unknown>[];
@@ -225,24 +226,18 @@ export async function askYourData(question: string): Promise<{
   let sqlToRun = matchCannedQuery(question);
 
   if (!sqlToRun) {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (apiKey) {
+    // Same age gate and caps as round reviews. If denied, the default query below is used.
+    if (process.env.GEMINI_API_KEY && (await reserveAiCall(authHeader, null)).status === 'allowed') {
       try {
-        const ai = new GoogleGenAI({ apiKey });
         const prompt = `${SCHEMAS_PROMPT}\n\nUser Question: "${question}"\nWrite the BigQuery SQL:`;
-        const res = await ai.models.generateContent({
-          model: 'gemini-3.8-flash',
-          contents: prompt,
-        });
-
-        let generated = (res.text || '').trim();
+        let generated = (await callGemini('ask', prompt, false)).trim();
         generated = generated.replace(/^```(sql)?/i, '').replace(/```$/g, '').trim();
 
         if (validateSingleSelect(generated)) {
           sqlToRun = generated;
         }
       } catch (err) {
-        console.warn('[RoundOne AI] Gemini text-to-sql failed, falling back:', err);
+        console.warn(`[RoundOne AI] Gemini text-to-sql failed (${errorName(err)}), falling back.`);
       }
     }
   }
