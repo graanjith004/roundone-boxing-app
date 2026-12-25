@@ -1036,7 +1036,7 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // Marketplace v3 Part 3: Coach profiles (admin-only badges, checkedCertificates, verified & moderation fields)
+    // Marketplace v3 Part 3 + d20 Part 7: Coach profiles (admin-only badges, checkedCertificates, verified, ratings; bounded prices/offers)
     match /coachProfiles/{coachUid} {
       allow read: if isSignedIn();
       allow create: if isAdmin() || (
@@ -1045,13 +1045,19 @@ service cloud.firestore {
         (!('badges' in request.resource.data) || request.resource.data.badges.size() == 0) &&
         (!('checkedCertificates' in request.resource.data) || request.resource.data.checkedCertificates.size() == 0) &&
         (!('isFoundingCoach' in request.resource.data) || request.resource.data.isFoundingCoach == false) &&
-        (!('verified' in request.resource.data) || request.resource.data.verified == false)
+        (!('verified' in request.resource.data) || request.resource.data.verified == false) &&
+        !('ratingAverage' in request.resource.data) &&
+        !('ratingCount' in request.resource.data) &&
+        (!('servicePriceInr' in request.resource.data) || (request.resource.data.servicePriceInr is number && request.resource.data.servicePriceInr >= 100 && request.resource.data.servicePriceInr <= 25000)) &&
+        (!('offerDiscountPct' in request.resource.data) || (request.resource.data.offerDiscountPct is number && request.resource.data.offerDiscountPct >= 5 && request.resource.data.offerDiscountPct <= 50))
       );
       allow update: if isAdmin() || (
         isSelf(coachUid) &&
         request.resource.data.coachUid == resource.data.coachUid &&
         !request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['badges', 'checkedCertificates', 'isFoundingCoach', 'verified', 'strikeCount', 'hiddenFromSearch', 'pausedForReview'])
+          .hasAny(['badges', 'checkedCertificates', 'isFoundingCoach', 'verified', 'ratingAverage', 'ratingCount', 'strikeCount', 'hiddenFromSearch', 'pausedForReview']) &&
+        (!('servicePriceInr' in request.resource.data) || (request.resource.data.servicePriceInr is number && request.resource.data.servicePriceInr >= 100 && request.resource.data.servicePriceInr <= 25000)) &&
+        (!('offerDiscountPct' in request.resource.data) || (request.resource.data.offerDiscountPct is number && request.resource.data.offerDiscountPct >= 5 && request.resource.data.offerDiscountPct <= 50))
       );
       allow delete: if isAdmin();
     }
@@ -1103,6 +1109,8 @@ service cloud.firestore {
         (resource.data.studentUid == request.auth.uid || resource.data.coachUid == request.auth.uid) &&
         request.resource.data.studentUid == resource.data.studentUid &&
         request.resource.data.coachUid == resource.data.coachUid &&
+        !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['coachPrice', 'studentPrice', 'platformShare', 'baseStudentPrice', 'discount']) &&
         !request.resource.data.keys().hasAny(['cardNumber', 'bankAccount', 'upiPin', 'pan', 'cvv'])
       );
       allow delete: if isAdmin();

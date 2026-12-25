@@ -87,6 +87,7 @@ import {
   deriveStudentFlags,
   filterAndSortStudentSummaries,
 } from '../lib/studentProgressSummary';
+import { CoachMyPageSection } from '../components/marketplace/CoachMyPageSection';
 import {
   buildInviteLink,
   buildInviteMessage,
@@ -100,6 +101,7 @@ import type { SkipReasonId } from '../lib/skipReasons';
 // Note: Direct video file upload requires Firebase Storage on the Blaze plan, which is not enabled.
 
 export type CoachPortalSection =
+  | 'my_page'
   | 'club'
   | 'videos'
   | 'students'
@@ -125,7 +127,7 @@ interface CoachPortalScreenProps {
 
 function normalizeSection(
   sec: CoachPortalSection,
-): 'club' | 'videos' | 'students' | 'monitor' {
+): 'my_page' | 'club' | 'videos' | 'students' | 'monitor' {
   if (sec === 'overview' || sec === 'clubs') return 'club';
   return sec;
 }
@@ -731,13 +733,13 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
         </div>
       )}
 
-      {/* Sub-navigation switcher matching bottom nav */}
+      {/* Sub-navigation switcher (My page is the first coach tab — d20 Part 7) */}
       <div
         role="tablist"
         aria-label="Coach Sections"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(4, 1fr)',
+          gridTemplateColumns: 'repeat(5, 1fr)',
           gap: '4px',
           backgroundColor: '#ffffff',
           border: '1px solid #eceff5',
@@ -749,6 +751,7 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
       >
         {(
           [
+            { id: 'my_page', label: 'My page' },
             { id: 'club', label: 'Club' },
             { id: 'videos', label: 'Videos' },
             { id: 'students', label: 'Students' },
@@ -826,6 +829,21 @@ export const CoachPortalScreen: React.FC<CoachPortalScreenProps> = ({
         >
           {errorMsg}
         </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* 0. MY PAGE (d20 Part 7: Profile, Showcase, Prices, Offers, Earn)  */}
+      {/* ================================================================= */}
+      {activeSection === 'my_page' && (
+        <CoachMyPageSection
+          coachName={resolvedActor.name || 'Coach'}
+          clubName={selectedClub?.name || 'My Boxing Club'}
+          studentsCoached={members.length}
+          sessionsDone={0}
+          ratingAverage={null}
+          ratingCount={0}
+          onNotify={(msg) => setToast(msg)}
+        />
       )}
 
       {/* ================================================================= */}

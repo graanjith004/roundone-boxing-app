@@ -372,17 +372,40 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
         <span style={{ fontSize: '12px', fontWeight: 700, color: '#64748b' }}>
           Workouts &amp; AI Camera
         </span>
-        <h1
-          style={{
-            margin: '2px 0 12px 0',
-            fontSize: '23px',
-            fontWeight: 900,
-            color: '#111318',
-            letterSpacing: '-0.02em',
-          }}
-        >
-          TRAIN
-        </h1>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', margin: '2px 0 12px 0' }}>
+          <h1
+            style={{
+              margin: 0,
+              fontSize: '23px',
+              fontWeight: 900,
+              color: '#111318',
+              letterSpacing: '-0.02em',
+            }}
+          >
+            TRAIN
+          </h1>
+          {onOpenClubs && (
+            <button
+              type="button"
+              data-testid="train-your-coach-btn"
+              onClick={onOpenClubs}
+              style={{
+                minHeight: '44px',
+                padding: '0 12px',
+                borderRadius: '12px',
+                border: '1px solid #cbd5e1',
+                backgroundColor: '#ffffff',
+                color: '#1e40af',
+                fontSize: '12px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Your coach
+            </button>
+          )}
+        </div>
 
         {studentAccess?.limitlessAccessBanner && (
           <div
