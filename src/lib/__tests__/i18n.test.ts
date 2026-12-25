@@ -34,7 +34,7 @@ describe('T9: English & Tamil i18n copy and spoken fixes', () => {
   });
 
   it('provides English and Tamil UI copy and locales', () => {
-    expect(UI_COPY.en.headline).toBe('Your AI boxing coach in your pocket');
+    expect(UI_COPY.en.headline).toBe('Train with AI in your pocket');
     expect(UI_COPY.ta.headline.length).toBeGreaterThan(5);
     expect(speechLocale('en')).toBe('en-IN');
     expect(speechLocale('ta')).toBe('ta-IN');

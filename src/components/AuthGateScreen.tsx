@@ -281,8 +281,8 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
             }}
           >
             {language === 'ta'
-              ? 'உங்கள் போனிலேயே AI குத்துச்சண்டை பயிற்சியாளர் மற்றும் வழிகாட்டுதல்.'
-              : 'On-device AI boxing form coach and guided training.'}
+              ? 'உங்கள் போனிலேயே குத்துச்சண்டை வடிவ கண்காணிப்பு மற்றும் வழிகாட்டப்பட்ட பயிற்சி.'
+              : 'On-device boxing form tracking and guided training.'}
           </p>
         </div>
 

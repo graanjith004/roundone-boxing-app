@@ -1,5 +1,6 @@
 import { PlanStatus, SubscriptionStatus } from './plan';
 import { AI_TRIAL_ENDED_MESSAGE, PILOT_MODE } from '../config/pilot';
+import { AI_FEATURE_NAMES } from './i18n';
 
 export type AppTab =
   | 'home'
@@ -75,7 +76,7 @@ export const SUBSCRIBE_TO_JOIN_CLUB_MESSAGE = 'Subscribe to join this club';
 export const PREMIUM_FEATURE_MESSAGE = 'Available with Premium Subscription.';
 
 export const SUBSCRIPTION_LOCK_MESSAGE =
-  'Available with Premium Subscription. Subscribe to unlock all sessions, Box, and AI Camera scoring.';
+  `Available with Premium Subscription. Subscribe to unlock all sessions and ${AI_FEATURE_NAMES.en.featureName}.`;
 
 export const TALK_LOCK_MESSAGE =
   'Available with Premium Subscription. Subscribe to unlock subscriber coach benefits.';

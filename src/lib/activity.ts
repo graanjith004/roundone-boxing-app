@@ -1,4 +1,5 @@
 import type { RoundReview } from '../types';
+import { AI_FEATURE_NAMES, formatWorkoutDisplayTitle } from './i18n';
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -451,7 +452,7 @@ export function recordFinishedRound(
       segmentsDone: options.segmentsDone ?? 1,
       minutes,
       avgFormScore,
-      title: options.title ?? (review.camera ? 'AI Coach Round' : 'Boxing Round'),
+      title: options.title ?? (review.camera ? AI_FEATURE_NAMES.en.historyTitle : 'Boxing Round'),
       category: options.category ?? 'live_box',
       programId: options.programId,
       sessionNumber: options.sessionNumber,
@@ -550,7 +551,7 @@ export function getPeriodActivitySummary(
     sessionsCount += 1;
 
     const category: WorkoutCategory = w.category ?? (w.avgFormScore !== undefined ? 'live_box' : 'guided');
-    const title = w.title?.trim() || (category === 'live_box' ? 'AI Coach Round' : 'Boxing Training');
+    const title = formatWorkoutDisplayTitle(w.title, category);
     const key = `${category}::${title.toLowerCase()}`;
     const existing = itemMap.get(key);
     if (existing) {

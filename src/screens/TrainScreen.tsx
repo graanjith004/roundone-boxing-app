@@ -12,7 +12,7 @@ import {
 import { DrillsSection } from '../components/pilot/DrillsSection';
 import { Stance, loadStance, saveStance } from '../live/reference';
 import { RoundReview } from '../types';
-import { Language, PROGRAMS_COPY } from '../lib/i18n';
+import { AI_FEATURE_NAMES, Language, PROGRAMS_COPY } from '../lib/i18n';
 import { WorkoutRecord, saveWorkout } from '../lib/activity';
 import { VoiceCoachSetting } from '../components/VoiceCoachSetting';
 import { HealthDisclaimer } from '../components/HealthDisclaimer';
@@ -414,7 +414,7 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
             }}
           >
             <Camera size={15} />
-            AI Coach
+            {AI_FEATURE_NAMES.en.featureName}
           </button>
 
           <button

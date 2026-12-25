@@ -14,6 +14,7 @@ import {
   Flame,
 } from 'lucide-react';
 import { MistakeType, RoundEvent, RoundReview } from '../types';
+import { AI_FEATURE_NAMES } from '../lib/i18n';
 import { dataService } from '../data';
 import {
   detectGuardDrop,
@@ -1173,7 +1174,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             gap: '8px',
           }}
         >
-          <span>Free Session 1 AI Box active. Other sessions require a subscription.</span>
+          <span>Free Session 1 {AI_FEATURE_NAMES.en.featureName} active. Other sessions require a subscription.</span>
           {onOpenPlans && (
             <button
               type="button"
@@ -1447,7 +1448,7 @@ export const LiveCoachScreen: React.FC<LiveCoachScreenProps> = ({
             }}
           >
             <div style={{ fontSize: '16px', fontWeight: 800, color: '#fff', marginBottom: '8px' }}>
-              {loadStage || 'Preparing on-device AI coach...'}
+              {loadStage || `Preparing ${AI_FEATURE_NAMES.en.featureName}...`}
             </div>
             <div style={{ width: '80%', height: '8px', backgroundColor: '#1f1f2a', borderRadius: '4px', overflow: 'hidden' }}>
               <div

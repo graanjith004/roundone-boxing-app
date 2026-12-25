@@ -8,6 +8,7 @@ import {
   msUntilNextMidnight,
 } from '../lib/activity';
 import { AttemptProgressSummary, getAttemptProgressSummary } from '../live/attemptHistory';
+import { AI_FEATURE_NAMES, formatWorkoutDisplayTitle } from '../lib/i18n';
 import {
   AttendanceBackend,
   formatStudentAttendanceLine,
@@ -359,7 +360,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {w.title ?? 'Boxing Session'}
+                    {formatWorkoutDisplayTitle(w.title, w.category)}
                   </div>
                   <div style={{ fontSize: '11px', color: '#8a94a6', marginTop: '2px' }}>{w.date}</div>
                 </div>
@@ -423,7 +424,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
 
         {jabProgress.totalAttempts === 0 ? (
           <p style={{ margin: 0, fontSize: '12px', color: '#64748b', lineHeight: 1.45 }}>
-            No evaluated Jab attempts yet on this device. Open Train → AI Coach to track real form scores.
+            No evaluated Jab attempts yet on this device. Open Train → {AI_FEATURE_NAMES.en.featureName} to track real form scores.
           </p>
         ) : (
           <div style={{ display: 'flex', gap: '6px', overflowX: 'auto' }}>

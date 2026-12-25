@@ -10,6 +10,7 @@ import {
   PREVIEW_NO_PAYMENT_LABEL,
 } from '../config/marketplace';
 import { THIRTY_DAY_PLAN, ThirtyDayPlanDay } from '../data/thirtyDayPlan';
+import { AI_FEATURE_NAMES } from './i18n';
 import type { CoachFreeOffer } from './coachProfile';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -116,27 +117,28 @@ export function evaluateAiReviewLimit(input: AiReviewLimitInput): AiReviewLimitS
   let bannerText: string;
   let limitReachedMessage: string | null = null;
 
+  const limitNoun = AI_FEATURE_NAMES.en.limitNoun;
   if (input.tier === 'free') {
     bannerText =
       extraPackRemaining > 0
-        ? `Extra AI reviews left: ${extraPackRemaining}`
-        : 'AI Coach reviews left today: 0 (Upgrade to Pro)';
+        ? `Extra ${limitNoun} left: ${extraPackRemaining}`
+        : `${limitNoun} left today: 0 (Upgrade to Pro)`;
     if (!canStart) {
       limitReachedMessage =
-        'Your free tier includes 0 AI Coach reviews. Upgrade to Pro for 3 a day (60 a month), or add a 20-review extra pack.';
+        `Your free tier includes 0 ${limitNoun}. Upgrade to Pro for 3 a day (60 a month), or add a 20-review extra pack.`;
     }
   } else if (input.tier === 'trial') {
-    bannerText = `Trial AI reviews left today: ${remainingToday} of ${cfg.perDay}`;
+    bannerText = `Trial ${limitNoun} left today: ${remainingToday} of ${cfg.perDay}`;
     if (!canStart) {
-      limitReachedMessage = `You have used all ${cfg.perDay} AI Coach reviews for today. Come back tomorrow!`;
+      limitReachedMessage = `You have used all ${cfg.perDay} ${limitNoun} for today. Come back tomorrow!`;
     }
   } else {
-    bannerText = `Pro AI reviews left: ${remainingToday}/${cfg.perDay} today · ${remainingThisMonth}/${cfg.perMonth} this month`;
+    bannerText = `Pro ${limitNoun} left: ${remainingToday}/${cfg.perDay} today · ${remainingThisMonth}/${cfg.perMonth} this month`;
     if (!canStart) {
       limitReachedMessage =
         remainingThisMonth === 0
-          ? `You have used all ${cfg.perMonth} AI Coach reviews this month. You can add a 20-review extra pack.`
-          : `You have used all ${cfg.perDay} AI Coach reviews for today. Come back tomorrow!`;
+          ? `You have used all ${cfg.perMonth} ${limitNoun} this month. You can add a 20-review extra pack.`
+          : `You have used all ${cfg.perDay} ${limitNoun} for today. Come back tomorrow!`;
     }
   }
 

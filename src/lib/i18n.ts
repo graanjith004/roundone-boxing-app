@@ -48,7 +48,7 @@ export const UI_COPY: Record<
   }
 > = {
   en: {
-    headline: 'Your AI boxing coach in your pocket',
+    headline: 'Train with AI in your pocket',
     subtitle: 'Real-time form tracking and spoken fixes while you shadowbox. No wearables, no video uploaded.',
     startRound: 'Start a round',
     step1: 'Stand back',
@@ -528,3 +528,53 @@ export const GUIDED_ONBOARDING_COPY: Record<Language, GuidedOnboardingCopy> = {
     ],
   },
 };
+
+// ---------------------------------------------------------------------------
+// Unified camera feature naming (d19 Part 3)
+// ---------------------------------------------------------------------------
+export interface AiFeatureNames {
+  featureName: string;
+  historyTitle: string;
+  limitNoun: string;
+}
+
+export const AI_FEATURE_NAMES: Record<Language, AiFeatureNames> = {
+  en: {
+    featureName: 'Train with AI',
+    historyTitle: 'AI Boxing Round',
+    limitNoun: 'AI reviews',
+  },
+  // TODO(ta-review): Tamil localization for unified AI feature names
+  ta: {
+    featureName: 'Train with AI', // TODO(ta-review)
+    historyTitle: 'AI Boxing Round', // TODO(ta-review)
+    limitNoun: 'AI reviews', // TODO(ta-review)
+  },
+};
+
+/**
+ * Maps legacy saved workout titles ("AI Coach Round", "AI Box", "Live AI Box")
+ * to the unified display title ("AI Boxing Round") without mutating stored data.
+ */
+export function formatWorkoutDisplayTitle(
+  rawTitle: string | undefined | null,
+  category?: string,
+  lang: Language = 'en',
+): string {
+  const names = AI_FEATURE_NAMES[lang] ?? AI_FEATURE_NAMES.en;
+  const trimmed = (rawTitle ?? '').trim();
+  if (!trimmed) {
+    return category === 'live_box' ? names.historyTitle : 'Boxing Training';
+  }
+  const lower = trimmed.toLowerCase();
+  if (
+    lower === 'ai coach round' ||
+    lower === 'ai box round' ||
+    lower === 'live ai box' ||
+    lower === 'ai box' ||
+    lower === 'ai coach'
+  ) {
+    return names.historyTitle;
+  }
+  return trimmed;
+}

@@ -28,6 +28,7 @@ import { findClubById, getCurrentUserAssignedDrill } from '../lib/clubStore';
 import { PlanStatus } from '../lib/plan';
 import { DEFAULT_USER_NAME, formatGreeting, sanitizeUserName } from '../lib/userProfile';
 import { LIMITLESS_BOXING_CLUB } from '../data/clubs';
+import { AI_FEATURE_NAMES } from '../lib/i18n';
 import { UserRole } from '../lib/rbac';
 import {
   evaluateAiReviewLimit,
@@ -61,7 +62,7 @@ interface HomeScreenProps {
 const CATEGORY_META: Record<WorkoutCategory, { label: string; color: string; bg: string }> = {
   guided: { label: 'Guided', color: '#2557ff', bg: '#eef2ff' },
   club_video: { label: 'Club', color: '#16a34a', bg: '#dcfce7' },
-  live_box: { label: 'AI Coach', color: '#ea580c', bg: '#ffedd5' },
+  live_box: { label: AI_FEATURE_NAMES.en.featureName, color: '#ea580c', bg: '#ffedd5' },
 };
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -816,7 +817,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           }}
         >
           <Camera size={15} />
-          AI Box
+          {AI_FEATURE_NAMES.en.featureName}
         </button>
       </div>
 

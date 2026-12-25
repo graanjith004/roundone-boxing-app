@@ -1299,7 +1299,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
                   </span>
                 </div>
                 <p style={{ fontSize: '12px', color: '#ffb3b0', margin: '0 0 10px 0', lineHeight: 1.4 }}>
-                  Your 30-day AI Coach trial ended. Warm-up, rounds, cool-down, demos &amp; voice stay free forever.
+                  Your 30-day Train with AI trial ended. Warm-up, rounds, cool-down, demos &amp; voice stay free forever.
                 </p>
                 {onOpenPlans && (
                   <button
@@ -1323,7 +1323,7 @@ export const WorkoutScreen: React.FC<WorkoutScreenProps> = ({
                     }}
                   >
                     <Crown size={15} />
-                    Upgrade to AI Coach Pro
+                    Upgrade to Pro for Train with AI
                   </button>
                 )}
               </div>

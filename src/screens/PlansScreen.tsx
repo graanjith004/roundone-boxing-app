@@ -9,6 +9,7 @@ import {
   formatBillingDate,
 } from '../lib/plan';
 import { getFeatureFlags } from '../lib/featureAccess';
+import { AI_FEATURE_NAMES } from '../lib/i18n';
 import {
   PRO_TRIAL_PRICE_INR,
   PricingRegion,
@@ -314,8 +315,8 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
         </div>
         <p style={{ margin: 0, fontSize: '13px', color: '#8e8e93' }}>
           {isIndia
-            ? `Try RoundOne Pro for ${trialPriceLabel} for ${prices.trialDays} days, then ${monthlyLabel}/month for all programs, one home club, ${creditLabel} monthly coach credit, and the full AI coach.`
-            : `Start with a ${prices.trialDays}-day free trial of the full AI coach, then subscribe for all programs, one home club, and a monthly coach credit.`}
+            ? `Try RoundOne Pro for ${trialPriceLabel} for ${prices.trialDays} days, then ${monthlyLabel}/month for all programs, one home club, ${creditLabel} monthly coach credit, and ${AI_FEATURE_NAMES.en.featureName}.`
+            : `Start with a ${prices.trialDays}-day free trial of ${AI_FEATURE_NAMES.en.featureName}, then subscribe for all programs, one home club, and a monthly coach credit.`}
         </p>
       </div>
 
@@ -625,7 +626,7 @@ export const PlansScreen: React.FC<PlansScreenProps> = ({
         <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 14px 0', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {[
             'All boxing programs and sessions unlocked',
-            'Full AI coach: live camera pose tracking & form score',
+            `${AI_FEATURE_NAMES.en.featureName}: live camera pose tracking & form score`,
             `Up to ${MAX_MONTHLY_AI_REVIEWS} AI round reviews per month`,
             'One home boxing club included',
             `${creditLabel} monthly coach credit (1 coach item/month, no rollover)`,
