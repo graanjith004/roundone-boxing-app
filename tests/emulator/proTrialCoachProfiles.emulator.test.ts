@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import {
   createCoachClubForUser,
+  getBillingAdapterForBackend,
   joinClubAsUser,
   syncUserOnSignIn,
 } from '../../src/lib/firestoreStore';
@@ -162,6 +163,36 @@ describe('Firebase Emulator: Part E & F — Privacy, Pro Billing, Coach Profiles
       }),
     ).rejects.toThrow();
     await expect(deleteDoc(doc(stud.db, 'proBilling', stud.uid))).rejects.toThrow();
+  });
+
+  it('P7a: First ₹1 Pro trial via app billing flow is refused for a normal student and allowed only for admin/server', async () => {
+    const stud = await createPersonaClient('pro-first-stud', 'profirststud@test.com', 'First Trial Student');
+    const admin = await createPersonaClient('pro-first-adm', 'profirstadm@test.com', 'Pro Admin');
+    await seedAdminDocAsOwner(admin.uid);
+    await syncUserOnSignIn(stud.authSummary, stud.backend);
+
+    const studentBilling = getBillingAdapterForBackend(stud.backend);
+    const adminBilling = getBillingAdapterForBackend(admin.backend);
+
+    // Precondition: normal student starts with no proBilling doc
+    expect(await studentBilling.getProPlan(stud.uid)).toBeNull();
+
+    // App code path (handleStartProTrial -> getBillingAdapterForBackend(backend).startProTrial) is refused for student
+    await expect(studentBilling.startProTrial(stud.uid)).rejects.toThrow();
+    expect(await studentBilling.getProPlan(stud.uid)).toBeNull();
+
+    // Only admin/server can create the first 30-day ₹1 Pro trial doc
+    const granted = await adminBilling.startProTrial(stud.uid);
+    expect(granted.proStatus).toBe('trial');
+    expect(granted.trialPriceInr).toBe(1);
+    expect(granted.trialStartIso).toBeTruthy();
+    expect(granted.trialEndsAtMs).toBe(Date.parse(granted.trialStartIso!) + 30 * MS_PER_DAY);
+
+    // Student can now read their own trial doc, and still cannot start a second trial via app flow
+    const readByStudent = await studentBilling.getProPlan(stud.uid);
+    expect(readByStudent?.proStatus).toBe('trial');
+    expect(readByStudent?.trialPriceInr).toBe(1);
+    await expect(studentBilling.startProTrial(stud.uid)).rejects.toThrow();
   });
 
   it('P3, P4, P6: Coach cannot self-verify or edit planStatus; student cannot read clubBilling; publicClubs rejects extra keys', async () => {
