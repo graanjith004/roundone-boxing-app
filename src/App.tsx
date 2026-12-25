@@ -100,6 +100,7 @@ import {
   markHealthDisclaimerAcceptedToday,
 } from './lib/healthDisclaimerDaily';
 import { applyPilotAiTrial } from './lib/aiTrial';
+import { resolveStudentAccess } from './lib/studentAccess';
 import { isPilotApprovedClub } from './lib/pilotClubs';
 import {
   getFeatureFlags,
@@ -416,6 +417,23 @@ export const App: React.FC<AppProps> = ({
   const usageTimerRef = useRef<UsageTimer | null>(null);
   const lastSignedInUidRef = useRef<string | null>(initialUser?.uid ?? null);
   const debugMode = isDebugUrl();
+
+  const activeApprovedClubId = authUser
+    ? loadedClubDocs.find(
+        (c) =>
+          (authUser.clubIds.includes(c.id) || authUser.primaryClubId === c.id) &&
+          (isPilotApprovedClub(c) || isClubPlanEntitled(c)),
+      )?.id ?? null
+    : null;
+  const personalSubscribed = planStatus.isPro === true && planStatus.grantedByClubPlan !== true;
+  const studentAccess = resolveStudentAccess({
+    trialStartIso: planStatus.trialStartIso,
+    region: planStatus.region,
+    isSubscribed: personalSubscribed,
+    activeApprovedClubId,
+    simulateExpired: planStatus.simulateDay31 === true,
+    pilotMode: PILOT_MODE,
+  });
 
   const effectiveRole = resolveEffectiveRole(accountDivision, hasClub);
   const features = getFeatureFlags(effectivePlanStatus);
@@ -1596,6 +1614,7 @@ export const App: React.FC<AppProps> = ({
             aiReviewsUsedThisMonth={aiReviewStatus.used}
             onOpenPlans={() => handleSelectTab('plans')}
             onOpenCoaches={() => handleSelectTab('talk')}
+            studentAccess={studentAccess}
           />
         )}
 
@@ -1674,10 +1693,12 @@ export const App: React.FC<AppProps> = ({
             onSessionLogged={handleSessionLogged}
             onFinishLiveRound={handleFinishRound}
             onOpenPlans={() => handleSelectTab('plans')}
+            onOpenClubs={() => handleSelectTab('clubs')}
             onBackHome={() => handleSelectTab('home')}
             stance={stance}
             onChangeStance={handleChangeStance}
             userId={authUser?.uid ?? null}
+            studentAccess={studentAccess}
           />
         )}
 

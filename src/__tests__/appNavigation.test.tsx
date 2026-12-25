@@ -128,14 +128,14 @@ describe('Part G: Full App navigation across all 7 user states, expired-trial Se
     );
 
     expect(screen.getByTestId('train-hub-screen')).toBeTruthy();
+    expect(screen.queryByTestId('train-mode-live')).toBeNull();
+    expect(screen.getByTestId('train-ai-hidden-card')).toBeTruthy();
     fireEvent.click(screen.getByTestId('nav-tab-home'));
     expect(screen.getByTestId('home-simple-screen')).toBeTruthy();
 
-    // Clicking AI Box on Home opens AI Box Session 1 (NOT blocked!), while 3-Min Free Round shows Subscribe to continue
-    fireEvent.click(screen.getByTestId('home-live-box-btn'));
-    expect(screen.getByTestId('box-direct-screen')).toBeTruthy();
-    expect(screen.getByTestId('box-session1-free-banner')).toBeTruthy();
-    expect(screen.getByTestId('mode-free_round').textContent).toContain('Subscribe to continue');
+    // Part 4: after Day 14 (not subscribed), Train with AI button is hidden and recovery card is shown
+    expect(screen.queryByTestId('home-live-box-btn')).toBeNull();
+    expect(screen.getByTestId('home-ai-hidden-card')).toBeTruthy();
 
     // Train -> Boxing Foundations: Session 1 unlocked, Session 2 locked ("Subscribe to continue")
     fireEvent.click(screen.getByTestId('nav-tab-train'));

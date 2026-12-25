@@ -44,6 +44,8 @@ import {
 import { formatRoundTimer } from '../live/audio';
 import { WorkoutScreen } from './WorkoutScreen';
 import { LiveCoachScreen } from './LiveCoachScreen';
+import type { StudentAccessDecision } from '../lib/studentAccess';
+import { PILOT_MODE } from '../config/pilot';
 import {
   DEFAULT_GEAR_MODE,
   DEFAULT_USER_NAME,
@@ -78,12 +80,14 @@ interface TrainScreenProps {
   }) => void;
   onFinishLiveRound: (review: RoundReview, startedAt?: string) => void;
   onOpenPlans?: () => void;
+  onOpenClubs?: () => void;
   onBackHome?: () => void;
   /** Orthodox / Southpaw from Profile: flips the free drill animations and steps. */
   stance?: Stance;
   onChangeStance?: (stance: Stance) => void;
   /** Signed-in user id for isolating 30-day drill plan progress on device. */
   userId?: string | null;
+  studentAccess?: StudentAccessDecision;
 }
 
 const LEVEL_BADGE_STYLE: Record<
@@ -114,10 +118,12 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
   onSessionLogged,
   onFinishLiveRound,
   onOpenPlans,
+  onOpenClubs,
   onBackHome,
   stance,
   onChangeStance,
   userId = null,
+  studentAccess,
 }) => {
   const [mode, setMode] = useState<TrainMode>(initialMode);
   const [localStance, setLocalStance] = useState<Stance>(() => stance ?? loadStance());
@@ -353,12 +359,31 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
           TRAIN
         </h1>
 
+        {studentAccess?.limitlessAccessBanner && (
+          <div
+            data-testid="limitless-trial-banner"
+            style={{
+              marginBottom: '10px',
+              backgroundColor: '#eef2ff',
+              border: '1px solid #c7d2fe',
+              color: '#1e40af',
+              borderRadius: '12px',
+              padding: '8px 12px',
+              fontSize: '12px',
+              fontWeight: 800,
+            }}
+          >
+            {studentAccess.limitlessAccessBanner}
+          </div>
+        )}
+
         <div
           role="tablist"
           aria-label="Training Mode"
           style={{
             display: 'grid',
-            gridTemplateColumns: '1fr 1fr 1fr',
+            gridTemplateColumns:
+              studentAccess && !studentAccess.canUseTrainWithAi ? '1fr 1fr' : '1fr 1fr 1fr',
             gap: '6px',
             backgroundColor: '#ffffff',
             border: '1px solid #eceff5',
@@ -392,30 +417,32 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
             Guided Plan
           </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'live'}
-            data-testid="train-mode-live"
-            onClick={() => setMode('live')}
-            style={{
-              minHeight: '40px',
-              borderRadius: '10px',
-              border: 'none',
-              backgroundColor: mode === 'live' ? '#2557ff' : 'transparent',
-              color: mode === 'live' ? '#ffffff' : '#64748b',
-              fontSize: '13px',
-              fontWeight: 800,
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-            }}
-          >
-            <Camera size={15} />
-            {AI_FEATURE_NAMES.en.featureName}
-          </button>
+          {(!studentAccess || studentAccess.canUseTrainWithAi) && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'live'}
+              data-testid="train-mode-live"
+              onClick={() => setMode('live')}
+              style={{
+                minHeight: '40px',
+                borderRadius: '10px',
+                border: 'none',
+                backgroundColor: mode === 'live' ? '#2557ff' : 'transparent',
+                color: mode === 'live' ? '#ffffff' : '#64748b',
+                fontSize: '13px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+              }}
+            >
+              <Camera size={15} />
+              {AI_FEATURE_NAMES.en.featureName}
+            </button>
+          )}
 
           <button
             type="button"
@@ -442,6 +469,70 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
             Drills
           </button>
         </div>
+
+        {studentAccess && !studentAccess.canUseTrainWithAi && studentAccess.hiddenAiRecoveryMessage && (
+          <div
+            data-testid="train-ai-hidden-card"
+            style={{
+              marginTop: '10px',
+              backgroundColor: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '14px',
+              padding: '10px 12px',
+              fontSize: '12px',
+              color: '#475569',
+              lineHeight: 1.45,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span style={{ fontWeight: 700, color: '#111318', flex: '1 1 200px' }}>
+              {studentAccess.hiddenAiRecoveryMessage}
+            </span>
+            {onOpenClubs && (
+              <button
+                type="button"
+                onClick={onOpenClubs}
+                data-testid="train-ai-hidden-clubs-btn"
+                style={{
+                  minHeight: '34px',
+                  padding: '0 12px',
+                  borderRadius: '999px',
+                  border: 'none',
+                  backgroundColor: '#2557ff',
+                  color: '#ffffff',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                View clubs
+              </button>
+            )}
+            {!PILOT_MODE && onOpenPlans && (
+              <button
+                type="button"
+                onClick={onOpenPlans}
+                style={{
+                  minHeight: '34px',
+                  padding: '0 12px',
+                  borderRadius: '999px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  color: '#111318',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                View plans
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {mode === 'drills' ? (
@@ -451,7 +542,7 @@ export const TrainScreen: React.FC<TrainScreenProps> = ({
           language={language}
           userId={userId}
         />
-      ) : mode === 'live' ? (
+      ) : mode === 'live' && (!studentAccess || studentAccess.canUseTrainWithAi) ? (
         <div style={{ margin: '0 -18px' }}>
           <LiveCoachScreen
             language={language}

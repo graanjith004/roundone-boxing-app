@@ -29,6 +29,8 @@ import { PlanStatus } from '../lib/plan';
 import { DEFAULT_USER_NAME, formatGreeting, sanitizeUserName } from '../lib/userProfile';
 import { LIMITLESS_BOXING_CLUB } from '../data/clubs';
 import { AI_FEATURE_NAMES } from '../lib/i18n';
+import type { StudentAccessDecision } from '../lib/studentAccess';
+import { PILOT_MODE } from '../config/pilot';
 import { UserRole } from '../lib/rbac';
 import {
   evaluateAiReviewLimit,
@@ -57,6 +59,7 @@ interface HomeScreenProps {
   aiReviewsUsedThisMonth?: number;
   onOpenPlans?: () => void;
   onOpenCoaches?: () => void;
+  studentAccess?: StudentAccessDecision;
 }
 
 const CATEGORY_META: Record<WorkoutCategory, { label: string; color: string; bg: string }> = {
@@ -82,6 +85,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   aiReviewsUsedThisMonth = 0,
   onOpenPlans,
   onOpenCoaches,
+  studentAccess,
 }) => {
   const [period, setPeriod] = useState<ActivityPeriod>('week');
   const [summary, setSummary] = useState<PeriodActivitySummary>(() =>
@@ -796,30 +800,94 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           Start Training
         </button>
 
-        <button
-          type="button"
-          onClick={onOpenLiveBox}
-          data-testid="home-live-box-btn"
+        {(!studentAccess || studentAccess.canUseTrainWithAi) && (
+          <button
+            type="button"
+            onClick={onOpenLiveBox}
+            data-testid="home-live-box-btn"
+            style={{
+              minHeight: '50px',
+              padding: '0 16px',
+              borderRadius: '16px',
+              border: '1px solid #e2e8f0',
+              backgroundColor: '#111318',
+              color: '#ffffff',
+              fontSize: '13px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <Camera size={15} />
+            {AI_FEATURE_NAMES.en.featureName}
+          </button>
+        )}
+      </div>
+
+      {studentAccess && !studentAccess.canUseTrainWithAi && studentAccess.hiddenAiRecoveryMessage && (
+        <div
+          data-testid="home-ai-hidden-card"
           style={{
-            minHeight: '50px',
-            padding: '0 16px',
-            borderRadius: '16px',
+            marginTop: '12px',
+            backgroundColor: '#f8fafc',
             border: '1px solid #e2e8f0',
-            backgroundColor: '#111318',
-            color: '#ffffff',
-            fontSize: '13px',
-            fontWeight: 800,
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            whiteSpace: 'nowrap',
+            borderRadius: '14px',
+            padding: '12px 14px',
+            fontSize: '12px',
+            color: '#475569',
+            lineHeight: 1.45,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
           }}
         >
-          <Camera size={15} />
-          {AI_FEATURE_NAMES.en.featureName}
-        </button>
-      </div>
+          <span style={{ fontWeight: 700, color: '#111318' }}>
+            {studentAccess.hiddenAiRecoveryMessage}
+          </span>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={onOpenClubs}
+              data-testid="home-ai-hidden-clubs-btn"
+              style={{
+                minHeight: '34px',
+                padding: '0 12px',
+                borderRadius: '999px',
+                border: 'none',
+                backgroundColor: '#2557ff',
+                color: '#ffffff',
+                fontSize: '12px',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              View clubs
+            </button>
+            {!PILOT_MODE && onOpenPlans && (
+              <button
+                type="button"
+                onClick={onOpenPlans}
+                style={{
+                  minHeight: '34px',
+                  padding: '0 12px',
+                  borderRadius: '999px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  color: '#111318',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                View plans
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Marketplace v3: AI review limit banner & RoundOne Open Club (14-day drill block) */}
       {(planStatus || openClubAnchorIso) && (
