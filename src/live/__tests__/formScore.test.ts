@@ -28,8 +28,14 @@ function pose(over: Partial<Record<keyof typeof P, Pt>> = {}): LandmarkList {
   return lm;
 }
 
-const JAB: Partial<Record<keyof typeof P, Pt>> = { LEFT_WRIST: [0.18, 0.3, -0.1] }; // extension ~1.6 sw
-const CROSS_NO_HIP: Partial<Record<keyof typeof P, Pt>> = { RIGHT_WRIST: [0.82, 0.3, -0.1] };
+const JAB: Partial<Record<keyof typeof P, Pt>> = {
+  LEFT_ELBOW: [0.30, 0.31, -0.08],
+  LEFT_WRIST: [0.18, 0.3, -0.1],
+}; // extension ~1.5 sw, straight elbow ~176 deg
+const CROSS_NO_HIP: Partial<Record<keyof typeof P, Pt>> = {
+  RIGHT_ELBOW: [0.70, 0.31, -0.08],
+  RIGHT_WRIST: [0.82, 0.3, -0.1],
+};
 const CROSS_HIP: Partial<Record<keyof typeof P, Pt>> = {
   ...CROSS_NO_HIP,
   LEFT_HIP: [0.45, 0.56, 0.06],
@@ -149,7 +155,7 @@ describe('FormEngine punches', () => {
 
   it('counts a clean jab with the lead hand and the rear hand up', () => {
     const e = new FormEngine();
-    const s = play(e, [pose(), pose(JAB), pose(JAB), pose()]);
+    const s = play(e, [pose(), pose(JAB), pose(JAB), pose(JAB), pose()]);
     expect(s?.punch?.type).toBe('jab');
     expect(s?.jabs).toBe(1);
     expect(s?.crosses).toBe(0);
@@ -164,25 +170,25 @@ describe('FormEngine punches', () => {
   it('flags a jab thrown with the rear hand dropped', () => {
     const e = new FormEngine();
     const dropped = { ...JAB, RIGHT_WRIST: [0.56, 0.55, -0.1] as Pt };
-    const s = play(e, [pose(), pose(dropped), pose()]);
+    const s = play(e, [pose(), pose(dropped), pose(dropped), pose(dropped), pose()]);
     expect(s?.punch?.fix).toBe('jab_guard');
   });
   it('counts a cross with the rear hand and rewards hip rotation', () => {
-    const good = play(new FormEngine(), [pose(), pose(CROSS_HIP), pose()]);
-    const flat = play(new FormEngine(), [pose(), pose(CROSS_NO_HIP), pose()]);
+    const good = play(new FormEngine(), [pose(), pose(CROSS_HIP), pose(CROSS_HIP), pose(CROSS_HIP), pose()]);
+    const flat = play(new FormEngine(), [pose(), pose(CROSS_NO_HIP), pose(CROSS_NO_HIP), pose(CROSS_NO_HIP), pose()]);
     expect(good?.punch?.type).toBe('cross');
     expect(good!.punch!.score).toBeGreaterThan(flat!.punch!.score);
     expect(flat?.punch?.fix).toBe('cross_hip');
   });
   it('shows jab and cross bars only after the first of each', () => {
     const e = new FormEngine();
-    const s1 = play(e, [pose(), pose(JAB), pose()]);
+    const s1 = play(e, [pose(), pose(JAB), pose(JAB), pose(JAB), pose()]);
     expect(s1?.jab).not.toBeNull();
     expect(s1?.cross).toBeNull();
   });
   it('summarises the round for the summary screen', () => {
     const e = new FormEngine();
-    play(e, [pose(), pose(JAB), pose(), pose(CROSS_HIP), pose()]);
+    play(e, [pose(), pose(JAB), pose(JAB), pose(JAB), pose(), pose(CROSS_HIP), pose(CROSS_HIP), pose(CROSS_HIP), pose()]);
     const sum = e.summary();
     expect(sum.jab_count).toBe(1);
     expect(sum.cross_count).toBe(1);

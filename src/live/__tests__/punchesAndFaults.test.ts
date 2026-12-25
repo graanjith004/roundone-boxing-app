@@ -63,22 +63,29 @@ describe('C2: Punch classification (jab, cross, hook, uppercut) & toward-camera 
 
   for (const stance of stances) {
     const leadWrist = stance === 'orthodox' ? 'LEFT_WRIST' : 'RIGHT_WRIST';
+    const leadElbow = stance === 'orthodox' ? 'LEFT_ELBOW' : 'RIGHT_ELBOW';
     const rearWrist = stance === 'orthodox' ? 'RIGHT_WRIST' : 'LEFT_WRIST';
+    const rearElbow = stance === 'orthodox' ? 'RIGHT_ELBOW' : 'LEFT_ELBOW';
     const leadOutX = stance === 'orthodox' ? 0.16 : 0.84;
+    const leadElbowX = stance === 'orthodox' ? 0.29 : 0.71;
     const rearOutX = stance === 'orthodox' ? 0.84 : 0.16;
+    const rearElbowX = stance === 'orthodox' ? 0.71 : 0.29;
 
     it(`[${stance}] detects jab with lead hand and cross with rear hand`, () => {
       const e = new FormEngine(null, stance);
-      const jabFrames = [pose(), pose({ [leadWrist]: [leadOutX, 0.3, -0.1] }), pose()];
+      const jabExt = pose({ [leadElbow]: [leadElbowX, 0.31, -0.06], [leadWrist]: [leadOutX, 0.3, -0.1] });
+      const jabFrames = [pose(), jabExt, jabExt, pose()];
       const p1 = playFrames(e, jabFrames, 50);
       expect(p1[0]?.type).toBe('jab');
 
       // Advance past cooldown and throw cross with hip turn
-      const crossSeq = [
-        pose(),
-        pose({ [rearWrist]: [rearOutX, 0.3, -0.1], LEFT_HIP: [0.45, 0.56, 0.06], RIGHT_HIP: [0.55, 0.56, -0.06] }),
-        pose(),
-      ];
+      const crossExt = pose({
+        [rearElbow]: [rearElbowX, 0.31, -0.06],
+        [rearWrist]: [rearOutX, 0.3, -0.1],
+        LEFT_HIP: [0.45, 0.56, 0.06],
+        RIGHT_HIP: [0.55, 0.56, -0.06],
+      });
+      const crossSeq = [pose(), crossExt, crossExt, pose()];
       let crossPunch: PunchResult | null = null;
       for (let i = 0; i < crossSeq.length; i++) {
         const s = e.update(crossSeq[i], 1000 + i * 50);
@@ -90,13 +97,12 @@ describe('C2: Punch classification (jab, cross, hook, uppercut) & toward-camera 
       expect(e.summary().stance).toBe(stance);
     });
 
-    it(`[${stance}] detects straight punch thrown toward the camera via Z thrust`, () => {
+    it(`[${stance}] rejects Z-only thrust toward camera and flags unclear view (d20)`, () => {
       const e = new FormEngine(null, stance);
-      // Wrist stays near shoulder X/Y (foreshortened) but thrusts forward in -Z
-      const towardCam = pose({ [leadWrist]: [stance === 'orthodox' ? 0.44 : 0.56, 0.31, -0.35] });
-      const punches = playFrames(e, [pose(), towardCam, pose()], 50);
-      expect(punches).toHaveLength(1);
-      expect(punches[0]?.type).toBe('jab');
+      // Wrist stays near shoulder X/Y (foreshortened) and only thrusts in -Z
+      const towardCam = pose({ [leadWrist]: [stance === 'orthodox' ? 0.44 : 0.56, 0.31, -0.45] });
+      const punches = playFrames(e, [pose(), towardCam, towardCam, pose()], 50);
+      expect(punches).toHaveLength(0);
     });
 
     it(`[${stance}] detects a curved hook sweeping across the centerline`, () => {
@@ -105,7 +111,7 @@ describe('C2: Punch classification (jab, cross, hook, uppercut) & toward-camera 
         stance === 'orthodox'
           ? pose({ LEFT_ELBOW: [0.40, 0.34, -0.06], LEFT_WRIST: [0.61, 0.28, -0.08] })
           : pose({ RIGHT_ELBOW: [0.60, 0.34, -0.06], RIGHT_WRIST: [0.39, 0.28, -0.08] });
-      const punches = playFrames(e, [pose(), hookFrame, pose()], 50);
+      const punches = playFrames(e, [pose(), hookFrame, hookFrame, pose()], 50);
       expect(punches).toHaveLength(1);
       expect(punches[0]?.type).toBe('hook');
       expect(e.summary().hook_count).toBe(1);
@@ -124,7 +130,7 @@ describe('C2: Punch classification (jab, cross, hook, uppercut) & toward-camera 
       const hold = pose({
         [rearWrist]: [stance === 'orthodox' ? 0.52 : 0.48, 0.25, -0.10],
       });
-      const punches = playFrames(e, [pose(), dip, rise, hold], 50);
+      const punches = playFrames(e, [pose(), dip, rise, rise, hold], 50);
       expect(punches).toHaveLength(1);
       expect(punches[0]?.type).toBe('uppercut');
       expect(e.summary().uppercut_count).toBe(1);
@@ -133,9 +139,9 @@ describe('C2: Punch classification (jab, cross, hook, uppercut) & toward-camera 
 
   it('enforces per-arm cooldown so one punch jitter is never double-counted', () => {
     const e = new FormEngine(null, 'orthodox');
-    const jab = pose({ LEFT_WRIST: [0.16, 0.3, -0.1] });
-    // Two rapid extension/retraction bounces 30ms apart (< 250ms cooldown)
-    const punches = playFrames(e, [pose(), jab, pose(), jab, pose()], 30);
+    const jab = pose({ LEFT_ELBOW: [0.29, 0.31, -0.06], LEFT_WRIST: [0.16, 0.3, -0.1] });
+    // Two rapid extension/retraction bounces (< 250ms cooldown between them)
+    const punches = playFrames(e, [pose(), jab, jab, pose(), jab, jab, pose()], 40);
     expect(punches).toHaveLength(1);
     expect(e.summary().jab_count).toBe(1);
   });

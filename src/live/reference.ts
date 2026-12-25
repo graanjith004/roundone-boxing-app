@@ -172,3 +172,79 @@ export const GATES_CONFIG = {
     uiUpdateIntervalMs: 143,
   },
 } as const;
+
+/**
+ * d20 Part 2: PunchMachine Thresholds — ESTIMATES TO TUNE with real landmark recordings.
+ * All motion and extension checks are 2D image-plane (normalized by 2D shoulder width).
+ * Camera depth (z) can NEVER start, finish, or score a punch on its own.
+ */
+export const PUNCH_MACHINE_CONFIG = {
+  /** Guard zone: wrist must start near guard before a punch can begin. */
+  guard: {
+    /** Estimate to tune: max (wristY - chinY) / sw to be considered near guard. */
+    maxHandDropSw: 0.55,
+    /** Estimate to tune: min (wristY - chinY) / sw (not way overhead). */
+    minHandDropSw: -1.1,
+    /** Estimate to tune: max 2D inner elbow angle (deg) in guard. */
+    maxElbowDeg: 130,
+    /** Estimate to tune: max 2D shoulder-to-wrist extension (sw) in guard. */
+    maxExt2dSw: 1.15,
+  },
+  /** Straight punch (jab / cross) requirements — all 5 must occur in order. */
+  straight: {
+    /** Estimate to tune: min 2D relative wrist travel from guard to leave guard (sw). */
+    startTravelSw: 0.25,
+    /** Estimate to tune: min 2D shoulder-wrist extension to enter extension (sw). */
+    startExt2dSw: 1.1,
+    /** Estimate to tune: min 2D travel from guard anchor at peak (sw). */
+    minPeakTravelSw: 0.45,
+    /** Estimate to tune: min 2D shoulder-wrist extension at peak (sw). */
+    minPeakExt2dSw: 1.18,
+    /** Estimate to tune: min 2D inner elbow angle (deg) at peak (arm straightens). */
+    minPeakElbowDeg: 138,
+    /** Estimate to tune: min 2D relative wrist speed (sw/sec). */
+    minSpeedSwPerSec: 1.5,
+    /** Estimate to tune: 2D extension below which hand is considered returning/retracted. */
+    retractExt2dSw: 1.08,
+    /** Estimate to tune: distance from guard anchor (sw) considered returned toward guard. */
+    returnToGuardSw: 0.45,
+  },
+  /** Curved hook requirements (2D movement + speed). */
+  hook: {
+    /** Estimate to tune: min lateral sweep across torso centerline (sw). */
+    minAcrossSw: 0.5,
+    /** Estimate to tune: min 2D relative wrist travel from guard (sw). */
+    minTravelSw: 0.45,
+    /** Estimate to tune: min 2D relative wrist speed (sw/sec). */
+    minSpeedSwPerSec: 1.5,
+    /** Estimate to tune: acrossSw below which hook has retracted. */
+    retractAcrossSw: 0.25,
+  },
+  /** Uppercut requirements (2D upward rise + speed). */
+  uppercut: {
+    /** Estimate to tune: min upward 2D wrist rise (sw). */
+    minRiseSw: 0.45,
+    /** Estimate to tune: min upward 2D velocity (sw/sec). */
+    minUpVelSwPerSec: 1.5,
+  },
+  /** Timing & body-motion guards. */
+  timing: {
+    /** Estimate to tune: minimum punch duration (ms) to reject 1-frame glitches. */
+    minDurationMs: 60,
+    /** Estimate to tune: maximum punch duration (ms) so slow arm raises/scratches never count. */
+    maxDurationMs: 1200,
+    /** Estimate to tune: per-arm cooldown (ms) after a counted punch. */
+    cooldownMs: 250,
+    /** Estimate to tune: max torso translation speed (sw/s) before treating as walking. */
+    maxTorsoMoveSwPerSec: 1.4,
+    /** Estimate to tune: max relative shoulder-width change rate (1/s) before treating as walking in/out. */
+    maxSwScaleRatePerSec: 0.85,
+  },
+  /** Unclear front-view detection: Z-only thrust without 2D evidence. */
+  unclearView: {
+    /** Estimate to tune: Z thrust threshold that triggers an unclear-view notice (never a punch). */
+    minZThrustSw: 1.35,
+    /** Minimum ms between unclear-view messages. */
+    noticeCooldownMs: 4000,
+  },
+} as const;
